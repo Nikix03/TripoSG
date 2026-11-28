@@ -14,7 +14,8 @@ from aethryx_anatomy import load_body_template
 from aethryx_bridge import inspect_avatar_glb
 from aethryx_delivery import DELIVERY_STAGES, DeliveryCancelled, build_reviewed_delivery, verify_delivery
 from aethryx_jobs import ComponentJobs
-from aethryx_profiles import BUNDLED_BODY
+from aethryx_anime import sculpted_body
+from aethryx_profiles import BUNDLED_BODY, POSE_VERTICES, resolve_pose_vertices
 from aethryx_reference import analyze_view_alignment, build_auto_front_setup
 from studio_project import load_project, save_project
 
@@ -134,3 +135,12 @@ class PortableDeliveryTests(unittest.TestCase):
             self.assertEqual(len(set(front["suggested"])), len(front["landmark_weights"]))
             self.assertTrue(setup["allow_inferred_depth"])
             self.assertTrue(Path(front["body_mask"]).is_file())
+
+    def test_sculpted_profiles_have_unique_pose_anchors(self):
+        for profile in ("Anime neutro", "Anime femenino", "Anime masculino"):
+            with self.subTest(profile=profile):
+                body = sculpted_body(profile, refined=True, facial_loops=True)
+                anchors = resolve_pose_vertices(body)
+                self.assertEqual(anchors.keys(), POSE_VERTICES.keys())
+                self.assertEqual(len(set(anchors.values())), len(anchors))
+                self.assertTrue(all(0 <= vertex < len(body.vertices) for vertex in anchors.values()))
