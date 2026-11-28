@@ -352,3 +352,7 @@ Ejecuta `.\.venv\Scripts\python.exe -m aethryx_anatomy referencias.json resultad
 
 - Consolidación sobre `a45fe84`. Se conservó el checkpoint `927ecbb` en `antigravity/continuation`. La suite inicial aprobó 125 pruebas, con cero fallidas y cero omitidas. Se añadió una regresión que comprueba los índices y la unicidad de los anclajes anatómicos para las tres plantillas esculpidas.
 - Consolidación validada con 126 aprobadas, cero fallidas y cero omitidas.
+- Selección automática de perfil en Studio y KIRIA mediante proporción frontal hombros/caderas y confianza de las cuatro detecciones. La alternativa neutra se usa cuando la evidencia es insuficiente. El perfil es una propuesta geométrica. Los puntos conservan origen de pose, rostro o inferencia por silueta, y la aprobación se registra por separado en la entrega.
+- MakeHuman distingue el código AGPL de sus activos base CC0. Se mantuvo la plantilla incluida con su procedencia y no se incorporó código externo. [Licencia de MakeHuman](https://github.com/makehumancommunity/makehuman/blob/master/LICENSE.md)
+- La sonda local sigue sin encontrar Blender. La arquitectura del SDK conserva `BuildAndTest` con una instalación autorizada de Unity. [API pública del SDK](https://creators.vrchat.com/sdk/public-sdk-api/)
+- Bloque de perfiles validado con 127 aprobadas, cero fallidas y cero omitidas.

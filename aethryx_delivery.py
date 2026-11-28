@@ -207,6 +207,13 @@ def build_reviewed_delivery(project, folder, *, on_stage=None, cancelled=None, e
     (output / "procedencia.json").write_text(json.dumps({
         "geometry": "saved_modular_project" if source.get("model") else "reviewed_genesis_reconstruction",
         "anatomy_observations": list(data["views"]),
+        "anchor_evidence": {
+            name: {"sources": view.get("landmark_sources", {}),
+                   "reviewed": view.get("reviewed_landmarks", [])}
+            for name, view in data["views"].items()
+        },
+        "profile": data.get("profile"),
+        "profile_selection": data.get("profile_selection"),
         "rigging": "native_genesis",
         "variants": ["editable", "articulated", "pc", "hair_chains"],
     }, ensure_ascii=False, indent=2), encoding="utf-8")

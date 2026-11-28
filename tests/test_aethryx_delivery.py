@@ -16,7 +16,7 @@ from aethryx_delivery import DELIVERY_STAGES, DeliveryCancelled, build_reviewed_
 from aethryx_jobs import ComponentJobs
 from aethryx_anime import sculpted_body
 from aethryx_profiles import BUNDLED_BODY, POSE_VERTICES, resolve_pose_vertices
-from aethryx_reference import analyze_view_alignment, build_auto_front_setup
+from aethryx_reference import analyze_view_alignment, build_auto_front_setup, select_body_profile
 from studio_project import load_project, save_project
 
 
@@ -133,6 +133,8 @@ class PortableDeliveryTests(unittest.TestCase):
             self.assertGreaterEqual(len(setup["vertex_indices"]), 4)
             self.assertEqual(front["suggested"], setup["vertex_indices"])
             self.assertEqual(len(set(front["suggested"])), len(front["landmark_weights"]))
+            self.assertEqual(set(front["landmark_sources"].values()), {"pose_detector", "silhouette_inference"})
+            self.assertEqual(setup["profile_selection"], "explicit")
             self.assertTrue(setup["allow_inferred_depth"])
             self.assertTrue(Path(front["body_mask"]).is_file())
 
@@ -144,3 +146,11 @@ class PortableDeliveryTests(unittest.TestCase):
                 self.assertEqual(anchors.keys(), POSE_VERTICES.keys())
                 self.assertEqual(len(set(anchors.values())), len(anchors))
                 self.assertTrue(all(0 <= vertex < len(body.vertices) for vertex in anchors.values()))
+
+    def test_profile_selection_uses_proportions_and_falls_back_without_confidence(self):
+        confidence = dict.fromkeys((11, 12, 23, 24), .8)
+        for widths, profile in (((44, 42), "Anime femenino"), ((58, 42), "Anime neutro"),
+                                ((72, 42), "Anime masculino")):
+            points = {11: [widths[0], 30], 12: [0, 30], 23: [widths[1], 70], 24: [0, 70]}
+            self.assertEqual(select_body_profile(points, confidence), profile)
+            self.assertEqual(select_body_profile(points, {**confidence, 24: .4}), "Anime neutro")

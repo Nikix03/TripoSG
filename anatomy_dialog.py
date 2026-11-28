@@ -277,11 +277,9 @@ class AnatomyDialog(tk.Toplevel):
         self.export_hybrid.set(True)
         self.export_rig.set(True)
         self._change_view()
-        profile = self.profile.get()
-
         def analyze():
             try:
-                return build_auto_front_setup(path, use_see_through=True, profile=profile)
+                return build_auto_front_setup(path, use_see_through=True, profile="Auto")
             except (ImportError, OSError, RuntimeError, ValueError):
                 return None
 
@@ -290,7 +288,7 @@ class AnatomyDialog(tk.Toplevel):
                 self._auto_align(use_isnet=True)
                 return
             self.load_setup(setup)
-            self.status.set("Revisa los puntos amarillos y el encuadre. La profundidad se infiere de la plantilla.")
+            self.status.set(f"Perfil propuesto: {setup['profile']}. Revisa los puntos y el encuadre.")
 
         self.after_idle(lambda: self._work("Analizando imagen y preparando una propuesta…", analyze, review))
 
@@ -689,7 +687,9 @@ class AnatomyDialog(tk.Toplevel):
             elif point[0] is None:
                 status = "oculto"
             else:
-                status = "sugerido" if point[1] else "marcado"
+                origin = self.views[self.view].get("landmark_sources", {}).get(str(vertex))
+                status = ("inferido" if origin == "silhouette_inference" else "detectado"
+                          if origin in {"pose_detector", "face_detector"} else "sugerido") if point[1] else "marcado"
             label = labels.get(self.pose_links.get(vertex)) if self.guided_image else None
             self.points.insert("end", f"{index + 1:02d}  {label or f'Vértice {vertex}'} · {status}")
         if selected is not None and 0 <= selected < len(self.indices):
@@ -988,6 +988,12 @@ class AnatomyDialog(tk.Toplevel):
             if require_ready and ("image" not in state or "projection" not in state):
                 raise ValueError(f"Carga y calibra la vista {VIEW_LABELS[name].lower()}.")
             view = {key: deepcopy(value) for key, value in state.items() if key != "points"}
+            sources = view.pop("landmark_sources", {})
+            if sources:
+                view["landmark_sources"] = {
+                    str(vertex): (sources.get(str(vertex), "suggested") if proposed else "user_marked")
+                    for vertex, (point, proposed) in state["points"].items() if vertex in indices and point is not None
+                }
             weights = view.pop("anchor_weights", None)
             if weights is not None:
                 view["landmark_weights"] = [
@@ -1099,7 +1105,7 @@ class AnatomyDialog(tk.Toplevel):
         self.indices, self.views, self.images = list(indices), views, images
         self.auto_fit_options = {key: deepcopy(data[key]) for key in
                                  ("use_sculpted_body", "pre_pose", "pre_proportions", "appearance",
-                                  "auto_generated", "repair_hair_in_poses", "smoothing") if key in data}
+                                  "auto_generated", "repair_hair_in_poses", "smoothing", "profile_selection") if key in data}
         self.palette = data.get("palette", {})
         profile = data.get("profile")
         self.profile.set(profile if template_path == str(BUNDLED_BODY) and profile in BODY_PROFILES else "Personalizado")
@@ -1150,6 +1156,10 @@ class AnatomyDialog(tk.Toplevel):
                 "Revisar puntos sugeridos", "¿Confirmas que revisaste los puntos amarillos de las tres vistas?",
                 parent=self):
             return
+        for view in data["views"].values():
+            if view["suggested"]:
+                view["reviewed_landmarks"] = list(view["suggested"])
+
         def solve():
             report = {}
             mesh, patches, errors = reconstruct_data(data, deformation_report=report)

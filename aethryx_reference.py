@@ -611,6 +611,23 @@ def _estimate_pre_pose_and_proportions(foreground, pose_points, semantic_mask, c
     return proportions, pre_pose
 
 
+def select_body_profile(points, confidence):
+    """Suggest a template by frontal shoulder/hip proportions only."""
+    joints = (11, 12, 23, 24)
+    if not all(joint in points and confidence.get(joint, 0) >= .6 for joint in joints):
+        return "Anime neutro"
+    shoulders = abs(points[11][0] - points[12][0])
+    hips = abs(points[23][0] - points[24][0])
+    if min(shoulders, hips) < 8:
+        return "Anime neutro"
+    ratio = shoulders / hips
+    if ratio < 1.18:
+        return "Anime femenino"
+    if ratio > 1.54:
+        return "Anime masculino"
+    return "Anime neutro"
+
+
 def build_auto_front_setup(image_path, *, work_dir=None, use_see_through=False, use_sculpted_body=True,
                            profile="Anime neutro", root=None):
     """Build an automatic, validated single-image Genesis setup with pose, proportions, and palette."""
@@ -619,8 +636,10 @@ def build_auto_front_setup(image_path, *, work_dir=None, use_see_through=False, 
     from aethryx_anatomy import orthographic_projection
     from aethryx_anime import sculpted_body
     from aethryx_engines import suggest_anatomical_points, suggest_facial_points
-    from aethryx_profiles import BUNDLED_BODY, resolve_pose_vertices
+    from aethryx_profiles import BODY_PROFILES, BUNDLED_BODY, resolve_pose_vertices
 
+    if profile != "Auto" and profile not in BODY_PROFILES:
+        raise ValueError("Perfil corporal desconocido.")
     src = Path(image_path).expanduser().resolve(strict=True)
     work = Path(work_dir) if work_dir is not None else Path(mkdtemp(prefix="aethryx-auto-"))
     work.mkdir(parents=True, exist_ok=True)
@@ -681,12 +700,18 @@ def build_auto_front_setup(image_path, *, work_dir=None, use_see_through=False, 
             pose_points[joint] = [px, py]
             pose_weights[joint] = float(np.clip(entry["visibility"], 0.45, 1.0))
 
+    source_by_joint = dict.fromkeys(pose_points, "pose_detector")
+    automatic_profile = profile == "Auto"
+    if automatic_profile:
+        profile = select_body_profile(pose_points, pose_weights)
+
     calibration = silhouette_calibration(fg_arr, pose_points)
     if calibration is None:
         raise ValueError("No se pudo calibrar la silueta frontal de la imagen.")
     pose_points = estimate_silhouette_limbs(fg_arr, pose_points, calibration)
     for j in pose_points:
         pose_weights.setdefault(j, 0.45)
+        source_by_joint.setdefault(j, "silhouette_inference")
 
     # Detect facial anchor refinements if face_landmarker is available.
     face_bbox = None
@@ -699,6 +724,7 @@ def build_auto_front_setup(image_path, *, work_dir=None, use_see_through=False, 
     if "nose_tip" in face_points and 0 not in pose_points:
         pose_points[0] = face_points["nose_tip"]
         pose_weights[0] = 0.75
+        source_by_joint[0] = "face_detector"
 
     template_mesh = sculpted_body(profile, refined=True, facial_loops=True) if use_sculpted_body else None
     if template_mesh is None:
@@ -720,6 +746,7 @@ def build_auto_front_setup(image_path, *, work_dir=None, use_see_through=False, 
     vertex_indices = [pose_map[j] for j in used_joints]
     landmarks = [pose_points[j] for j in used_joints]
     weights = [pose_weights[j] for j in used_joints]
+    sources = [source_by_joint[j] for j in used_joints]
 
     # Add crown & temple contour anchors so head silhouette matches the reference width/top.
     crown_vid = int(np.argmax(template_mesh.vertices[:, 1]))
@@ -727,6 +754,7 @@ def build_auto_front_setup(image_path, *, work_dir=None, use_see_through=False, 
         vertex_indices.append(crown_vid)
         landmarks.append([float(center[0]), float(crown)])
         weights.append(0.9)
+        sources.append("silhouette_inference")
     eye_y_world = template_mesh.bounds[0, 1] + 0.90 * template_mesh.extents[1]
     head_band = np.abs(template_mesh.vertices[:, 1] - eye_y_world) < 0.03 * template_mesh.extents[1]
     if head_band.any():
@@ -748,6 +776,7 @@ def build_auto_front_setup(image_path, *, work_dir=None, use_see_through=False, 
             vertex_indices.extend((left_temple, right_temple))
             landmarks.extend(([left_x, temple_y], [right_x, temple_y]))
             weights.extend((0.65, 0.65))
+            sources.extend(("silhouette_inference",) * 2)
 
     if len(vertex_indices) < 4:
         raise ValueError("No se encontraron suficientes correspondencias anatómicas automáticas en la imagen.")
@@ -762,6 +791,7 @@ def build_auto_front_setup(image_path, *, work_dir=None, use_see_through=False, 
         "projection": projection,
         "landmarks": landmarks,
         "landmark_weights": weights,
+        "landmark_sources": {str(vertex): source for vertex, source in zip(vertex_indices, sources)},
         "suggested": list(vertex_indices),
         "hidden": [],
     }
@@ -773,6 +803,7 @@ def build_auto_front_setup(image_path, *, work_dir=None, use_see_through=False, 
         "bundled_template": not use_sculpted_body,
         "use_sculpted_body": bool(use_sculpted_body),
         "profile": profile,
+        "profile_selection": "frontal_proportions" if automatic_profile else "explicit",
         "vertex_indices": vertex_indices,
         "views": {"front": front_view},
         "palette": palette,
