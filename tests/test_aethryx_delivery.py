@@ -11,12 +11,12 @@ from PIL import Image, ImageDraw
 import numpy as np
 import trimesh
 
-from aethryx_anatomy import fit_front_face_levels, load_body_template
+from aethryx_anatomy import fit_front_face_levels, front_face_widths, load_body_template
 from aethryx_bridge import inspect_avatar_glb
 from aethryx_delivery import DELIVERY_STAGES, DeliveryCancelled, build_reviewed_delivery, verify_delivery
 from aethryx_jobs import ComponentJobs
 from aethryx_modular import _remove_disconnected_vertex_fans
-from aethryx_anime import sculpted_body
+from aethryx_anime import sculpted_body, sculpted_face_parts
 from aethryx_profiles import BUNDLED_BODY, POSE_VERTICES, resolve_pose_vertices
 from aethryx_reference import analyze_view_alignment, build_auto_front_setup, select_body_profile
 from studio_project import load_project, save_project
@@ -195,3 +195,19 @@ class PortableDeliveryTests(unittest.TestCase):
         connected = _remove_disconnected_vertex_fans(body, selected)
         self.assertEqual(np.count_nonzero(connected), 1)
         self.assertEqual(np.count_nonzero(selected), 2)
+
+    def test_frontal_width_measurements_keep_facial_topology(self):
+        body = sculpted_body(refined=True, facial_loops=True)
+        factor = 1000
+        points = {"eye_a_outer": [12, 30], "eye_a_inner": [50, 30],
+                  "eye_b_inner": [74, 30], "eye_b_outer": [113, 30],
+                  "mouth_a": [40, 52], "mouth_b": [88, 52]}
+        projection = [[factor, 0, 0, 0], [0, -factor, 0, 0]]
+        widths = front_face_widths(body, projection, points)
+        self.assertLess(widths["eye"], 1.)
+        self.assertGreater(widths["mouth"], 1.)
+        baseline = sculpted_face_parts(body)
+        fitted = sculpted_face_parts(body, widths=widths)
+        self.assertLess(fitted["ojo-izquierdo"].extents[0], baseline["ojo-izquierdo"].extents[0])
+        for name in baseline:
+            np.testing.assert_array_equal(baseline[name].faces, fitted[name].faces)

@@ -169,13 +169,15 @@ def fitted_eye_details(eye, *, left):
     }
 
 
-def sculpted_face_parts(body, colors=("#6589d4", "#ae6798")):
+def sculpted_face_parts(body, colors=("#6589d4", "#ae6798"), *, widths=None, skin_color="#efbdab"):
     guide = body.metadata.get("aethryx_eye_guide")
     if not guide or len(guide) != 4:
         raise ValueError("Crea primero un cuerpo anime v2.")
     cx, cy, cz, height = guide
     style = body.metadata.get("aethryx_style")
     refined = style in {"genesis-anime-v3", "genesis-anime-v6"}
+    widths = widths or {}
+    eye_width = widths.get("eye", 1.)
     parts = {}
     t = np.linspace(-1, 1, 25)
     for name, side, color in zip(EYES, (1, -1), colors):
@@ -184,15 +186,16 @@ def sculpted_face_parts(body, colors=("#6589d4", "#ae6798")):
         eye.vertices *= np.array([.024, .016, .011] if refined else [.025, .019, .016]) * height
         if style == "genesis-anime-v6":
             eye.vertices[:, 1] *= 1 - .24 * (np.abs(eye.vertices[:, 0]) / (.024 * height))**2
+        eye.vertices[:, 0] *= eye_width
         eye.apply_translation(center)
         if refined:
             eye.metadata["aethryx_iris"] = 3
         parts[name] = apply_material(eye, "#ffffff", projection="cylindrical", roughness=.26,
                                      image=_iris(color, refined=refined))
-        for lid, mesh in fitted_eyelids(eye, "#efbdab").items():
+        for lid, mesh in fitted_eyelids(eye, skin_color).items():
             parts[f"{name}-parpado-{lid}"] = mesh
         lash = np.column_stack((
-            center[0] + t * height * .023,
+            center[0] + t * height * .023 * eye_width,
             center[1] + height * (.011 * np.sqrt(np.maximum(0, 1 - t**2)) + .003 * t * side),
             center[2] + height * (.014 * np.sqrt(np.maximum(0, 1 - t**2)) + .0035),
         ))
@@ -207,7 +210,7 @@ def sculpted_face_parts(body, colors=("#6589d4", "#ae6798")):
         parts[f"{name}-ceja"] = apply_material(_sweep(brow, height * (.001 + .0017 * (1 - abs(t)))),
                                                "#3c263b", projection="planar")
     mouth_y = body.metadata["aethryx_face_levels"]["mouth"]
-    mouth_x = cx + t * height * .018
+    mouth_x = cx + t * height * .018 * widths.get("mouth", 1.)
     line_y = mouth_y + height * (.0031 * t**2 - .0015 * (1 - t**2))
     front = np.asarray(body.vertices)[(body.vertices[:, 2] > cz - .025 * height) &
                                       (abs(body.vertices[:, 1] - mouth_y) < .022 * height)]

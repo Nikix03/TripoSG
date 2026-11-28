@@ -113,6 +113,36 @@ def fit_front_face_levels(mesh, projection, observations, protected_indices=()):
     return dict(zip(names, (updated - centers).tolist()))
 
 
+def front_face_widths(body, projection, observations):
+    """Estimate bounded lateral refinements from a calibrated frontal view."""
+    guide = body.metadata.get("aethryx_eye_guide")
+    if not guide or not observations:
+        return {}
+    matrix = np.asarray(projection, dtype=float)
+    if matrix.shape != (2, 4) or not np.allclose(matrix[0, 1:3], 0.) or abs(matrix[0, 0]) < 1e-8:
+        return {}
+    dimension = abs(matrix[0, 0]) * guide[3]
+    if not np.isfinite(dimension) or dimension <= 0:
+        return {}
+
+    def width(first, second):
+        points = np.asarray([observations.get(first, [np.nan, np.nan]),
+                             observations.get(second, [np.nan, np.nan])], dtype=float)
+        if points.shape != (2, 2) or not np.isfinite(points).all():
+            return None
+        horizontal, vertical = abs(points[1] - points[0])
+        return horizontal / dimension if horizontal > 2 and vertical <= .35 * horizontal else None
+
+    eyes = [width("eye_a_outer", "eye_a_inner"), width("eye_b_inner", "eye_b_outer")]
+    mouth = width("mouth_a", "mouth_b")
+    result = {}
+    if all(value is not None and .017 <= value <= .071 for value in eyes) and max(eyes) / min(eyes) <= 1.4:
+        result["eye"] = float(np.clip(np.mean(eyes) / .048, .90, 1.08))
+    if mouth is not None and .017 <= mouth <= .067:
+        result["mouth"] = float(np.clip(mouth / .036, .88, 1.12))
+    return result
+
+
 def reconstruct_data(data, root=Path("."), *, deformation_report=None):
     if data.get("use_sculpted_body"):
         from aethryx_anime import sculpted_body
@@ -563,8 +593,12 @@ def export_studio_reconstruction(folder, data, mesh, patches, report, errors, co
             eye_colors = tuple(appearance.get("eyes", ("#6589d4", "#ae6798")))
             if len(eye_colors) != 2:
                 eye_colors = ("#6589d4", "#ae6798")
+            facial_widths = {}
             if "aethryx_eye_guide" in mesh.metadata:
-                pieces.update(sculpted_face_parts(mesh, eye_colors))
+                front_data = data["views"].get("front", {})
+                facial_widths = front_face_widths(mesh, front_data.get("projection"), front_data.get("facial_points"))
+                pieces.update(sculpted_face_parts(mesh, eye_colors, widths=facial_widths,
+                                                  skin_color=appearance.get("skin") or "#efbdab"))
                 try:
                     pieces.update(mouth_components(mesh))
                 except ValueError:
@@ -634,6 +668,7 @@ def export_studio_reconstruction(folder, data, mesh, patches, report, errors, co
                 "body": "deformed_template", "procedural_parts": sorted(set(pieces) - {"cuerpo-base"}),
                 "shirt_rest_clearance_height_fraction": clearance,
                 "wardrobe_pose_review": wardrobe_pose_review,
+                "frontal_face_width_factors": facial_widths,
                 "transferred_base_colors": colors,
                 "hair_guidance": "frontal_semantic_outline" if outline else "procedural_body_frame",
                 "hair_rest_review": hair_review,

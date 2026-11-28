@@ -464,6 +464,9 @@ def suggest_facial_points(source, face_bbox=None):
         "mouth_center": [(pt(13)[0] + pt(14)[0]) * 0.5, (pt(13)[1] + pt(14)[1]) * 0.5],
         "chin": pt(152),
         "forehead": pt(10),
+        "eye_a_outer": pt(33), "eye_a_inner": pt(133),
+        "eye_b_inner": pt(362), "eye_b_outer": pt(263),
+        "mouth_a": pt(61), "mouth_b": pt(291),
     }
 
 
