@@ -13,7 +13,7 @@ from aethryx_modular import (BODY, EYES, _repair_hair_seams, avatar_eye, body_co
                            fit_fingerless_gloves, fit_trousers,
                            fitted_eyelids, generated_hair_passes_review, refine_component_fit,
                            remove_nonmanifold_flaps, review_generated_hair)
-from aethryx_rig import (PosePreview, _GlbBuffers, _eyelid_morphs, component_pose_contacts,
+from aethryx_rig import (PosePreview, _GlbBuffers, _batch_skin_nodes, _coalesce_material_slots, _eyelid_morphs, component_pose_contacts,
                          demo_rotations, export_rigged_avatar, profile_parts)
 from aethryx_profiles import BUNDLED_BODY
 from studio_project import generation_recovery_path, load_project, save_project
@@ -21,6 +21,26 @@ from aethryx_tools import execute_tool
 
 
 class NikixEvolutionTests(unittest.TestCase):
+    def test_same_material_slots_keep_each_indexed_triangle_after_batching(self):
+        left = trimesh.creation.box()
+        right = left.copy()
+        right.apply_translation((3., 0., 0.))
+        glb = _GlbBuffers(trimesh.Scene({"left": left, "right": right}).export(file_type="glb"))
+        nodes = [node for node in glb.document["nodes"] if "mesh" in node]
+        for node in nodes:
+            node["skin"] = 0
+        _batch_skin_nodes(glb, nodes)
+        mesh = glb.document["meshes"][nodes[0]["mesh"]]
+
+        def triangles(primitives):
+            return np.concatenate([glb.positions(p["attributes"]["POSITION"])[glb.packed(p["indices"]).ravel()]
+                                   for p in primitives])
+
+        expected = triangles(mesh["primitives"])
+        _coalesce_material_slots(glb, nodes)
+        self.assertEqual(len(mesh["primitives"]), 1)
+        np.testing.assert_array_equal(triangles(mesh["primitives"]), expected)
+
     def test_exact_profile_keeps_separate_eye_slots_in_one_skinned_node(self):
         body = load_body_template(BUNDLED_BODY)
         name = EYES[0]

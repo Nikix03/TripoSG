@@ -455,6 +455,8 @@ def _accessory_morphs(name, parts, facial, tree):
 
 
 class _GlbBuffers:
+    numeric_types = {5121: "u1", 5123: "<u2", 5125: "<u4", 5126: "<f4"}
+    columns = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
     def __init__(self, content):
         if len(content) < 28 or content[:4] != b"glTF":
             raise ValueError("Entrada GLB sin datos binarios.")
@@ -467,7 +469,7 @@ class _GlbBuffers:
         self.binary = bytearray(content[binary_start + 8:binary_start + 8 + binary_length])
 
     def accessor(self, values, gltf_type, component_type=5126, *, bounds=False):
-        values = np.ascontiguousarray(values, dtype="<f4" if component_type == 5126 else "<u2")
+        values = np.ascontiguousarray(values, dtype=self.numeric_types[component_type])
         self.binary.extend(b"\0" * (-len(self.binary) % 4))
         offset = len(self.binary)
         self.binary.extend(values.tobytes())
@@ -481,6 +483,18 @@ class _GlbBuffers:
         accessors = self.document.setdefault("accessors", [])
         accessors.append(access)
         return len(accessors) - 1
+
+    def packed(self, index):
+        access = self.document["accessors"][index]
+        view = self.document["bufferViews"][access["bufferView"]]
+        dtype = np.dtype(self.numeric_types[access["componentType"]])
+        columns = self.columns[access["type"]]
+        stride = columns * dtype.itemsize
+        if view.get("byteStride", stride) != stride or access.get("normalized") or "sparse" in access:
+            raise ValueError("El atributo GLB no es un buffer nativo contiguo.")
+        offset = access.get("byteOffset", 0) + view.get("byteOffset", 0)
+        return np.frombuffer(self.binary, dtype, count=access["count"] * columns,
+                             offset=offset).reshape(-1, columns).copy()
 
     def positions(self, index):
         access = self.document["accessors"][index]
@@ -572,6 +586,58 @@ def _batch_eye_details(glb, nodes):
         batch = [by_name[name] for suffix in ("parpado-par", "pestana", "ceja")
                  if (name := f"{eye}-{suffix}") in by_name]
         _batch_skin_nodes(glb, batch)
+
+
+def _coalesce_material_slots(glb, nodes):
+    """Combine native indexed triangle primitives with the same material and layout."""
+    accessors = glb.document["accessors"]
+
+    def join_attribute(indices, *, bounds=False):
+        access = accessors[indices[0]]
+        return glb.accessor(np.concatenate([glb.packed(index) for index in indices]),
+                            access["type"], access["componentType"], bounds=bounds)
+
+    def layout(attributes):
+        return tuple(sorted((name, accessors[index]["componentType"], accessors[index]["type"])
+                            for name, index in attributes.items()))
+
+    for node in nodes:
+        if "skin" not in node:
+            continue
+        mesh = glb.document["meshes"][node["mesh"]]
+        groups = {}
+        for order, primitive in enumerate(mesh["primitives"]):
+            if "indices" not in primitive or primitive.get("mode", 4) != 4:
+                key = ("keep", order)
+            else:
+                key = (primitive.get("material"), layout(primitive["attributes"]),
+                       tuple(layout(target) for target in primitive.get("targets", [])))
+            groups.setdefault(key, []).append(primitive)
+        if all(len(group) == 1 for group in groups.values()):
+            continue
+        result = []
+        for group in groups.values():
+            first = group[0]
+            if len(group) == 1:
+                result.append(first)
+                continue
+            indices = []
+            offset = 0
+            for primitive in group:
+                indices.append(glb.packed(primitive["indices"]).astype(np.uint32) + offset)
+                offset += accessors[primitive["attributes"]["POSITION"]]["count"]
+            merged = {**first, "indices": glb.accessor(np.concatenate(indices), "SCALAR", 5125, bounds=True),
+                      "attributes": {name: join_attribute([p["attributes"][name] for p in group],
+                                                           bounds=name == "POSITION")
+                                     for name in first["attributes"]}}
+            if "targets" in first:
+                merged["targets"] = [
+                    {name: join_attribute([p["targets"][i][name] for p in group], bounds=name == "POSITION")
+                     for name in target}
+                    for i, target in enumerate(first["targets"])
+                ]
+            result.append(merged)
+        mesh["primitives"] = result
 
 
 def _batch_pc_character(glb, nodes):
@@ -697,6 +763,7 @@ def export_rigged_avatar(scene, path, influences=4, *, profile="Studio Original"
         _batch_eye_details(glb, nodes[:joint_start])
     if profile == "VRChat PC Hair Chains":
         _batch_pc_character(glb, nodes[:joint_start])
+        _coalesce_material_slots(glb, nodes[:joint_start])
     rest = glb.accessor(np.array([0., .75, 1.5]), "SCALAR", bounds=True)
     channels, samplers = [], []
     for joint, angle in demo_rotations().items():
