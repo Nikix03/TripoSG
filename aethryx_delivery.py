@@ -24,23 +24,31 @@ def package_for_unity(avatar, output, *, hair_chains=None):
         raise ValueError("El paquete requiere un GLB articulado válido.")
     root = Path(__file__).resolve().parent
     package = root / "unity" / "com.nikix.aethryx"
+    audit_fields = ("joints", "visemes", "skinned_nodes", "triangles", "skinned_material_slots",
+                    "pc_geometry_targets")
     manifest = {
         "schema": 1, "avatar": "Assets/AETHRYX/avatar.glb",
         "dependencies": {"unity_reference": "2022.3.22f1", "vrchat_sdk_avatars_reference": "3.10.6",
                          "optional_unity_fbx_exporter_reference": "4.2.1"},
         "included": ["GLB with embedded materials", "AETHRYX importer", "installation instructions"],
         "sdk_validated": False,
-        "audit": {key: audit[key] for key in ("joints", "visemes", "skinned_nodes", "triangles")},
+        "audit": {key: audit[key] for key in audit_fields},
+        "recommended_pc_avatar": "Assets/AETHRYX/avatar.glb" if all(audit["pc_geometry_targets"].values()) else None,
     }
     if hair_chains:
         chains_audit = inspect_avatar_glb(hair_chains)
         if not chains_audit["valid_native_glb"]:
             raise ValueError("La variante de cadenas capilares no pasó la auditoría GLB.")
         manifest["hair_chain_variant"] = "Assets/AETHRYX/avatar-cadenas.glb"
+        manifest["hair_chain_audit"] = {key: chains_audit[key] for key in audit_fields}
+        if all(chains_audit["pc_geometry_targets"].values()):
+            manifest["recommended_pc_avatar"] = manifest["hair_chain_variant"]
+    recommended = manifest["recommended_pc_avatar"] or manifest["avatar"]
     instructions = (
         "Abre un proyecto autorizado de Avatars en Unity mediante VRChat Creator Companion.\n"
         "Copia las carpetas Assets y Packages desde este ZIP al proyecto de prueba.\n"
-        "En Tools / AETHRYX / Importar avatar Genesis, selecciona Assets/AETHRYX/avatar.glb.\n"
+        f"En Tools / AETHRYX / Importar avatar Genesis, selecciona {recommended}.\n"
+        "Comprueba los límites locales de geometría en manifest.json y valida con el SDK.\n"
         "Prepara el Avatar Descriptor con Tools / AETHRYX y revisa el resultado con el SDK.\n"
         "Usa Build & Test para la primera prueba. El SDK requiere revisión antes de Build & Publish.\n"
         "La importación crea los activos y el prefab. Si necesitas FBX instala Unity FBX Exporter.\n"

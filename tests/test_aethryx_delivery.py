@@ -87,6 +87,10 @@ class PortableDeliveryTests(unittest.TestCase):
                 self.assertIn(manifest["avatar"], archive.namelist())
                 self.assertIn(manifest["hair_chain_variant"], archive.namelist())
                 self.assertIn("unity_reference", manifest["dependencies"])
+                self.assertEqual(manifest["recommended_pc_avatar"], manifest["hair_chain_variant"])
+                self.assertTrue(all(manifest["hair_chain_audit"]["pc_geometry_targets"].values()))
+                self.assertIn(manifest["recommended_pc_avatar"], archive.read("IMPORTAR.txt").decode("utf-8"))
+                self.assertFalse(manifest["sdk_validated"])
                 self.assertFalse(any(name.endswith(".png") for name in archive.namelist()))
 
             (relocated / "procedencia.json").write_text("{}")
