@@ -450,6 +450,33 @@ def clear_hair_penetrations(body, piece, *, clearance=.002, maximum_shift=.035,
                   "before_poses": before_pose, "after_poses": after_pose, "changed": after_pose != before_pose}
 
 
+def fit_scalp_cap_in_poses(body, cap, posed_bodies):
+    """Try small scalp-centered adjustments with a fixed silhouette and volume tolerance."""
+    bodies = {"reposo": body, **posed_bodies}
+
+    def contacts(piece):
+        return {name: body_contacts(other, piece) for name, other in bodies.items()}
+
+    before = contacts(cap)
+    best, metrics = cap, before
+    if not cap.is_volume or not any(any(row.values()) for row in before.values()):
+        return best, {"before": before, "after": metrics, "scale": 1.}
+    center = np.mean(head_frame(body), axis=0)
+    scale = 1.
+    for candidate_scale in (1.005, 1.01, 1.02):
+        candidate = cap.copy()
+        candidate.vertices = center + (candidate.vertices - center) * candidate_scale
+        if min(hair_silhouette_overlap(cap, candidate, size=128).values()) < .95:
+            continue
+        measured = contacts(candidate)
+        if measured != metrics and all(measured[pose][key] <= metrics[pose][key]
+                                      for pose in metrics for key in metrics[pose]):
+            best, metrics, scale = candidate, measured, candidate_scale
+            if not any(any(row.values()) for row in metrics.values()):
+                break
+    return best, {"before": before, "after": metrics, "scale": scale}
+
+
 def fit_component_to_patch(body, patch, generated):
     """Align a Y-up generated component with an editable Genesis surface patch."""
     if not body.is_volume:
@@ -908,6 +935,37 @@ def fit_garment_with_clearance(body, clearance, thickness, style):
     if last_report is None:
         raise ValueError("No se pudo ajustar la prenda sin contactos.")
     raise ValueError(f"Se rechazó el ajuste. Contactos {last_report['contacts']}, vértices dentro {last_report['inside']}.")
+
+
+def fit_shirt_in_poses(body, shirt):
+    """Improve upper-torso clearance in sampled poses while retaining garment topology."""
+    from aethryx_rig import component_pose_contacts
+
+    node = "prenda-camiseta"
+    def contacts(piece):
+        return component_pose_contacts(trimesh.Scene({BODY: body, node: piece}), node)
+    if not body.is_volume or not shirt.is_volume:
+        raise ValueError("El ajuste en poses requiere volúmenes cerrados.")
+    before = contacts(shirt)
+    best, metrics, scale = shirt, before, 0.
+    if not any(any(row.values()) for row in before.values()):
+        return best, {"before": before, "after": metrics, "upper_ease": scale}
+    low, high = shirt.bounds
+    center = (low + high) / 2
+    strength = np.clip((shirt.vertices[:, 1] - low[1]) / (high[1] - low[1]), 0, 1)**2
+    for increase in (.02, .05, .065):
+        candidate = shirt.copy()
+        candidate.vertices[:, [0, 2]] += (shirt.vertices[:, [0, 2]] - center[[0, 2]]) * (increase * strength[:, None])
+        if (not candidate.is_volume or not .95 <= candidate.volume / shirt.volume <= 1.05
+                or min(hair_silhouette_overlap(shirt, candidate, size=128).values()) < .90):
+            continue
+        measured = contacts(candidate)
+        if measured != metrics and all(measured[pose][key] <= metrics[pose][key]
+                                      for pose in metrics for key in metrics[pose]):
+            best, metrics, scale = candidate, measured, increase
+            if not any(any(row.values()) for row in metrics.values()):
+                break
+    return best, {"before": before, "after": metrics, "upper_ease": scale}
 
 
 def fit_sleeves(body, clearance=.009, thickness=.004):

@@ -519,7 +519,8 @@ def export_studio_reconstruction(folder, data, mesh, patches, report, errors, co
             from aethryx_materials import update_pbr_maps, woven_normal_map
             from aethryx_modular import (
                 EYES, apply_material, avatar_eye, body_contacts, clear_hair_penetrations,
-                fit_footwear, fit_garment_with_clearance, fit_trousers, fitted_eyelids,
+                fit_footwear, fit_garment_with_clearance, fit_scalp_cap_in_poses, fit_shirt_in_poses,
+                fit_trousers, fitted_eyelids,
                 mouth_components, regional_hair,
             )
 
@@ -604,6 +605,9 @@ def export_studio_reconstruction(folder, data, mesh, patches, report, errors, co
                     pieces.update(fit_footwear(mesh, color=appearance.get("footwear", "#353044"), rounded=True))
                 except ValueError:
                     pass
+            wardrobe_pose_review = None
+            if data.get("repair_hair_in_poses") is True and garment_style == "top":
+                pieces[garment_node], wardrobe_pose_review = fit_shirt_in_poses(mesh, pieces[garment_node])
             if outline and data.get("repair_hair_in_poses") is True:
                 from aethryx_rig import PosePreview, hair_clearance_bodies
                 preview = PosePreview(trimesh.Scene(pieces))
@@ -615,6 +619,9 @@ def export_studio_reconstruction(folder, data, mesh, patches, report, errors, co
                         repair_roots=True, paired_shell=cap,
                     )
                     hair_review[name]["pose_repair"] = repair
+                    if cap:
+                        pieces[name], cap_review = fit_scalp_cap_in_poses(mesh, pieces[name], posed)
+                        hair_review[name]["scalp_pose_review"] = cap_review
             provenance = {
                 name: ("deformed_template" if name == "cuerpo-base" else
                        "procedural_reference_guided" if outline and name.startswith("cabello-") else "procedural")
@@ -626,6 +633,7 @@ def export_studio_reconstruction(folder, data, mesh, patches, report, errors, co
             report = {**report, "hybrid_evidence": {
                 "body": "deformed_template", "procedural_parts": sorted(set(pieces) - {"cuerpo-base"}),
                 "shirt_rest_clearance_height_fraction": clearance,
+                "wardrobe_pose_review": wardrobe_pose_review,
                 "transferred_base_colors": colors,
                 "hair_guidance": "frontal_semantic_outline" if outline else "procedural_body_frame",
                 "hair_rest_review": hair_review,
