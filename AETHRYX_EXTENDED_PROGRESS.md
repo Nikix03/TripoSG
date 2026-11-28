@@ -345,3 +345,10 @@
 - Ajuste facial y evidencias validados con 133 aprobadas, cero fallidas y cero omitidas.
 - El manifiesto de Unity registra la auditoría de las dos variantes. Las instrucciones recomiendan el GLB capilar adaptativo cuando cumple los tres límites de PC. El manifiesto mantiene el estado de validación SDK sin aprobar. La etiqueta en Acerca de indica Pre-Alpha 0.1 interna.
 - Se repitió E con los cambios faciales y de colisiones dentro del mismo recorrido. La entrega tardó 130,67 s. Se reabrió el editable y se verificó el ZIP de Pre-Alpha con recomendación de la variante capilar. En E la camiseta y el casquete conservaron cero contactos y cero vértices interiores en las tres poses numéricas. La suite final aprobó 133 pruebas, con cero fallidas y cero omitidas.
+
+
+## Genesis Omega
+
+- Los párpados siguen la superficie paramétrica de cada globo ocular. El espesor se desarrolla en profundidad y el parpadeo sigue la misma superficie. El ajuste conserva la conectividad y los canales de expresión. En Genesis One, los párpados inferiores pasaron de 257 contactos y 182 vértices interiores por lado a cero en reposo. En la plantilla esculpida, los cuatro párpados mantuvieron cero contactos e interiores a 0, 50 y 100 % de parpadeo con mirada fija.
+- Los iris refinados usan una textura procedural de 384 por 384, fibras radiales y bordes suaves en pupila y reflejos. El ajuste conserva el color independiente por ojo. El experimento mide contacto párpado-globo. Las cavidades del cuerpo y el movimiento combinado de la mirada quedan abiertos. [MediaPipe Face Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/face_landmarker)
+- Bloque ocular validado con 134 aprobadas, cero fallidas y cero omitidas.

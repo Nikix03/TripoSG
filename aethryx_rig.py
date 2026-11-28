@@ -140,6 +140,8 @@ def profile_parts(parts, profile):
             combined.visual = TextureVisuals(uv=np.vstack((upper.visual.uv, lower.visual.uv)),
                                              material=upper_mat.copy())
             combined.metadata["aethryx_lid_split"] = len(upper.vertices)
+            if upper.metadata.get("aethryx_surface_lid") and lower.metadata.get("aethryx_surface_lid"):
+                combined.metadata["aethryx_surface_lid"] = True
             del working[upper_name], working[lower_name]
             working[f"{eye}-parpado-par"] = combined
     for name, original_uv in chain_uv.items():
@@ -461,11 +463,19 @@ def _eyelid_morphs(name, parts):
         split = eyelid.metadata.get("aethryx_lid_split")
         sign = np.where(np.arange(len(x)) < split, 1, -1) if split is not None else (1 if upper else -1)
         opening = np.where(np.asarray(sign) > 0, .49, .53)
-        latitude = sign * (y - tilt) / np.maximum(arc, .05)
-        influence = np.clip((.96 - latitude) / (.96 - opening), 0, 1)
-        target = y + influence * (-.06 + sign * (.075 - opening)) * arc
+        pinch = np.ones_like(x)
+        if eyelid.metadata.get("aethryx_surface_lid"):
+            pinch -= float(globe.metadata.get("aethryx_eye_pinch", 0.)) * x**2
+            y /= pinch
+            inner = opening * arc + sign * .07 * x
+            influence = np.clip((.96 * arc - sign * y) / np.maximum(.96 * arc - inner, .03), 0, 1)
+            target = y + influence * ((-.06 + sign * .075) * arc - sign * inner)
+        else:
+            latitude = sign * (y - tilt) / np.maximum(arc, .05)
+            influence = np.clip((.96 - latitude) / (.96 - opening), 0, 1)
+            target = y + influence * (-.06 + sign * (.075 - opening)) * arc
         surface = lambda v: np.sqrt(np.maximum(0, 1 - x * x - v * v))
-        displacement = np.column_stack((np.zeros(len(x)), (target - y) * radii[1],
+        displacement = np.column_stack((np.zeros(len(x)), (target - y) * radii[1] * pinch,
                                         (surface(target) - surface(y)) * radii[2])).astype(np.float32)
         return {f"Blink{side}": displacement, "Blink": displacement.copy()}
     return {}

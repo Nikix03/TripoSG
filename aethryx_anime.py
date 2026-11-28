@@ -185,6 +185,7 @@ def sculpted_face_parts(body, colors=("#6589d4", "#ae6798"), *, widths=None, ski
         eye = trimesh.creation.icosphere(subdivisions=3)
         eye.vertices *= np.array([.024, .016, .011] if refined else [.025, .019, .016]) * height
         if style == "genesis-anime-v6":
+            eye.metadata["aethryx_eye_pinch"] = .24
             eye.vertices[:, 1] *= 1 - .24 * (np.abs(eye.vertices[:, 0]) / (.024 * height))**2
         eye.vertices[:, 0] *= eye_width
         eye.apply_translation(center)

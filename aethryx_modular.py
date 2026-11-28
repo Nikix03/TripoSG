@@ -134,19 +134,25 @@ def _iris(color, *, refined=False):
     if len(value) != 6:
         raise ValueError("El iris necesita un color RGB hexadecimal.")
     rgb = np.array([int(value[i:i + 2], 16) for i in (0, 2, 4)])
-    y, x = np.mgrid[-1:1:192j, -1:1:192j]
+    size = 384 if refined else 192
+    y, x = np.mgrid[-1:1:complex(0, size), -1:1:complex(0, size)]
     if refined:
         radius = np.hypot(x / .23, y / .57)
         angle = np.arctan2(y / .57, x / .23)
-        light = np.clip(.68 + .30 * y / .57 + .075 * np.sin(25 * angle + 8 * radius), .36, 1)
+        fibers = np.sin(25 * angle + 8 * radius) + .38 * np.sin(61 * angle - 13 * radius)
+        light = np.clip(.68 + .30 * y / .57 + .068 * fibers, .34, 1)
         sclera = np.array([255, 249, 246]) - np.maximum(0, -.7 - y)[..., None] * [34, 53, 68]
         mix = np.clip((1 - radius) / .045, 0, 1)[..., None]
         tint = np.clip(rgb * light[..., None] + 42 * np.maximum(0, y)[..., None], 0, 255)
         tint *= np.clip((1.03 - radius) / .16, .45, 1)[..., None]
         texture = sclera * (1 - mix) + tint * mix
-        texture[np.hypot(x / .084, y / .25) < 1] = [23, 19, 34]
-        texture[((x + .065) / .034)**2 + ((y + .17) / .057)**2 < 1] = [255, 255, 252]
-        texture[(x - .079)**2 + (y - .17)**2 < .020**2] = [248, 251, 255]
+        for field, color, feather in (
+            (np.hypot(x / .084, y / .25), [23, 19, 34], .05),
+            (np.hypot((x + .065) / .034, (y + .17) / .057), [255, 255, 252], .16),
+            (np.hypot(x - .079, y - .17) / .020, [248, 251, 255], .19),
+        ):
+            alpha = np.clip((1. - field) / feather, 0., 1.)[..., None]
+            texture = texture * (1 - alpha) + np.asarray(color) * alpha
         return Image.fromarray(texture.astype(np.uint8))
     radius = np.hypot(x / .20, y / .49)
     texture = np.full((192, 192, 3), [249, 244, 242], dtype=np.uint8)
@@ -193,15 +199,21 @@ def fitted_eyelids(eye, color="#edbea9"):
     arc = np.sqrt(1 - u**2)
     pieces = {}
     for name, sign, opening in (("superior", 1, .49), ("inferior", -1, .53)):
-        v = sign * np.linspace(opening, .96, 5)[:, None] * arc + .09 * u
-        z = np.sqrt(np.maximum(0, 1 - u**2 - v**2)) + .035
-        points = np.stack((np.broadcast_to(u, v.shape), v, z), axis=2).reshape(-1, 3)
+        inner = sign * opening * arc + .07 * u
+        v = np.linspace(inner, sign * .96 * arc, 5)
+        # Build the lid on the same parametric surface as the eye.
+        pinch = float(eye.metadata.get("aethryx_eye_pinch", 0.))
+        z = np.sqrt(np.maximum(0, 1 - u**2 - v**2)) + .045
+        surface_v = v * (1. - pinch * u**2)
+        points = np.stack((np.broadcast_to(u, v.shape), surface_v, z), axis=2).reshape(-1, 3)
         patch = _grid_patch(center + points * radii, len(u))
         if np.mean(patch.face_normals[:, 2]) < 0:
             patch.invert()
+        patch.vertex_normals = np.tile([0., 0., 1.], (len(patch.vertices), 1))
         shell = _shell(patch, np.ones(len(patch.faces), dtype=bool), radii[2] * .012, radii[2] * .16)
         if shell.volume < 0:
             shell.invert()
+        shell.metadata["aethryx_surface_lid"] = True
         pieces[name] = apply_material(shell, color, projection="planar")
     return pieces
 

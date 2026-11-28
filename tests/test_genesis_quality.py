@@ -23,6 +23,25 @@ class GenesisQualityTests(unittest.TestCase):
     def setUpClass(cls):
         cls.body = sculpted_body("Anime femenino")
 
+    def test_fitted_lids_clear_the_pinched_eyes_at_rest(self):
+        from aethryx_modular import body_contacts
+        from aethryx_rig import _eyelid_morphs
+        body = sculpted_body(refined=True, facial_loops=True)
+        parts = sculpted_face_parts(body, ("#4d8bc8", "#c58c43"))
+        for name in ("ojo-izquierdo", "ojo-derecho"):
+            eye = parts[name]
+            self.assertEqual(eye.visual.material.baseColorTexture.size, (384, 384))
+            for suffix in ("superior", "inferior"):
+                lid = parts[f"{name}-parpado-{suffix}"]
+                self.assertTrue(lid.is_volume)
+                delta = _eyelid_morphs(f"{name}-parpado-{suffix}", parts)["Blink"]
+                for strength in (0., .5, 1.):
+                    posed = lid.copy()
+                    posed.vertices += strength * delta
+                    self.assertEqual(body_contacts(eye, posed), {"contacts": 0, "inside": 0})
+        self.assertNotEqual(parts["ojo-izquierdo"].visual.material.baseColorTexture.tobytes(),
+                            parts["ojo-derecho"].visual.material.baseColorTexture.tobytes())
+
     def test_visible_skin_refinement_respects_silhouette_and_strong_classes(self):
         from PIL import Image
 
