@@ -532,38 +532,60 @@ def hair_chain_weights(longitudinal, chain_start, influences=4):
     return indices, weights
 
 
-def _batch_eye_details(glb, nodes):
-    """Keep eye detail primitives intact while sharing their head-bound renderer."""
+def _batch_skin_nodes(glb, batch):
+    if len(batch) < 2:
+        return
     meshes = glb.document["meshes"]
+    names = list(dict.fromkeys(target for node in batch
+                              for target in meshes[node["mesh"]].get("extras", {}).get("targetNames", [])))
+    primitives = []
+    members = []
+    for node in batch:
+        mesh = meshes[node.pop("mesh")]
+        members.extend(mesh.get("extras", {}).get("aethryxSources", [node["name"]]))
+        node.pop("skin")
+        existing = mesh.get("extras", {}).get("targetNames", [])
+        for source in mesh["primitives"]:
+            primitive = source.copy()
+            targets = dict(zip(existing, source.get("targets", [])))
+            if names and set(names) - set(targets):
+                size = glb.document["accessors"][source["attributes"]["POSITION"]]["count"]
+                zero = {"POSITION": glb.accessor(np.zeros((size, 3)), "VEC3", bounds=True)}
+                primitive["targets"] = [targets.get(name, zero) for name in names]
+            elif names:
+                primitive["targets"] = [targets[name] for name in names]
+            primitives.append(primitive)
+    batch[0]["mesh"] = len(meshes)
+    batch[0]["skin"] = 0
+    extras = {"aethryxSources": members}
+    mesh = {"name": batch[0]["name"], "primitives": primitives, "extras": extras}
+    if names:
+        mesh["weights"] = [0.] * len(names)
+        extras["targetNames"] = names
+    meshes.append(mesh)
+
+
+def _batch_eye_details(glb, nodes):
+    """Keep eye detail primitives intact while sharing their renderer."""
     by_name = {node.get("name"): node for node in nodes if "mesh" in node}
     for eye in EYES:
         batch = [by_name[name] for suffix in ("parpado-par", "pestana", "ceja")
                  if (name := f"{eye}-{suffix}") in by_name]
-        if len(batch) < 2:
-            continue
-        names = list(dict.fromkeys(target for node in batch
-                                  for target in meshes[node["mesh"]].get("extras", {}).get("targetNames", [])))
-        primitives = []
-        for node in batch:
-            mesh = meshes[node.pop("mesh")]
-            node.pop("skin")
-            existing = mesh.get("extras", {}).get("targetNames", [])
-            for source in mesh["primitives"]:
-                primitive = source.copy()
-                targets = dict(zip(existing, source.get("targets", [])))
-                if names and set(names) - set(targets):
-                    size = glb.document["accessors"][source["attributes"]["POSITION"]]["count"]
-                    zero = {"POSITION": glb.accessor(np.zeros((size, 3)), "VEC3", bounds=True)}
-                    primitive["targets"] = [targets.get(name, zero) for name in names]
-                elif names:
-                    primitive["targets"] = [targets[name] for name in names]
-                primitives.append(primitive)
-        batch[0]["mesh"] = len(meshes)
-        batch[0]["skin"] = 0
-        mesh = {"name": batch[0]["name"], "primitives": primitives}
-        if names:
-            mesh.update(weights=[0.] * len(names), extras={"targetNames": names})
-        meshes.append(mesh)
+        _batch_skin_nodes(glb, batch)
+
+
+def _batch_pc_character(glb, nodes):
+    """Group compatible face and outfit components without changing vertex data."""
+    skinned = [node for node in nodes if "skin" in node]
+    if len(skinned) <= 8:
+        return
+    face = [node for node in skinned if node["name"].startswith(("boca-", "dientes-", "lengua"))
+            or any(node["name"].startswith(f"{eye}-") for eye in EYES)]
+    _batch_skin_nodes(glb, face)
+    for prefix in ("prenda-zapato-", "cabello-"):
+        if sum("skin" in node for node in skinned) <= 8:
+            break
+        _batch_skin_nodes(glb, [node for node in skinned if "skin" in node and node["name"].startswith(prefix)])
 
 
 def export_rigged_avatar(scene, path, influences=4, *, profile="Studio Original"):
@@ -673,6 +695,8 @@ def export_rigged_avatar(scene, path, influences=4, *, profile="Studio Original"
                 mesh_data.setdefault("extras", {})["targetNames"] = list(shapes)
     if profile in {"VRChat PC Preserve Shape", "VRChat PC Hair Chains"}:
         _batch_eye_details(glb, nodes[:joint_start])
+    if profile == "VRChat PC Hair Chains":
+        _batch_pc_character(glb, nodes[:joint_start])
     rest = glb.accessor(np.array([0., .75, 1.5]), "SCALAR", bounds=True)
     channels, samplers = [], []
     for joint, angle in demo_rotations().items():

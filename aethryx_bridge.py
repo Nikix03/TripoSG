@@ -85,7 +85,7 @@ def inspect_avatar_glb(path):
         bind = doc["accessors"][inverse]
         if bind.get("type") != "MAT4" or bind.get("count") != len(joints):
             errors.append("Las matrices inversas no corresponden al esqueleto.")
-    triangles, skinned = 0, 0
+    triangles, skinned, material_slots = 0, 0, 0
     face_targets = set()
     for node in nodes:
         if "mesh" not in node:
@@ -94,6 +94,7 @@ def inspect_avatar_glb(path):
         name = node.get("name", "malla")
         if node.get("skin") == 0:
             skinned += 1
+            material_slots += len(mesh["primitives"])
         else:
             errors.append(f"Falta el skin del nodo {name}.")
         for primitive in mesh["primitives"]:
@@ -128,6 +129,9 @@ def inspect_avatar_glb(path):
     return {
         "valid_native_glb": not errors and bool(skinned), "errors": errors,
         "joints": len(joints), "skinned_nodes": skinned, "triangles": triangles,
+        "skinned_material_slots": material_slots,
+        "pc_geometry_targets": {"triangles": triangles <= 70000, "skinned_nodes": skinned <= 8,
+                                "material_slots": material_slots <= 16},
         "materials": len(doc.get("materials", [])), "animations": len(doc.get("animations", [])),
         "morphs": sorted(face_targets), "visemes": sum(name.startswith("vrc.v_") for name in face_targets),
         "sample_body_displacement": movement,

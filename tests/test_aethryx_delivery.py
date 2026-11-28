@@ -79,6 +79,8 @@ class PortableDeliveryTests(unittest.TestCase):
                 audit = inspect_avatar_glb(relocated / name)
                 self.assertTrue(audit["valid_native_glb"])
                 self.assertEqual(audit["skinned_nodes"], 1)
+                self.assertEqual(audit["skinned_material_slots"], 1)
+                self.assertTrue(all(audit["pc_geometry_targets"].values()))
             with ZipFile(relocated / "Unity-AETHRYX.zip") as archive:
                 self.assertIsNone(archive.testzip())
                 manifest = json.loads(archive.read("manifest.json"))
