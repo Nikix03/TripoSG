@@ -2,6 +2,7 @@
 
 from importlib.util import find_spec
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -28,6 +29,18 @@ def studio_environment():
         except (OSError, subprocess.SubprocessError):
             pass
     root = Path(__file__).resolve().parent
+    program_files = Path(os.environ.get("ProgramFiles", "C:/Program Files"))
+    result["local_assets"] = {
+        "isnet": (root / "models/anime/isnetis.onnx").is_file(),
+        "pose": (root / "models/mediapipe/pose_landmarker_heavy.task").is_file(),
+        "face": (root / "models/mediapipe/face_landmarker.task").is_file(),
+        "see_through_checkpoint": (root / "pretrained_weights/See-through/checkpoint-18000.pt").is_file(),
+    }
+    result["unity_installations"] = sorted(path.parent.parent.name for path in
+                                           (program_files / "Unity/Hub/Editor").glob("*/Editor/Unity.exe"))
+    result["unity_license"] = "unverified"
+    result["blender_detected"] = bool(shutil.which("blender") or
+                                      any((program_files / "Blender Foundation").glob("Blender */blender.exe")))
     result["bundled_body"] = (root / "assets" / "genesis" / "humanoid-base.ply").is_file()
     result["launchable"] = not result["required_missing"] and result["bundled_body"]
     return result

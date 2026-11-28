@@ -130,6 +130,17 @@ The required model weights will be automatically downloaded:
 - TripoSG-scribble (scribble+prompt condition) model from [VAST-AI/TripoSG-scribble](https://huggingface.co/VAST-AI/TripoSG-scribble) → `pretrained_weights/TripoSG-scribble`
 - RMBG model from [briaai/RMBG-1.4](https://huggingface.co/briaai/RMBG-1.4) → `pretrained_weights/RMBG-1.4`
 
+## Pre-Alpha 0.1 interna para Windows
+
+1. En la carpeta del proyecto, ejecuta `iniciar-aethryx-studio.bat --diagnostico`. Comprueba `launchable`, la GPU y los recursos locales. El lanzador usa la `.venv` existente. Modelos opcionales y Unity pueden aparecer sin verificar.
+2. Ejecuta `iniciar-aethryx-studio.bat`. En **Flujo de trabajo**, abre **Automático** y elige **Crear desde una imagen**. Usa una imagen frontal de cuerpo entero con autorización. Prueba con una ilustración propia sobre fondo transparente y con margen en los bordes.
+3. Revisa la silueta y los puntos. El selector permite **Automático**, **Anime femenino**, **Anime masculino** o **Anime neutro**. El paso de revisión conserva la posibilidad de usar **Proporciones 3D** y corregir puntos en la imagen.
+4. Guarda la propuesta y abre **Previsualizar y revisar entregas**. En la cola puedes previsualizar, aceptar, cancelar, consultar el historial y reintentar. Usa **Creativo** para componentes, materiales, deshacer y KIRIA. Guarda tus cambios en un proyecto nuevo si quieres conservar ambas variantes.
+5. La carpeta de entrega contiene el editable `Avatar.aeth`, GLB y ZIP para Unity. Conserva la carpeta completa junto con sus referencias. En **Profesional** están la reconstrucción multivista, el inventario de motores y las conversiones de Blender.
+6. Para recuperar una sesión, abre Studio y utiliza las opciones de recuperación del menú **Archivo**. Los trabajos interrumpidos pueden reintentarse desde la cola. Si cambiaron las referencias, crea un trabajo nuevo. La consola de Studio muestra errores de proceso. El lanzador guarda errores de arranque en `%LOCALAPPDATA%\AETHRYXStudio\Logs\studio.log`.
+
+La revisión artística, la importación con licencia activa en Unity, la validación oficial de VRChat y la física de PhysBones permanecen abiertas. Usa referencias propias o autorizadas. El repositorio excluye pesos externos y ejemplos privados.
+
 ## Product scope and limitations
 
 Studio keeps a native local workflow and can use Blender as an optional automated backend. Unity can prepare and export avatars with an authorized installation. The automatic workflow is designed for users without modeling experience, and professional workflows retain editable geometry and external formats.

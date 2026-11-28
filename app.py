@@ -378,12 +378,41 @@ class AethryxStudio(tk.Tk):
         windows_menu.add_command(label="Restablecer espacio de trabajo", command=self.reset_workspace)
         self.main_menu.add_cascade(label="Ventanas", menu=windows_menu)
 
+        workflow_menu = tk.Menu(self.main_menu, **menu_colors)
+        self._add_workflow_actions(workflow_menu, menu_colors)
+        self.main_menu.add_cascade(label="Flujo de trabajo", menu=workflow_menu)
+
         help_menu = tk.Menu(self.main_menu, **menu_colors)
         help_menu.add_command(label="Manual del proyecto", command=self.open_manual)
         help_menu.add_command(label="Diagnostico...", command=self.show_diagnostics)
         help_menu.add_command(label="Creditos y licencias", command=self.show_credits)
         help_menu.add_command(label=f"Acerca de {PRODUCT_NAME}", command=self.show_about)
         self.main_menu.add_cascade(label="Ayuda", menu=help_menu)
+
+    def _add_workflow_actions(self, workflow_menu, colors):
+        modes = (
+            ("Automático", (
+                ("Crear desde una imagen…", self.create_avatar_from_image),
+                ("Previsualizar y revisar entregas…", self.open_component_jobs),
+                ("Exportar un proyecto revisado…", self.build_avatar_delivery),
+            )),
+            ("Creativo", (
+                ("Editar componentes y materiales…", self.manage_components),
+                ("Deshacer cambio de escena", self.undo_scene_change),
+                ("Ayuda y diagnósticos de KIRIA…", self.open_kiria_tools),
+            )),
+            ("Profesional", (
+                ("Reconstrucción anatómica…", self.reconstruct_anatomy),
+                ("Inventario de motores…", self.show_engine_inventory),
+                ("Conversiones con Blender…", self.queue_blender_export),
+                ("Exportar malla…", self.export_model),
+            )),
+        )
+        for mode, actions in modes:
+            group = tk.Menu(workflow_menu, **colors)
+            for label, command in actions:
+                group.add_command(label=label, command=command)
+            workflow_menu.add_cascade(label=mode, menu=group)
 
     def _build_ui(self):
         header = ttk.Frame(self, padding=(18, 12, 18, 8))

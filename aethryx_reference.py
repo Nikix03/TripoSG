@@ -620,6 +620,12 @@ def select_body_profile(points, confidence):
     hips = abs(points[23][0] - points[24][0])
     if min(shoulders, hips) < 8:
         return "Anime neutro"
+    shoulder_height = (points[11][1] + points[12][1]) / 2.
+    hip_height = (points[23][1] + points[24][1]) / 2.
+    torso = hip_height - shoulder_height
+    if (torso < 12 or max(abs(points[11][1] - points[12][1]),
+                          abs(points[23][1] - points[24][1])) > .25 * torso):
+        return "Anime neutro"
     ratio = shoulders / hips
     if ratio < 1.18:
         return "Anime femenino"

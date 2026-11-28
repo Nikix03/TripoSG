@@ -54,6 +54,8 @@ class AnatomyDialog(tk.Toplevel):
         self.protocol("WM_DELETE_WINDOW", self._close)
         self.result = None
         self.guided_image = False
+        self.guided_source = None
+        self.solved_profile = "Anime neutro"
         self.auto_fit_options = {}
         self.draft = None
         self.triposg_crop = None
@@ -227,7 +229,17 @@ class AnatomyDialog(tk.Toplevel):
         self._change_view()
 
     def _select_profile(self, _event=None):
-        if not self.busy and self.profile.get() != "Personalizado":
+        if self.busy or self.profile.get() == "Personalizado":
+            return
+        if self.guided_image and self.guided_source is not None:
+            choice = self.profile.get()
+            if any(view["points"] for view in self.views.values()) and not messagebox.askyesno(
+                    "Cambiar perfil", "¿Recalcular la propuesta frontal? Se sustituirán sus puntos.",
+                    parent=self):
+                self.profile.set(self.solved_profile)
+                return
+            self._propose_guided_profile(choice)
+        else:
             self._use_profile()
 
     def _use_profile(self):
@@ -272,25 +284,44 @@ class AnatomyDialog(tk.Toplevel):
             self._error(exc)
             return
         self.guided_image = True
+        self.guided_source = path
+        self.profile_combo.configure(values=["Automático", *BODY_PROFILES, "Personalizado"])
         self.views["front"] = {"image": path, "points": {}}
         self.infer_occlusion_depth.set(True)
         self.export_hybrid.set(True)
         self.export_rig.set(True)
         self._change_view()
+        self.after_idle(lambda: self._propose_guided_profile("Automático"))
+
+    def _propose_guided_profile(self, choice):
+        path = self.guided_source
+        profile = "Auto" if choice == "Automático" else choice
+
         def analyze():
             try:
-                return build_auto_front_setup(path, use_see_through=True, profile="Auto")
+                return build_auto_front_setup(path, use_see_through=True, profile=profile)
             except (ImportError, OSError, RuntimeError, ValueError):
                 return None
 
         def review(setup):
             if setup is None:
+                if self.auto_fit_options.get("auto_generated"):
+                    self.profile.set(self.solved_profile)
+                    self.status.set("La propuesta con ese perfil falló. Se conservó el ajuste anterior.")
+                    return
+                if profile != "Auto":
+                    self.profile.set(profile)
+                    self._use_profile()
+                    self.solved_profile = profile
+                else:
+                    self.profile.set(self.solved_profile)
                 self._auto_align(use_isnet=True)
                 return
             self.load_setup(setup)
+            self.solved_profile = setup["profile"]
             self.status.set(f"Perfil propuesto: {setup['profile']}. Revisa los puntos y el encuadre.")
 
-        self.after_idle(lambda: self._work("Analizando imagen y preparando una propuesta…", analyze, review))
+        self._work("Analizando imagen y preparando una propuesta…", analyze, review)
 
     def _load_image(self):
         if self.busy:
@@ -309,6 +340,8 @@ class AnatomyDialog(tk.Toplevel):
             return
         self.images[self.view] = preview
         self.views[self.view] = {"image": path, "points": {}}
+        if self.guided_image and self.view == "front":
+            self.guided_source = path
         self._invalidate_comparison()
         self._change_view()
 

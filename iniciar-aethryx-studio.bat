@@ -8,4 +8,4 @@ if /I "%~1"=="--diagnostico" (
     ".venv\Scripts\python.exe" -m aethryx_preflight
     exit /b
 )
-start "" ".venv\Scripts\pythonw.exe" app.py
+start "" ".venv\Scripts\pythonw.exe" AETHRYXStudio.py

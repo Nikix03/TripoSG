@@ -1,6 +1,7 @@
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 
 EXE_DIR = os.path.dirname(os.path.abspath(sys.argv[0]))
@@ -20,10 +21,15 @@ APP = os.path.join(ROOT, "app.py")
 if not os.path.isfile(PYTHON):
     sys.exit("No se encontro el entorno Python de AETHRYX Studio.")
 
-subprocess.Popen(
-    [PYTHON, APP],
-    cwd=ROOT,
-    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    | getattr(subprocess, "DETACHED_PROCESS", 0)
-    | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
-)
+logs = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "AETHRYXStudio" / "Logs"
+logs.mkdir(parents=True, exist_ok=True)
+with (logs / "studio.log").open("ab") as journal:
+    subprocess.Popen(
+        [PYTHON, APP],
+        cwd=ROOT,
+        stdout=journal,
+        stderr=subprocess.STDOUT,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        | getattr(subprocess, "DETACHED_PROCESS", 0)
+        | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
+    )

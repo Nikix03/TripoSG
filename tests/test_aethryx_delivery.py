@@ -159,6 +159,10 @@ class PortableDeliveryTests(unittest.TestCase):
             self.assertEqual(select_body_profile(points, confidence), profile)
             self.assertEqual(select_body_profile(points, {**confidence, 24: .4}), "Anime neutro")
 
+    def test_auto_profile_falls_back_on_strong_torso_tilt(self):
+        points = {11: [0, 18], 12: [95, 50], 23: [26, 75], 24: [72, 77]}
+        self.assertEqual(select_body_profile(points, dict.fromkeys(points, .95)), "Anime neutro")
+
     def test_face_level_fit_preserves_topology_and_rejects_inconsistent_order(self):
         body = sculpted_body(refined=True, facial_loops=True)
         faces = body.faces.copy()
