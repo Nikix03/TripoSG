@@ -322,3 +322,11 @@
 - Las cuatro escenas superaron la prueba de vértices finitos combinando flexión de dedos a 20°, parpadeo y visema AA. En A, la camiseta conservó 50 contactos al elevar brazos. En B, el casquete capilar presentó hasta 114 contactos, con cero vértices interiores. Son pruebas numéricas y no validan PhysBones ni colisiones en ejecución.
 - Sigue pendiente evaluar los candidatos generativos de TripoSG y TripoSR por componente, la comparación artística completa, la reducción de triángulos en A/C/D, los guantes y la apertura y validación en los editores externos.
 - Consolidación de materiales validada con 130 aprobadas, cero fallidas y cero omitidas.
+
+
+## Genesis Infinity
+
+- La variante capilar de entrega ajusta el presupuesto de triángulos según el exceso sobre 70.000. Solo simplifica mechones con UV y conserva el perfil exacto y el proyecto profesional. La selección conserva los materiales, la coordenada de raíz a punta y las guías capilares originales. El cuerpo, los ojos y las prendas no se subdividen ni se simplifican en esta etapa.
+- Los cuatro proyectos existentes produjeron 69.942/65.134/69.946/69.910 triángulos, 8 renderers con skinning, 15/14/15/15 slots, 105 articulaciones y 15 visemas. La auditoría de los cuatro GLB pasó los tres límites locales de PC. El caso B ya cabía y conservó la geometría exacta.
+- Se comprobaron los nombres de articulaciones, matrices inversas, pesos, UV, morphs y deformación del cuerpo con igualdad exacta. Para el cabello simplificado, el percentil 95 de distancia simétrica al vértice más cercano en pose combinada fue como máximo 0,527 % de la altura. El máximo puntual fue 1,36 %. Se compararon frontal, lateral, posterior, rostro y pose con las mismas cámaras. La coincidencia mínima de máscaras renderizadas fue 99,78 %. Estos valores no sustituyen la revisión artística ni el SDK.
+- Optimización adaptativa validada con 131 aprobadas, cero fallidas y cero omitidas.

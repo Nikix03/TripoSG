@@ -11,6 +11,12 @@ import trimesh
 
 from aethryx_modular import BODY, EYES, ModularAvatar, head_frame
 
+PC_TRIANGLE_LIMIT = 70_000
+CHAIN_PROFILES = {"VRChat PC Hair Chains", "VRChat PC Adaptive Hair Chains"}
+MERGED_HAIR_PROFILES = CHAIN_PROFILES | {"VRChat PC Hair Batch", "VRChat PC Preserve Shape"}
+HAIR_LOCK_PREFIXES = ("cabello-largo-", "cabello-flequillo-")
+
+
 EXPORT_PROFILES = {
     "Studio Original": (1., False), "VRChat PC Quality": (.8, False),
     "VRChat PC Optimized": (.47, True), "VRChat Mobile": (.30, True),
@@ -18,6 +24,7 @@ EXPORT_PROFILES = {
     "VRChat PC Preserve Shape": (1., True),
     "Studio Hair Chains": (1., False),
     "VRChat PC Hair Chains": (1., True),
+    "VRChat PC Adaptive Hair Chains": (1., True),
     "Studio Finger Fit": (1., False),
 }
 
@@ -25,6 +32,12 @@ EXPORT_PROFILES = {
 def profile_parts(parts, profile):
     ratio, merge = EXPORT_PROFILES[profile]
     working = dict(parts)
+    adaptive = profile == "VRChat PC Adaptive Hair Chains"
+    hair_faces = sum(len(mesh.faces) for name, mesh in parts.items() if name.startswith(HAIR_LOCK_PREFIXES)
+                    and getattr(mesh.visual, "uv", None) is not None and len(mesh.faces) >= 160)
+    excess = sum(len(mesh.faces) for mesh in parts.values()) - PC_TRIANGLE_LIMIT if adaptive else 0
+    if excess > 0 and hair_faces:
+        ratio = max(.45, 1. - (excess + 64) / hair_faces)
     if ratio == 1. and not merge:
         return working
     from trimesh.visual.texture import TextureVisuals
@@ -32,7 +45,7 @@ def profile_parts(parts, profile):
     if ratio < 1.:
         import pymeshlab
     for name, mesh in (parts.items() if ratio < 1. else ()):
-        if not name.startswith(("cabello-largo-", "cabello-flequillo-")):
+        if not name.startswith(HAIR_LOCK_PREFIXES):
             continue
         uv = getattr(mesh.visual, "uv", None)
         material = getattr(mesh.visual, "material", None)
@@ -73,6 +86,10 @@ def profile_parts(parts, profile):
         deviation = cKDTree(vertices).query(mesh.vertices)[0]
         if (mesh.is_volume and not shape.is_volume) or np.quantile(deviation, .95) > .07 * mesh.scale:
             continue
+        if adaptive:
+            reverse = cKDTree(mesh.vertices).query(vertices)[0]
+            if max(np.quantile(deviation, .95), np.quantile(reverse, .95)) > .06 * mesh.scale:
+                continue
         indexed = np.column_stack((faces.ravel(), np.round(wedges, 8)))
         _, first, new_faces = np.unique(indexed, axis=0, return_index=True, return_inverse=True)
         source = faces.ravel()[first]
@@ -80,14 +97,15 @@ def profile_parts(parts, profile):
                                     vertex_normals=shape.vertex_normals[source],
                                     visual=TextureVisuals(uv=wedges[first], material=material.copy()))
         working[name] = component
+    chain_uv = {name: mesh.visual.uv[:, 1].copy() for name, mesh in working.items()
+                if profile in CHAIN_PROFILES and name.startswith(HAIR_LOCK_PREFIXES)
+                and getattr(mesh.visual, "uv", None) is not None}
     if merge:
         _atlas_hair_gradients(working)
     bangs = {}
     for name, mesh in working.items():
         material = getattr(mesh.visual, "material", None)
-        prefixes = (("cabello-flequillo-", "cabello-largo-")
-                    if profile in {"VRChat PC Hair Batch", "VRChat PC Preserve Shape", "VRChat PC Hair Chains"}
-                    else ("cabello-flequillo-",))
+        prefixes = HAIR_LOCK_PREFIXES if profile in MERGED_HAIR_PROFILES else ("cabello-flequillo-",)
         if merge and name.startswith(prefixes) and material is not None:
             bangs.setdefault(hash(material), []).append(name)
     for candidates in bangs.values():
@@ -100,11 +118,12 @@ def profile_parts(parts, profile):
         ])
         geometry.visual = TextureVisuals(uv=np.vstack([m.visual.uv for m in meshes]),
                                          material=meshes[0].visual.material.copy())
-        if profile == "VRChat PC Hair Chains":
-            geometry.metadata["aethryx_lock_segments"] = [(name, len(mesh.vertices))
-                                                          for name, mesh in zip(candidates, meshes)]
+        if profile in CHAIN_PROFILES:
+            geometry.metadata["aethryx_lock_segments"] = [
+                (name, len(mesh.vertices), chain_uv.get(name)) for name, mesh in zip(candidates, meshes)
+            ]
         working[candidates[0]] = geometry
-    if profile in {"VRChat PC Hair Batch", "VRChat PC Preserve Shape", "VRChat PC Hair Chains"}:
+    if profile in MERGED_HAIR_PROFILES:
         for eye in EYES:
             upper_name, lower_name = (f"{eye}-parpado-{suffix}" for suffix in ("superior", "inferior"))
             if upper_name not in working or lower_name not in working:
@@ -123,6 +142,11 @@ def profile_parts(parts, profile):
             combined.metadata["aethryx_lid_split"] = len(upper.vertices)
             del working[upper_name], working[lower_name]
             working[f"{eye}-parpado-par"] = combined
+    for name, original_uv in chain_uv.items():
+        if name in working and "aethryx_lock_segments" not in working[name].metadata:
+            mesh = working[name].copy()
+            mesh.metadata["aethryx_chain_uv"] = original_uv
+            working[name] = mesh
     if profile == "VRChat Mobile":
         _limit_mobile_textures(working)
     return working
@@ -679,7 +703,7 @@ def export_rigged_avatar(scene, path, influences=4, *, profile="Studio Original"
     if guides:
         data.setdefault("extras", {})["aethryxHairGuides"] = guides
     hair_bones = {}
-    if profile in {"Studio Hair Chains", "VRChat PC Hair Chains"}:
+    if profile == "Studio Hair Chains" or profile in CHAIN_PROFILES:
         names = list(names)
         parents = parents.tolist()
         bind = bind.tolist()
@@ -722,11 +746,11 @@ def export_rigged_avatar(scene, path, influences=4, *, profile="Studio Original"
                 indices = np.zeros((len(parts[name].vertices), 4), np.uint16)
                 weights_by_vertex = np.zeros_like(indices, dtype=np.float32)
                 offset = 0
-                for lock, count in segments:
+                for lock, count, longitudinal in segments:
                     target = slice(offset, offset + count)
                     if lock in hair_bones:
                         indices[target], weights_by_vertex[target] = hair_chain_weights(
-                            originals[lock].visual.uv[:, 1], hair_bones[lock], influences,
+                            longitudinal, hair_bones[lock], influences,
                         )
                     else:
                         indices[target, 0], weights_by_vertex[target, 0] = name_to_index["Head"], 1.
@@ -736,9 +760,9 @@ def export_rigged_avatar(scene, path, influences=4, *, profile="Studio Original"
                     raise ValueError("El exportador cambió el orden de los vértices capilares agrupados.")
                 joints, weights = indices, weights_by_vertex
             elif name in hair_bones:
-                uv = parts[name].visual.uv
+                longitudinal = parts[name].metadata.get("aethryx_chain_uv", parts[name].visual.uv[:, 1])
                 source_indices = cKDTree(parts[name].vertices).query(vertices)[1]
-                joints, weights = hair_chain_weights(uv[source_indices, 1], hair_bones[name], influences)
+                joints, weights = hair_chain_weights(longitudinal[source_indices], hair_bones[name], influences)
             elif rigid:
                 joints = np.zeros((len(vertices), 4), np.uint16)
                 weights = np.zeros((len(vertices), 4), np.float32)
@@ -759,9 +783,9 @@ def export_rigged_avatar(scene, path, influences=4, *, profile="Studio Original"
                 ]
                 mesh_data["weights"] = [0.] * len(shapes)
                 mesh_data.setdefault("extras", {})["targetNames"] = list(shapes)
-    if profile in {"VRChat PC Preserve Shape", "VRChat PC Hair Chains"}:
+    if profile == "VRChat PC Preserve Shape" or profile in CHAIN_PROFILES:
         _batch_eye_details(glb, nodes[:joint_start])
-    if profile == "VRChat PC Hair Chains":
+    if profile in CHAIN_PROFILES:
         _batch_pc_character(glb, nodes[:joint_start])
         _coalesce_material_slots(glb, nodes[:joint_start])
     rest = glb.accessor(np.array([0., .75, 1.5]), "SCALAR", bounds=True)

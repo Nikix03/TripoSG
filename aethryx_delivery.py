@@ -196,7 +196,7 @@ def build_reviewed_delivery(project, folder, *, on_stage=None, cancelled=None, e
     pc = output / "avatar-pc.glb"
     export_rigged_avatar(scene, pc, profile="VRChat PC Preserve Shape")
     chain_variant = output / "avatar-cadenas-capilares.glb"
-    export_rigged_avatar(scene, chain_variant, profile="VRChat PC Hair Chains")
+    export_rigged_avatar(scene, chain_variant, profile="VRChat PC Adaptive Hair Chains")
     stage(4)
     package_for_unity(pc, output / "Unity-AETHRYX.zip", hair_chains=chain_variant)
     stage(5)
@@ -215,6 +215,7 @@ def build_reviewed_delivery(project, folder, *, on_stage=None, cancelled=None, e
         "profile": data.get("profile"),
         "profile_selection": data.get("profile_selection"),
         "rigging": "native_genesis",
+        "hair_chain_variant_profile": "VRChat PC Adaptive Hair Chains",
         "variants": ["editable", "articulated", "pc", "hair_chains"],
     }, ensure_ascii=False, indent=2), encoding="utf-8")
     check_cancelled()

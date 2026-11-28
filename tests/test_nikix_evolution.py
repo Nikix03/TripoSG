@@ -41,6 +41,15 @@ class NikixEvolutionTests(unittest.TestCase):
         self.assertEqual(len(mesh["primitives"]), 1)
         np.testing.assert_array_equal(triangles(mesh["primitives"]), expected)
 
+    def test_adaptive_profile_keeps_under_budget_mesh_exact(self):
+        body = load_body_template(BUNDLED_BODY)
+        with TemporaryDirectory() as folder:
+            exact, adaptive = (Path(folder) / f"{name}.glb" for name in ("exact", "adaptive"))
+            scene = trimesh.Scene({BODY: body})
+            export_rigged_avatar(scene, exact, profile="VRChat PC Hair Chains")
+            export_rigged_avatar(scene, adaptive, profile="VRChat PC Adaptive Hair Chains")
+            self.assertEqual(exact.read_bytes(), adaptive.read_bytes())
+
     def test_exact_profile_keeps_separate_eye_slots_in_one_skinned_node(self):
         body = load_body_template(BUNDLED_BODY)
         name = EYES[0]
