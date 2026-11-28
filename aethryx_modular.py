@@ -959,25 +959,48 @@ def fit_shirt_in_poses(body, shirt):
     if not body.is_volume or not shirt.is_volume:
         raise ValueError("El ajuste en poses requiere volúmenes cerrados.")
     before = contacts(shirt)
-    best, metrics, scale = shirt, before, 0.
-    if not any(any(row.values()) for row in before.values()):
-        return best, {"before": before, "after": metrics, "upper_ease": scale}
-    low, high = shirt.bounds
-    center = (low + high) / 2
-    strength = np.clip((shirt.vertices[:, 1] - low[1]) / (high[1] - low[1]), 0, 1)**2
-    for increase in (.02, .05, .065):
-        candidate = shirt.copy()
-        candidate.vertices[:, [0, 2]] += (shirt.vertices[:, [0, 2]] - center[[0, 2]]) * (increase * strength[:, None])
+    best, metrics = shirt, before
+    scale, rim_drop = 0., 0.
+
+    def unresolved():
+        return any(any(row.values()) for row in metrics.values())
+
+    def consider(candidate):
+        nonlocal best, metrics
         if (not candidate.is_volume or not .95 <= candidate.volume / shirt.volume <= 1.05
                 or min(hair_silhouette_overlap(shirt, candidate, size=128).values()) < .90):
-            continue
+            return False
         measured = contacts(candidate)
-        if measured != metrics and all(measured[pose][key] <= metrics[pose][key]
+        if measured == metrics or any(measured[pose][key] > metrics[pose][key]
                                       for pose in metrics for key in metrics[pose]):
-            best, metrics, scale = candidate, measured, increase
-            if not any(any(row.values()) for row in metrics.values()):
+            return False
+        best, metrics = candidate, measured
+        return True
+
+    if unresolved():
+        low, high = shirt.bounds
+        center = (low + high) / 2
+        height = np.clip((shirt.vertices[:, 1] - low[1]) / (high[1] - low[1]), 0, 1)
+        for increase in (.02, .05, .065):
+            candidate = shirt.copy()
+            candidate.vertices[:, [0, 2]] += (shirt.vertices[:, [0, 2]] - center[[0, 2]]) * (
+                increase * height[:, None]**2)
+            if consider(candidate):
+                scale = increase
+            if not unresolved():
                 break
-    return best, {"before": before, "after": metrics, "upper_ease": scale}
+        if unresolved():
+            corner_base = best
+            width = np.clip(abs(corner_base.vertices[:, 0] - center[0]) / (corner_base.extents[0] / 2), 0, 1)
+            corners = height**3 * width**3
+            for drop in (.002, .004, .006):
+                candidate = corner_base.copy()
+                candidate.vertices[:, 1] -= body.extents[1] * drop * corners
+                if consider(candidate):
+                    rim_drop = drop
+                if not unresolved():
+                    break
+    return best, {"before": before, "after": metrics, "upper_ease": scale, "rim_drop_fraction": rim_drop}
 
 
 def fit_sleeves(body, clearance=.009, thickness=.004):
