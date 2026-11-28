@@ -356,3 +356,6 @@ Ejecuta `.\.venv\Scripts\python.exe -m aethryx_anatomy referencias.json resultad
 - MakeHuman distingue el código AGPL de sus activos base CC0. Se mantuvo la plantilla incluida con su procedencia y no se incorporó código externo. [Licencia de MakeHuman](https://github.com/makehumancommunity/makehuman/blob/master/LICENSE.md)
 - La sonda local sigue sin encontrar Blender. La arquitectura del SDK conserva `BuildAndTest` con una instalación autorizada de Unity. [API pública del SDK](https://creators.vrchat.com/sdk/public-sdk-api/)
 - Bloque de perfiles validado con 127 aprobadas, cero fallidas y cero omitidas.
+- Ajuste facial frontal de los bucles existentes de ojos, nariz y labios a partir de MediaPipe Face Landmarker. El desplazamiento es local, respeta los puntos corporales protegidos y se rechaza si invierte normales o colapsa caras. Se conservaron topología y UV.
+- En la ilustración de Genesis One se movieron 1.100 vértices. El error frontal conservó 0,80 px y el cuerpo mantuvo los controles geométricos. La comparación privada usa la misma cámara, material e iluminación. Sigue pendiente la evaluación artística de componentes faciales y la animación en el SDK.
+- Bloque facial validado con 128 aprobadas, cero fallidas y cero omitidas.

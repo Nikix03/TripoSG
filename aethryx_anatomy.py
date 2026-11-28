@@ -68,6 +68,51 @@ def load_body_template(path):
     return mesh
 
 
+def fit_front_face_levels(mesh, projection, observations, protected_indices=()):
+    """Move existing front face loops within a small vertical range."""
+    guide = mesh.metadata.get("aethryx_eye_guide")
+    levels = mesh.metadata.get("aethryx_face_levels")
+    matrix = np.asarray(projection, dtype=float)
+    if not guide or not levels or not observations:
+        return {}
+    if matrix.shape != (2, 4) or not np.allclose(matrix[1, (0, 2)], 0) or abs(matrix[1, 1]) < 1e-8:
+        return {}
+    required = ("left_eye", "right_eye", "nose_tip", "mouth_center")
+    if any(name not in observations for name in required):
+        return {}
+    points = np.asarray([observations[name] for name in required], dtype=float)
+    if points.shape != (4, 2) or not np.isfinite(points).all():
+        return {}
+    cx, _, cz, height = guide
+    desired = (np.array([points[:2, 1].mean(), points[2, 1], points[3, 1]]) - matrix[1, 3]) / matrix[1, 1]
+    if not (desired[0] > desired[1] > desired[2] > levels["jaw"] - .02 * height):
+        return {}
+    names = ("eye", "nose", "mouth")
+    centers = np.array([levels[name] for name in names])
+    offsets = np.clip(desired - centers, -.009 * height, .009 * height)
+    vertices = np.asarray(mesh.vertices)
+    y = vertices[:, 1]
+    def displacement(vertical):
+        relative = (vertical[..., None] - centers) / (.022 * height)
+        return (np.exp(-relative**2) @ offsets) * np.clip((vertical - levels["jaw"]) / (.018 * height), 0, 1)
+    front = np.clip((vertices[:, 2] - cz + .022 * height) / (.028 * height), 0, 1)
+    reach = np.exp(-((vertices[:, 0] - cx) / (.065 * height))**4)
+    influence = displacement(y) * front * reach
+    if len(protected_indices):
+        distances = cKDTree(vertices[protected_indices]).query(vertices)[0]
+        influence *= np.clip(distances / (.014 * height), 0., 1.)**2
+    trial = mesh.copy()
+    trial.vertices[:, 1] += influence
+    alignment = np.einsum("ij,ij->i", mesh.face_normals, trial.face_normals)
+    if np.any(alignment <= 0) or np.any(trial.area_faces <= 1e-12) or (mesh.is_volume and not trial.is_volume):
+        return {}
+    mesh.vertices = trial.vertices.copy()
+    updated = centers + displacement(centers)
+    mesh.metadata["aethryx_face_levels"].update(zip(names, updated.tolist()))
+    mesh.metadata["aethryx_eye_guide"][1] = float(updated[0])
+    return dict(zip(names, (updated - centers).tolist()))
+
+
 def reconstruct_data(data, root=Path("."), *, deformation_report=None):
     if data.get("use_sculpted_body"):
         from aethryx_anime import sculpted_body
@@ -216,6 +261,8 @@ def reconstruct_data(data, root=Path("."), *, deformation_report=None):
         mesh.metadata["aethryx_face_levels"] = updated_levels
     if not np.isfinite(mesh.vertices).all() or np.any(mesh.area_faces <= 0):
         raise ValueError("El ajuste produjo geometría inválida o caras colapsadas.")
+    frontal = data["views"].get("front", {})
+    face_adjustments = fit_front_face_levels(mesh, frontal.get("projection"), frontal.get("facial_points"), ids)
     errors = {}
     for index, (name, matrix, offset, points) in enumerate(zip(names, matrices, offsets, observations)):
         used = measured[:, 2 * index:2 * index + 2]
@@ -272,6 +319,7 @@ def reconstruct_data(data, root=Path("."), *, deformation_report=None):
             "observed_views": names, "missing_views": [name for name in VIEWS if name not in names],
             "anchor_rank": ranks, "inferred_anchor_depths": sum(rank < 3 for rank in ranks.values()),
             "surface_model": "deformed_template",
+            "frontal_face_level_offsets": face_adjustments,
             "visible_regional_colors": observed_colors,
             "reprojection_axes": {name: "xy" if use_vertical else "x"
                                   for name, (_, use_vertical) in zip(names, axes)},

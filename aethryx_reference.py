@@ -791,6 +791,10 @@ def build_auto_front_setup(image_path, *, work_dir=None, use_see_through=False, 
         "projection": projection,
         "landmarks": landmarks,
         "landmark_weights": weights,
+        "facial_points": {
+            name: point for name, point in face_points.items()
+            if np.isfinite(point).all() and 0 <= point[0] < rgba.width and 0 <= point[1] < rgba.height
+        },
         "landmark_sources": {str(vertex): source for vertex, source in zip(vertex_indices, sources)},
         "suggested": list(vertex_indices),
         "hidden": [],

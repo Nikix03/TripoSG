@@ -8,9 +8,10 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 from PIL import Image, ImageDraw
+import numpy as np
 import trimesh
 
-from aethryx_anatomy import load_body_template
+from aethryx_anatomy import fit_front_face_levels, load_body_template
 from aethryx_bridge import inspect_avatar_glb
 from aethryx_delivery import DELIVERY_STAGES, DeliveryCancelled, build_reviewed_delivery, verify_delivery
 from aethryx_jobs import ComponentJobs
@@ -154,3 +155,26 @@ class PortableDeliveryTests(unittest.TestCase):
             points = {11: [widths[0], 30], 12: [0, 30], 23: [widths[1], 70], 24: [0, 70]}
             self.assertEqual(select_body_profile(points, confidence), profile)
             self.assertEqual(select_body_profile(points, {**confidence, 24: .4}), "Anime neutro")
+
+    def test_face_level_fit_preserves_topology_and_rejects_inconsistent_order(self):
+        body = sculpted_body(refined=True, facial_loops=True)
+        faces = body.faces.copy()
+        original = body.vertices.copy()
+        uv = body.visual.uv.copy()
+        levels = dict(body.metadata["aethryx_face_levels"])
+        projection = [[500, 0, 0, 150], [0, -500, 0, 600]]
+        def point(level, x):
+            return [x, 600 - 500 * (levels[level] + .005)]
+        observed = {"left_eye": point("eye", 130), "right_eye": point("eye", 170),
+                    "nose_tip": point("nose", 150), "mouth_center": point("mouth", 150)}
+        self.assertFalse(fit_front_face_levels(body, projection, {**observed, "mouth_center": [150, 0]}))
+        protected = int(np.argmin(np.linalg.norm(original - [
+            0, levels["mouth"], body.metadata["aethryx_eye_guide"][2]], axis=1)))
+        self.assertTrue(fit_front_face_levels(body, projection, observed, [protected]))
+        np.testing.assert_array_equal(body.vertices[protected], original[protected])
+        self.assertTrue(body.is_volume)
+        np.testing.assert_array_equal(body.faces, faces)
+        np.testing.assert_array_equal(body.visual.uv, uv)
+        np.testing.assert_array_equal(body.vertices[original[:, 1] <= levels["jaw"]],
+                                      original[original[:, 1] <= levels["jaw"]])
+        self.assertGreater(np.max(abs(body.vertices - original)), 0)
