@@ -15,6 +15,7 @@ from aethryx_anatomy import fit_front_face_levels, load_body_template
 from aethryx_bridge import inspect_avatar_glb
 from aethryx_delivery import DELIVERY_STAGES, DeliveryCancelled, build_reviewed_delivery, verify_delivery
 from aethryx_jobs import ComponentJobs
+from aethryx_modular import _remove_disconnected_vertex_fans
 from aethryx_anime import sculpted_body
 from aethryx_profiles import BUNDLED_BODY, POSE_VERTICES, resolve_pose_vertices
 from aethryx_reference import analyze_view_alignment, build_auto_front_setup, select_body_profile
@@ -178,3 +179,13 @@ class PortableDeliveryTests(unittest.TestCase):
         np.testing.assert_array_equal(body.vertices[original[:, 1] <= levels["jaw"]],
                                       original[original[:, 1] <= levels["jaw"]])
         self.assertGreater(np.max(abs(body.vertices - original)), 0)
+
+    def test_garment_shell_removes_point_only_face_connections(self):
+        body = trimesh.creation.icosphere(subdivisions=1)
+        neighbor = next(index for index, face in enumerate(body.faces)
+                        if len(set(face) & set(body.faces[0])) == 1)
+        selected = np.zeros(len(body.faces), dtype=bool)
+        selected[[0, neighbor]] = True
+        connected = _remove_disconnected_vertex_fans(body, selected)
+        self.assertEqual(np.count_nonzero(connected), 1)
+        self.assertEqual(np.count_nonzero(selected), 2)

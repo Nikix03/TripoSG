@@ -269,6 +269,8 @@ def _shell(body, selection, clearance, thickness, adapt=None):
     n = len(positions)
     a, b = boundary.T
     walls = np.concatenate((np.column_stack((b, a, a + n)), np.column_stack((b, a + n, b + n))))
+    if callable(clearance):
+        clearance = np.asarray(clearance(positions), dtype=float).reshape(-1, 1)
     shell = trimesh.Trimesh(
         vertices=np.vstack((positions + normals * (clearance + thickness), positions + normals * clearance)),
         faces=np.vstack((faces, faces[:, ::-1] + n, walls)), process=False,
@@ -807,7 +809,31 @@ def clear_garment_penetrations(body, garment, *, clearance=.003, maximum_shift=.
     return best, best_report
 
 
-def _conformal_torso_garment(body, style, clearance=.0035, thickness=.003):
+def _remove_disconnected_vertex_fans(body, selected):
+    """Resolve point-only joins so the offset shell can close its boundaries."""
+    selected = selected.copy()
+    incident = body.vertex_faces
+    adjacency = body.face_adjacency
+    adjacency_edges = body.face_adjacency_edges
+    for _ in range(8):
+        selected_edges, counts = np.unique(np.sort(body.faces[selected][:, [[0, 1], [1, 2], [2, 0]]]
+                                                    .reshape(-1, 2), axis=1), axis=0, return_counts=True)
+        rim, degrees = np.unique(selected_edges[counts == 1], return_counts=True)
+        pinches = rim[degrees > 2]
+        if not len(pinches):
+            break
+        for vertex in pinches:
+            faces = incident[vertex]
+            faces = faces[(faces >= 0) & selected[faces]]
+            edges = adjacency[selected[adjacency].all(axis=1) & (adjacency_edges == vertex).any(axis=1)]
+            fans = trimesh.graph.connected_components(edges, nodes=faces, min_len=1)
+            if len(fans) > 1:
+                for fan in sorted(fans, key=len, reverse=True)[1:]:
+                    selected[fan] = False
+    return selected
+
+
+def _conformal_torso_garment(body, style, clearance=.0035, thickness=.003, *, regional=False):
     """Fit a conformal closed garment shell directly on torso faces so lowered arms stay clear."""
     from aethryx_rig import humanoid_skeleton, skin_weights
 
@@ -829,8 +855,18 @@ def _conformal_torso_garment(body, style, clearance=.0035, thickness=.003):
     selected = (~arm_face) & (y >= start_level) & (y <= end_level)
     if not selected.any():
         raise ValueError("No se encontraron caras del torso para la prenda.")
-    shell = _shell(body, selected, clearance * height, thickness * height)
-    shell.metadata["aethryx_garment"] = {"style": style, "clearance": clearance, "thickness": thickness}
+    shell_clearance = clearance * height
+    if regional:
+        selected = _remove_disconnected_vertex_fans(body, selected)
+
+        def shell_clearance(positions):
+            fraction = (positions[:, 1] - low[1]) / height
+            shoulder = np.exp(-((fraction - end_level) / .045)**2)
+            hip = np.exp(-((fraction - start_level) / .04)**2)
+            return height * (clearance + .004 * shoulder + .0025 * hip)
+    shell = _shell(body, selected, shell_clearance, thickness * height)
+    shell.metadata["aethryx_garment"] = {"style": style, "clearance": clearance, "thickness": thickness,
+                                        "fit": "regional_shell" if regional else "conformal_shell"}
     return apply_material(shell, "#4266ac", projection="cylindrical", roughness=.8)
 
 
@@ -853,9 +889,11 @@ def fit_garment_with_clearance(body, clearance, thickness, style):
                                    < last_report["contacts"] + (last_report["inside"] or 0)):
             last_report = cleared_report
     if style in {"top", "vestido"}:
-        for amount in (.004, .003, .0025):
+        alternatives = ((.004, False), (.003, False), (.0025, False), (.006, True), (.010, True), (.014, True))
+        for amount, regional in alternatives:
             try:
-                conformal = _conformal_torso_garment(body, style, clearance=amount, thickness=min(thickness, .003))
+                conformal = _conformal_torso_garment(body, style, clearance=amount, thickness=min(thickness, .003),
+                                                    regional=regional)
             except ValueError:
                 continue
             report = body_contacts(body, conformal)
@@ -864,6 +902,9 @@ def fit_garment_with_clearance(body, clearance, thickness, style):
             cleared, cleared_report = clear_garment_penetrations(body, conformal, clearance=.002)
             if cleared_report["contacts"] == 0 and cleared_report["inside"] == 0 and cleared.is_volume:
                 return cleared, amount
+            if last_report is None or (cleared_report["contacts"] + (cleared_report["inside"] or 0)
+                                       < last_report["contacts"] + (last_report["inside"] or 0)):
+                last_report = cleared_report
     if last_report is None:
         raise ValueError("No se pudo ajustar la prenda sin contactos.")
     raise ValueError(f"Se rechazó el ajuste. Contactos {last_report['contacts']}, vértices dentro {last_report['inside']}.")
