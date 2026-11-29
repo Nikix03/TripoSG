@@ -32,3 +32,15 @@ class ForgeInventoryTests(unittest.TestCase):
             (root / "_internal" / "personal.aeth").touch()
             with self.assertRaises(ValueError):
                 payload_inventory(root)
+
+    def test_only_expected_public_pem_is_allowed(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            ca_dir = root / "_internal" / "certifi"
+            ca_dir.mkdir(parents=True)
+            (root / "AETHRYXStudio.exe").touch()
+            (ca_dir / "cacert.pem").touch()
+            self.assertEqual(len(payload_inventory(root)), 2)
+            (ca_dir / "private.pem").touch()
+            with self.assertRaises(ValueError):
+                payload_inventory(root)
