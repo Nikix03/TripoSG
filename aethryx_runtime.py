@@ -124,7 +124,7 @@ def find_model(relative_path):
 
 def find_script(relative_path):
     rel = Path(relative_path)
-    for root in (install_root(), bundle_root(), Path(__file__).resolve().parent, heavy_resources_root()):
+    for root in (worker_source_root(), heavy_resources_root()):
         candidate = root / rel
         if candidate.is_file():
             return candidate.resolve()
@@ -206,22 +206,27 @@ def worker_environment(base=None, *, policy=None):
     env = dict(os.environ if base is None else base)
     if policy is not None:
         env = policy.worker_environment(env)
-    code_roots = [str(bundle_root()), str(install_root())]
-    existing_pp = env.get("PYTHONPATH", "")
-    merged = [p for p in (*code_roots, *(existing_pp.split(os.pathsep) if existing_pp else ())) if p]
+    source = str(worker_source_root())
+    existing = [] if is_frozen() else env.get("PYTHONPATH", "").split(os.pathsep)
+    merged = [path for path in (source, *existing) if path]
     env["PYTHONPATH"] = os.pathsep.join(dict.fromkeys(merged))
+    if is_frozen():
+        env.pop("PYTHONHOME", None)
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
     env["AETHRYX_DATA_DIR"] = str(user_data_root())
     env["AETHRYX_RESOURCES_DIR"] = str(heavy_resources_root())
     env.setdefault("PYTHONUNBUFFERED", "1")
     return env
 
 
+def worker_source_root():
+    root = bundle_root()
+    return root / "worker-code" if is_frozen() else root
+
+
 def worker_cwd():
-    """Return a working directory containing packaged/repo assets without requiring dev CWD."""
-    for candidate in (bundle_root(), install_root(), Path(__file__).resolve().parent):
-        if (candidate / "scripts").is_dir():
-            return str(candidate)
-    return str(install_root())
+    """Keep the frozen editor's native extensions off the external Python import path."""
+    return str(worker_source_root())
 
 
 def validate_python_runtime(python_path, required_modules=()):

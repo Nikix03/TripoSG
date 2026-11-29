@@ -69,7 +69,7 @@ class ForgeInventoryTests(unittest.TestCase):
             root = Path(folder)
             (root / "AETHRYXStudio.exe").touch()
             paths = (
-                "_internal/triposg/models/autoencoders/model.py",
+                "_internal/worker-code/triposg/models/autoencoders/model.py",
                 "_internal/worker-python/Lib/site-packages/pip/_vendor/certifi/cacert.pem",
             )
             for name in paths:
@@ -77,6 +77,6 @@ class ForgeInventoryTests(unittest.TestCase):
                 file.parent.mkdir(parents=True)
                 file.touch()
             self.assertEqual(len(payload_inventory(root)), 3)
-            (root / "_internal/triposg/models/checkpoint.safetensors").touch()
+            (root / "_internal/worker-code/triposg/models/checkpoint.safetensors").touch()
             with self.assertRaises(ValueError):
                 payload_inventory(root)

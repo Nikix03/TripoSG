@@ -41,11 +41,14 @@ def main():
         "--add-data", f"{root / 'README.md'}:.",
         "--add-data", f"{root / 'unity' / 'com.nikix.aethryx'}:unity/com.nikix.aethryx",
     ]
-    for filename in ("LICENSE", "NOTICE", *WORKER_SOURCE):
+    for filename in ("LICENSE", "NOTICE"):
         command.extend(("--add-data", f"{root / filename}:."))
+    for filename in WORKER_SOURCE:
+        command.extend(("--add-data", f"{root / filename}:worker-code"))
     for source_dir in ("scripts", "triposg"):
         for source in sorted((root / source_dir).rglob("*.py")):
-            command.extend(("--add-data", f"{source}:{source.parent.relative_to(root)}"))
+            destination = Path("worker-code") / source.parent.relative_to(root)
+            command.extend(("--add-data", f"{source}:{destination}"))
     for module in ("torch", "torchvision", "diffusers", "transformers", "mediapipe",
                    "openvino", "pymeshlab", "IPython", "PyQt5", "PySide6", "numba", "llvmlite"):
         command.extend(("--exclude-module", module))

@@ -58,6 +58,7 @@ def payload_inventory(root):
         parts = relative.parts
         for source in (
             ("_internal", "triposg", "models"),
+            ("_internal", "worker-code", "triposg", "models"),
             ("_internal", "worker-python", "Lib", "site-packages", "pip", "_internal", "models"),
         ):
             if parts[:len(source)] == source:

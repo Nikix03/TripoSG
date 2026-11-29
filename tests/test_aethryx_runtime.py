@@ -99,6 +99,19 @@ class RuntimeResolutionTests(unittest.TestCase):
             self.assertEqual(plan["base_python"], str(worker_python))
             lookup.assert_not_called()
 
+    def test_frozen_external_workers_use_only_the_source_directory(self):
+        with TemporaryDirectory() as folder, patch.object(sys, "frozen", True, create=True), \
+             patch.object(rt, "bundle_root", return_value=Path(folder)):
+            source = Path(folder) / "worker-code"
+            script = source / "scripts" / "inference_triposg.py"
+            script.parent.mkdir(parents=True)
+            script.touch()
+            env = rt.worker_environment({"PYTHONPATH": folder, "PYTHONHOME": folder})
+            self.assertEqual(env["PYTHONPATH"], str(source))
+            self.assertNotIn("PYTHONHOME", env)
+            self.assertEqual(rt.worker_cwd(), str(source))
+            self.assertEqual(rt.find_script("scripts/inference_triposg.py"), script.resolve())
+
     def test_failed_install_does_not_replace_existing_runtime(self):
         with TemporaryDirectory() as folder:
             root = Path(folder)
