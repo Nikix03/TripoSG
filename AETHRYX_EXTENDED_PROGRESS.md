@@ -424,3 +424,8 @@ La caché opcional de OpenVINO se guarda en `AETHRYXStudio/Cache/OpenVINO` bajo 
 - Se añadieron seis regresiones para ruta personalizada, ruta inválida, pesos existentes/ausentes, descarga consentida/denegada y error offline. Resultado global: 168 pruebas aprobadas, cero fallidas.
 - La búsqueda del compilador local no encontró `ISCC.exe`. Sin instalar herramientas nuevas, no es posible reconstruir el instalador; el artefacto anterior se conserva sin sobrescribir. La compilación onedir/inventario del commit nuevo, la firma, y las pruebas de máquina limpia siguen pendientes.
 - No se añadieron credenciales, imágenes privadas, pesos, rutas personales ni artefactos binarios al repositorio. Phoenix/Hub, Sentinel Intelligence, pruebas físicas ampliadas del Adaptive Engine y nuevas pruebas NPU siguen pendientes.
+
+
+## Operation Phoenix Guardian ? continuidad
+
+Awakening valid? TripoSG empaquetado con 8.008 v?rtices y 16.000 caras sobre una imagen sint?tica, y ejecut? ISNet en Intel AI Boost. El ciclo de instalaci?n final pas? en ruta corta. Las pruebas empaquetadas hasta ese checkpoint solo verificaron imports de TripoSR y See-through. La validaci?n f?sica anterior de esos motores se conserva como evidencia del entorno de desarrollo.

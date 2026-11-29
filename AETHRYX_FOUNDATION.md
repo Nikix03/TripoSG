@@ -112,3 +112,8 @@ curl.exe -fL https://api.nuget.org/v3-flatcontainer/python/3.13.17/python.3.13.1
 | Blender | El script se ejecuta con el Blender externo elegido, que proporciona `bpy`, `bmesh` y el importador/exportador glTF. El editor y el GLB original siguen disponibles sin Blender. |
 
 La instalación opcional usa wheels, índices explícitos en fases separadas y TLS. Los checkpoints deben proceder de fuentes autorizadas. PyMeshLab se obtiene de PyPI bajo GPLv3, y el candidato interno no incluye ese wheel, CUDA ni los pesos. Quedan pendientes el bloqueo con hashes de todas las dependencias transitivas, la auditoría de avisos y binarios del payload, y la aprobación de redistribución de código, modelos y activos. [Licencia de PyMeshLab](https://github.com/cnr-isti-vclab/PyMeshLab/blob/main/LICENSE) · [Seguridad de checkpoints de PyTorch](https://github.com/pytorch/pytorch/blob/main/SECURITY.md)
+
+
+## Operation Phoenix Guardian ? continuidad
+
+Guardian parte de `d147ece`. El ciclo por usuario de Pre-Alpha.2 pas? en ruta corta y se revirti? de forma controlada en una ruta anidada. Los entornos de desarrollo y los artefactos internos quedan como referencia. La aprobaci?n de redistribuci?n requiere cerrar la auditor?a de dependencias, verificar la compatibilidad y repetir las pruebas en Windows limpio.

@@ -147,3 +147,8 @@ La caché opcional de OpenVINO se guarda en `AETHRYXStudio/Cache/OpenVINO` bajo 
 - La auditoría de archivos cambiados no encontró credenciales, imágenes, pesos, rutas personales ni binarios de compilación. Los pesos TripoSG existentes y el instalador anterior permanecen locales e ignorados.
 - Se incrementó la revisión interna a `0.1.0-prealpha.2`. El entorno local no tiene `ISCC.exe`; no se instaló Inno Setup ni otra dependencia. El instalador anterior `0.1.0-prealpha.1` no se sobrescribe. La reconstrucción del editor y el inventario del payload quedan pendientes de generar desde el commit de código.
 - La validación en máquina limpia y las pruebas actuales de instalación, apertura/exportación en el empaquetado, reparación y desinstalación permanecen pendientes. No se publica ningún ejecutable. La publicación del branch de rescate depende de completar el checkpoint de código y documentos; el compilador de instaladores continúa bloqueado por la restricción de no instalar dependencias.
+
+
+## Operation Phoenix Guardian ? continuidad
+
+La rama autorizada para Guardian es `antigravity/overdrive`. El punto de partida local y remoto es `d147ece6b8c83f4c8ad0f9608987d53711b9ec30` con 173 pruebas aprobadas. El candidato Pre-Alpha.2 final y los registros del ciclo est?n bajo `external/forge-build`. V?ase el estado de Guardian en `AETHRYX_STATUS.md` y la estrategia de distribuci?n en `AETHRYX_FOUNDATION.md`.

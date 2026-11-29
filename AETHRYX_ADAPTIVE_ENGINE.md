@@ -102,3 +102,8 @@ tiempo, calidad visual, VRAM pico, VRAM final, caras, vértices, fallos y OOM.
 ### Forge Ascension — rendimiento NPU
 
 La caché opcional de OpenVINO se guarda en `AETHRYXStudio/Cache/OpenVINO` bajo los datos locales del usuario. La clave incorpora el contenido ONNX, la forma, el runtime, el controlador y la arquitectura. En Intel AI Boost, con tensor fijo de ceros, el primer proceso tardó 13,045 s y el segundo 1,992 s. OpenVINO reportó `LOADED_FROM_CACHE` falso y verdadero, con compilación de 11,605 y 0,070 s y diferencia máxima de salida cero. La segunda inferencia en el mismo proceso tardó 0,173 s. No se mantuvo un proceso residente entre trabajos. Automática prioriza CPU en solicitudes aisladas por la latencia total registrada; Preferir NPU permite usar la caché y conserva retorno a CPU.
+
+
+## Operation Phoenix Guardian ? continuidad
+
+Awakening registr? un pico de 5.714,6 MiB asignados por PyTorch para una ejecuci?n real de TripoSG empaquetado en RTX 5070 con 5 pasos y 4 hilos. Esta medici?n por proceso se a?ade a los ensayos de allocator existentes. La matriz TripoSG bajo los seis presupuestos y la coexistencia con otra carga gr?fica quedan pendientes.
