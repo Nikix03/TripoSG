@@ -5,8 +5,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
+from zipfile import ZipFile
 
-from aethryx_phoenix import stage_release
+from aethryx_phoenix import activate_archive, rollback_activation, stage_release
 
 
 class PhoenixTests(unittest.TestCase):
@@ -50,3 +51,51 @@ class PhoenixTests(unittest.TestCase):
                 with self.assertRaises(OSError):
                     self.stage(folder)
             self.assertEqual(list(Path(folder).iterdir()), [])
+
+    def test_interrupted_transfer_cleans_only_its_own_staging_file(self):
+        class Interrupted(BytesIO):
+            def read(self, _):
+                raise ConnectionError("lost connection")
+
+        with TemporaryDirectory() as folder:
+            project = Path(folder) / "preserve.aeth"
+            project.write_bytes(b"keep")
+            with self.assertRaises(ConnectionError):
+                stage_release(json.dumps(self.manifest).encode(), b"signature", {}, folder,
+                              installed="0.1.0-prealpha.2", channel="prealpha", windows_build=26300,
+                              verify=lambda *_: True, opener=lambda _: Interrupted())
+            self.assertEqual(list(Path(folder).iterdir()), [project])
+            self.assertEqual(project.read_bytes(), b"keep")
+
+    def test_failed_activation_preserves_active_version_and_projects_then_rolls_back(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            archive = root / "trial.zip"
+            project = root / "keep.aeth"
+            project.write_bytes(b"keep")
+
+            def activate(version, *, health=True, name="AETHRYXStudio.exe"):
+                with ZipFile(archive, "w") as bundle:
+                    bundle.writestr(name, self.payload)
+                data = archive.read_bytes()
+                manifest = {**self.manifest, "version": version,
+                            "url": f"https://github.com/Nikix03/TripoSG/releases/download/{version}/Studio.zip",
+                            "sha256": hashlib.sha256(data).hexdigest(), "size": len(data),
+                            "unpacked_size": len(self.payload)}
+                return activate_archive(archive, json.dumps(manifest).encode(), b"", {}, root,
+                                        installed="0.1.0-prealpha.2", channel="prealpha",
+                                        windows_build=26300, smoke=lambda _: health, verify=lambda *_: True)
+
+            first = activate("0.1.0-prealpha.3")
+            state = root / "versions.json"
+            before = state.read_bytes()
+            with self.assertRaises(RuntimeError):
+                activate("0.1.0-prealpha.4", health=False)
+            with self.assertRaises(ValueError):
+                activate("0.1.0-prealpha.4", name="../keep.aeth")
+            self.assertEqual(state.read_bytes(), before)
+            self.assertEqual(project.read_bytes(), b"keep")
+            activate("0.1.0-prealpha.4")
+            self.assertEqual(rollback_activation(root, smoke=lambda _: True), first)
+            with self.assertRaises(ValueError):
+                activate("0.1.0-prealpha.4")

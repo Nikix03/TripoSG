@@ -1,5 +1,6 @@
 """Verify and stage a Phoenix release before any installer is executed."""
 
+import argparse
 import base64
 from datetime import datetime, timezone
 import hashlib
@@ -7,12 +8,15 @@ import hmac
 import json
 import os
 from pathlib import Path
+import platform
 import re
 import shutil
 import subprocess
-from tempfile import NamedTemporaryFile
+import sys
+from tempfile import NamedTemporaryFile, TemporaryDirectory, mkdtemp
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
+from zipfile import ZipFile
 
 
 REPOSITORY = "Nikix03/TripoSG"
@@ -149,3 +153,185 @@ def stage_release(document, signature, public_key, directory, *, installed, chan
                 target.close()
                 path.unlink(missing_ok=True)
     return path
+
+
+def _digest(source, target=None):
+    digest = hashlib.sha256()
+    for block in iter(lambda: source.read(1024 * 1024), b""):
+        digest.update(block)
+        if target is not None:
+            target.write(block)
+    return digest.hexdigest()
+
+
+def activate_archive(archive, document, signature, public_key, store, *, installed, channel, windows_build,
+                     smoke, verify=verify_rsa_signature):
+    """Activate an authenticated onedir ZIP alongside the current installation."""
+    from aethryx_generation import save_engine_settings
+
+    root = Path(store).resolve(strict=True)
+    lock = root / ".activation"
+    lock.mkdir()
+    target = None
+    active = False
+    try:
+        state = _activation_state(root)
+        highest = max([installed, *(entry["version"] for entry in state["history"])], key=_version)
+        item = verified_release(document, signature, public_key, installed=highest, channel=channel,
+                                windows_build=windows_build, verify=verify)
+        if (not urlsplit(item["url"]).path.endswith(".zip")
+                or type(item.get("unpacked_size")) is not int or item["unpacked_size"] <= 0):
+            raise ValueError("Se requiere un ZIP firmado con tamaño descomprimido.")
+        if shutil.disk_usage(root).free < item["unpacked_size"]:
+            raise OSError("Espacio insuficiente para preparar la instalación.")
+        contents = {}
+        with Path(archive).open("rb") as source:
+            if (os.fstat(source.fileno()).st_size != item["size"]
+                    or not hmac.compare_digest(_digest(source), item["sha256"])):
+                raise ValueError("El ZIP verificado cambió.")
+            source.seek(0)
+            with ZipFile(source) as bundle:
+                files = [entry for entry in bundle.infolist() if not entry.is_dir()]
+                if sum(entry.file_size for entry in files) != item["unpacked_size"]:
+                    raise ValueError("El tamaño descomprimido difiere del firmado.")
+                target = Path(mkdtemp(prefix=item["version"] + "-", dir=root))
+                for entry in files:
+                    parts = entry.filename.split("/")
+                    if not all(re.fullmatch(r"[A-Za-z0-9_. -]+", part)
+                               and not part.endswith((" ", ".")) and not _reserved_name(part)
+                               for part in parts):
+                        raise ValueError("El ZIP contiene una ruta inválida.")
+                    output = target.joinpath(*parts)
+                    output.parent.mkdir(parents=True, exist_ok=True)
+                    with bundle.open(entry) as payload, output.open("xb") as file:
+                        contents[entry.filename] = _digest(payload, file)
+        executable = target / "AETHRYXStudio.exe"
+        if not executable.is_file() or not smoke(executable):
+            raise RuntimeError("La instalación en paralelo no superó el diagnóstico.")
+        state["previous"] = state.get("active")
+        state["active"] = item["version"]
+        state["directories"][item["version"]] = target.name
+        state["contents"][item["version"]] = contents
+        state["history"].append({"version": item["version"], "operation": "activate",
+                                 "sha256": item["sha256"], "utc": datetime.now(timezone.utc).isoformat()})
+        save_engine_settings(root / "versions.json", state)
+        active = True
+        return executable
+    finally:
+        try:
+            if target is not None and not active:
+                shutil.rmtree(target)
+        finally:
+            lock.rmdir()
+
+
+def _reserved_name(part):
+    return bool(re.fullmatch(r"CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]", part.split(".")[0], re.I))
+
+
+def _activation_state(root):
+    try:
+        return json.loads((root / "versions.json").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {"active": None, "previous": None, "history": [], "directories": {}, "contents": {}}
+
+
+def rollback_activation(store, *, smoke):
+    """Select the preceding verified installation without altering its files."""
+    from aethryx_generation import save_engine_settings
+
+    root = Path(store).resolve(strict=True)
+    lock = root / ".activation"
+    lock.mkdir()
+    try:
+        state = _activation_state(root)
+        previous = state.get("previous")
+        if previous is None:
+            raise ValueError("No hay una instalación previa verificada.")
+        _version(previous)
+        directory = state["directories"][previous]
+        if not re.fullmatch(re.escape(previous) + r"-[A-Za-z0-9_]+", directory):
+            raise ValueError("Ubicación de la versión previa inválida.")
+        previous_root = root / directory
+        if previous_root.resolve() != previous_root:
+            raise ValueError("La ubicación de rollback fue redirigida.")
+        expected = state["contents"][previous]
+        files = {path.relative_to(previous_root).as_posix(): path
+                 for path in previous_root.rglob("*") if path.is_file()}
+        if files.keys() != expected.keys():
+            raise ValueError("Cambió el inventario de la instalación previa.")
+        for name, path in files.items():
+            if path.resolve() != path:
+                raise ValueError("La instalación previa contiene archivos redirigidos.")
+            with path.open("rb") as file:
+                if not hmac.compare_digest(_digest(file), expected[name]):
+                    raise ValueError("La instalación previa cambió.")
+        executable = previous_root / "AETHRYXStudio.exe"
+        if not executable.is_file() or not smoke(executable):
+            raise RuntimeError("La instalación previa no superó el diagnóstico.")
+        state["active"], state["previous"] = previous, state["active"]
+        state["history"].append({"version": previous, "operation": "rollback",
+                                 "utc": datetime.now(timezone.utc).isoformat()})
+        save_engine_settings(root / "versions.json", state)
+        return executable
+    finally:
+        lock.rmdir()
+
+
+def _studio_smoke(executable):
+    with TemporaryDirectory(prefix="aethryx-update-") as data:
+        result = subprocess.run(
+            [str(executable), "--smoke-test"], cwd=executable.parent,
+            env=dict(os.environ, AETHRYX_DATA_DIR=data), timeout=120,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    return result.returncode == 0
+
+
+def main():
+    from studio_metadata import PRODUCT_VERSION
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("list", help="Consultar el catálogo público de releases.")
+    stage = commands.add_parser("stage", help="Descargar un release con un manifiesto ya firmado.")
+    apply = commands.add_parser("apply", help="Verificar y activar un ZIP local en paralelo.")
+    rollback = commands.add_parser("rollback", help="Volver a la versión previa verificada.")
+    for command in (stage, apply):
+        command.add_argument("--manifest", type=Path, required=True)
+        command.add_argument("--signature", type=Path, required=True)
+        command.add_argument("--trusted-key", type=Path, required=True)
+        command.add_argument("--channel", choices=CHANNELS, default="prealpha")
+    for command in (stage, apply, rollback):
+        command.add_argument("--directory", type=Path, required=True)
+    apply.add_argument("--archive", type=Path, required=True)
+    args = parser.parse_args()
+    try:
+        if args.command == "list":
+            for release in github_releases():
+                print(json.dumps({"tag": release["tag_name"], "notes": release.get("body"),
+                                  "prerelease": release.get("prerelease")}, ensure_ascii=False))
+            return
+        if sys.platform != "win32" or platform.machine().lower() not in {"amd64", "x86_64"}:
+            raise ValueError("El paquete actual requiere Windows x64.")
+        if args.command == "rollback":
+            print(rollback_activation(args.directory, smoke=_studio_smoke))
+            return
+        with args.manifest.open("rb") as manifest, args.signature.open("rb") as signature:
+            document = manifest.read(METADATA_LIMIT + 1)
+            signed = signature.read(1025)
+        with args.trusted_key.open("rb") as file:
+            key = json.loads(file.read(8192))
+        policy = {"installed": PRODUCT_VERSION, "channel": args.channel,
+                  "windows_build": sys.getwindowsversion().build}
+        if args.command == "stage":
+            print(stage_release(document, signed, key, args.directory, **policy))
+        else:
+            print(activate_archive(args.archive, document, signed, key, args.directory,
+                                   smoke=_studio_smoke, **policy))
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+        parser.exit(2, f"{error}\n")
+
+
+if __name__ == "__main__":
+    main()
