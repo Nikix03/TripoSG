@@ -118,6 +118,14 @@ class AethryxStudio(tk.Tk):
             config = {}
         if not isinstance(config, dict):
             config = {}
+        modes = {"off", "auto", "prefer-npu"}
+        mode = config.get("npu_mode", os.environ.get("AETHRYX_NPU_MODE", "off"))
+        self.npu_mode = tk.StringVar(value=mode if isinstance(mode, str) and mode in modes else "off")
+        os.environ["AETHRYX_NPU_MODE"] = self.npu_mode.get()
+        from aethryx_inference_backend import default_openvino_python
+        interpreter = default_openvino_python()
+        if interpreter:
+            os.environ.setdefault("AETHRYX_OPENVINO_PYTHON", str(interpreter))
         self.resource_policy = None
         if isinstance(config.get("resources"), dict):
             try:
@@ -237,6 +245,12 @@ class AethryxStudio(tk.Tk):
         file_menu.add_command(label="Preparar avatar desde proyecto revisado…", command=self.build_avatar_delivery)
         file_menu.add_command(label="Configurar TripoSR…", command=self.configure_triposr)
         file_menu.add_command(label="Perfil de recursos…", command=self.configure_resources)
+        npu_menu = tk.Menu(file_menu, tearoff=False)
+        for label, mode in (("Autom?tica", "auto"), ("Preferir NPU", "prefer-npu"),
+                            ("Desactivada", "off")):
+            npu_menu.add_radiobutton(label=label, value=mode, variable=self.npu_mode,
+                                     command=self._apply_npu_mode)
+        file_menu.add_cascade(label="NPU para segmentaci?n", menu=npu_menu)
         file_menu.add_command(label="Guardar proyecto", accelerator="Ctrl+S", command=self.save_current_project)
         file_menu.add_command(label="Guardar proyecto como...", command=lambda: self.save_current_project(True))
         file_menu.add_separator()
@@ -2036,11 +2050,22 @@ class AethryxStudio(tk.Tk):
             return
         self.status.set(f"Perfil para el próximo worker: {choice}.")
 
+    def _apply_npu_mode(self):
+        previous = os.environ.get("AETHRYX_NPU_MODE", "off")
+        try:
+            self._save_engine_preferences()
+        except OSError as exc:
+            self.npu_mode.set(previous)
+            messagebox.showerror("NPU", str(exc), parent=self)
+            return
+        os.environ["AETHRYX_NPU_MODE"] = self.npu_mode.get()
+        self.status.set("Preferencia NPU guardada para la pr?xima segmentaci?n.")
+
     def _save_engine_preferences(self):
         resources = vars(self.resource_policy) if self.resource_policy is not None else None
         save_engine_settings(self.engine_settings_path,
                              {"preference": self.engine.get(), "triposr": self.triposr_options,
-                              "resources": resources})
+                              "resources": resources, "npu_mode": self.npu_mode.get()})
 
     def resolve_engine_async(self, preference, options, complete, parent=None):
         if self.engine_probe_active:

@@ -11,6 +11,11 @@ import numpy as np
 from aethryx_workers import run_worker_checked
 
 
+def default_openvino_python():
+    path = Path(__file__).resolve().parent / "external" / "openvino-runtime" / "Scripts" / "python.exe"
+    return path if path.is_file() else None
+
+
 class SegmentationBackend:
     def __init__(self, model, *, mode=None, python=None):
         self.model = Path(model).resolve()
@@ -24,11 +29,13 @@ class SegmentationBackend:
             report["npu_status"] = "runtime_missing"
             if self.python and Path(self.python).is_file():
                 try:
-                    result, devices = self._isolated_run(tensor)
+                    result, worker_report = self._isolated_run(tensor)
                 except (OSError, ValueError, subprocess.SubprocessError) as exc:
                     report.update(npu_status="failed", error_type=type(exc).__name__)
                 else:
-                    self.last_run = {"device": devices, "npu_status": "verified"}
+                    self.last_run = {"device": worker_report["devices"], "npu_status": "verified",
+                                     "compile_seconds": worker_report["compile_seconds"],
+                                     "first_seconds": worker_report["first_seconds"]}
                     return result
         self.last_run = report
         return cpu_fallback(tensor)
@@ -43,10 +50,16 @@ class SegmentationBackend:
                                      timeout=180, text=True,
                                      creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             report = json.loads(output)
+            if not isinstance(report, dict):
+                raise ValueError("ISNet worker report is invalid.")
             devices = report.get("devices")
             result = np.load(output_path, allow_pickle=False)
             if (not isinstance(devices, list) or not devices
                     or any(not isinstance(d, str) or not d.startswith("NPU") for d in devices)
                     or result.shape != (1, 1, 1024, 1024) or not np.isfinite(result).all()):
                 raise ValueError("La ejecución NPU no produjo una salida atribuible y válida.")
-            return result, devices
+            for key in ("compile_seconds", "first_seconds"):
+                value = report.get(key)
+                if not isinstance(value, (int, float)) or not np.isfinite(value) or value < 0:
+                    raise ValueError("ISNet worker timing is invalid.")
+            return result, report

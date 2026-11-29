@@ -75,3 +75,12 @@ git log -1 fork/codex/development
 
 - Sentinel y diagnóstico local validados con 149 pruebas aprobadas, cero fallidas y cero omitidas. Checkpoints previos publicados: NPU/fallback `62172c8` y cancelación `69f6df5`.
 - La exploración de ajuste de la camiseta F redujo de 12 a 4 los contactos al elevar los brazos, pero introdujo un vértice interior. Se conservó la versión de 12 contactos y cero interiores.
+
+## Nexus X2 ? Intel AI Boost
+
+- OpenVINO 2026.1.0 se instal? desde PyPI en `external/openvino-runtime` con NumPy 2.2.6 y openvino-telemetry 2026.5.0. `pip check` no detect? dependencias rotas. El pip 23.0.1 del entorno aislado devolvi? `CERTIFICATE_VERIFY_FAILED: unable to get local issuer certificate`. El pip 26.3 existente pudo instalar en ese entorno con `--python` y la confianza TLS de Windows. El worker desactiva telemetr?a.
+- `python -m aethryx_preflight --probe-inference` detecta el entorno aislado. OpenVINO enumer? CPU, GPU y NPU. La sonda ReLU produjo el resultado esperado y `EXECUTION_DEVICES=NPU`. El runtime devuelve ese valor como cadena en este equipo.
+- Archivo ? NPU para segmentaci?n guarda la preferencia. Autom?tica y Preferir NPU prueban el runtime disponible y vuelven a CPU si falla. Desactivada es la opci?n inicial. El proceso aislado compila por invocaci?n.
+- Prueba f?sica ISNet con referencia local 335 ? 910 y tensor 1 ? 3 ? 1024 ? 1024. CPU ONNX tard? 1,372 s en inferencia. NPU compil? en 9,845 s, la primera inferencia tard? 0,178 s y el recorrido aislado total 10,707 s. IoU 0,999963 a umbral 0,5; MAE 0,00003938. La comparaci?n de m?scaras se guard? localmente. Una entrada sint?tica sin detecci?n ?til permiti? medir 0,159 s en la segunda ejecuci?n de un modelo ya compilado.
+- Las instant?neas de VRAM NVIDIA global fueron 1.698 y 1.707 MiB antes y despu?s. RAM disponible global 14.426 y 14.515 MiB. No son picos ni atribuci?n al worker. Actividad NPU y memoria atribuible pendientes.
+- 150 pruebas aprobadas, cero fallidas y cero omitidas. En Tk se verificaron las tres opciones y la persistencia al reabrir Studio.

@@ -44,7 +44,8 @@ def probe_inference():
         return session.get_providers()[0]
 
     def openvino_npu():
-        interpreter = os.environ.get("AETHRYX_OPENVINO_PYTHON")
+        from aethryx_inference_backend import default_openvino_python
+        interpreter = os.environ.get("AETHRYX_OPENVINO_PYTHON") or default_openvino_python()
         if interpreter:
             worker = Path(__file__).resolve().parent / "scripts" / "openvino_isnet_worker.py"
             from aethryx_workers import run_worker_checked
@@ -66,6 +67,8 @@ def probe_inference():
         if not np.array_equal(result, np.maximum(sample, 0)):
             raise ValueError("Salida OpenVINO incorrecta.")
         devices = compiled.get_property("EXECUTION_DEVICES")
+        if isinstance(devices, str):
+            devices = [devices]
         if not devices or any(not device.startswith("NPU") for device in devices):
             raise ValueError("La ejecución no fue atribuida a NPU.")
         return list(devices)

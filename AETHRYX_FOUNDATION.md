@@ -55,3 +55,11 @@ GiB y MiB son unidades binarias. 1 GiB equivale a 1.024 MiB. La prueba del alloc
 El inventario separa Python/Tk y sus dependencias nativas de la aplicación. Mantén CUDA/PyTorch, OpenVINO, ONNX y modelos como capas con requisitos y licencias propios. El código y los activos autorizados pueden empaquetarse. Proyectos, caché, preferencias y registros deben quedar fuera del directorio sustituible de instalación. Excluye entornos de desarrollo y pesos al preparar el inventario de redistribución.
 
 El ensayo futuro debe partir de un runtime empaquetado y un manifiesto con versión, hash y licencias. Prueba instalación de usuario, reparación y desinstalación con un proyecto existente en una máquina limpia. PyInstaller e Inno Setup no estaban disponibles localmente. Este checkout conserva el lanzador de desarrollo.
+
+## Nexus X2 ? Intel AI Boost
+
+- OpenVINO 2026.1.0 se instal? desde PyPI en `external/openvino-runtime` con NumPy 2.2.6 y openvino-telemetry 2026.5.0. `pip check` no detect? dependencias rotas. El pip 23.0.1 del entorno aislado devolvi? `CERTIFICATE_VERIFY_FAILED: unable to get local issuer certificate`. El pip 26.3 existente pudo instalar en ese entorno con `--python` y la confianza TLS de Windows. El worker desactiva telemetr?a.
+- `python -m aethryx_preflight --probe-inference` detecta el entorno aislado. OpenVINO enumer? CPU, GPU y NPU. La sonda ReLU produjo el resultado esperado y `EXECUTION_DEVICES=NPU`. El runtime devuelve ese valor como cadena en este equipo.
+- Archivo ? NPU para segmentaci?n guarda la preferencia. Autom?tica y Preferir NPU prueban el runtime disponible y vuelven a CPU si falla. Desactivada es la opci?n inicial. El proceso aislado compila por invocaci?n.
+- Prueba f?sica ISNet con referencia local 335 ? 910 y tensor 1 ? 3 ? 1024 ? 1024. CPU ONNX tard? 1,372 s en inferencia. NPU compil? en 9,845 s, la primera inferencia tard? 0,178 s y el recorrido aislado total 10,707 s. IoU 0,999963 a umbral 0,5; MAE 0,00003938. La comparaci?n de m?scaras se guard? localmente. Una entrada sint?tica sin detecci?n ?til permiti? medir 0,159 s en la segunda ejecuci?n de un modelo ya compilado.
+- Las instant?neas de VRAM NVIDIA global fueron 1.698 y 1.707 MiB antes y despu?s. RAM disponible global 14.426 y 14.515 MiB. No son picos ni atribuci?n al worker. Actividad NPU y memoria atribuible pendientes.

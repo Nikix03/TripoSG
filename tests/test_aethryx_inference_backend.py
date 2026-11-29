@@ -24,3 +24,18 @@ class SegmentationBackendTests(unittest.TestCase):
                 self.assertEqual(backend.run("input", lambda _: "cpu"), "cpu")
             self.assertEqual(backend.last_run["device"], "CPUExecutionProvider")
             self.assertEqual(backend.last_run["npu_status"], "failed")
+
+    def test_verified_worker_reports_actual_device_and_timings(self):
+        with TemporaryDirectory() as folder:
+            executable = Path(folder) / "python.exe"
+            executable.touch()
+            backend = SegmentationBackend("model.onnx", mode="prefer-npu", python=executable)
+            report = {"devices": ["NPU"], "compile_seconds": 8.0, "first_seconds": 0.2}
+            cpu = Mock()
+            with patch.object(backend, "_isolated_run", return_value=("mask", report)):
+                self.assertEqual(backend.run("input", cpu), "mask")
+            cpu.assert_not_called()
+            self.assertEqual(backend.last_run, {
+                "device": ["NPU"], "npu_status": "verified",
+                "compile_seconds": 8.0, "first_seconds": 0.2,
+            })
