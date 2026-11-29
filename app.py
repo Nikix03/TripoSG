@@ -69,7 +69,8 @@ from studio_metadata import (
 
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-PYTHON = sys.executable
+FROZEN = getattr(sys, "frozen", False)
+PYTHON = None if FROZEN else sys.executable
 README_PATH = os.path.join(ROOT, "README.md")
 ACCENT = "#ff268f"
 CYAN = "#00d9ff"
@@ -246,11 +247,11 @@ class AethryxStudio(tk.Tk):
         file_menu.add_command(label="Configurar TripoSR…", command=self.configure_triposr)
         file_menu.add_command(label="Perfil de recursos…", command=self.configure_resources)
         npu_menu = tk.Menu(file_menu, tearoff=False)
-        for label, mode in (("Autom?tica", "auto"), ("Preferir NPU", "prefer-npu"),
+        for label, mode in (("Automática", "auto"), ("Preferir NPU", "prefer-npu"),
                             ("Desactivada", "off")):
             npu_menu.add_radiobutton(label=label, value=mode, variable=self.npu_mode,
                                      command=self._apply_npu_mode)
-        file_menu.add_cascade(label="NPU para segmentaci?n", menu=npu_menu)
+        file_menu.add_cascade(label="NPU para segmentación", menu=npu_menu)
         file_menu.add_command(label="Guardar proyecto", accelerator="Ctrl+S", command=self.save_current_project)
         file_menu.add_command(label="Guardar proyecto como...", command=lambda: self.save_current_project(True))
         file_menu.add_separator()
@@ -2059,7 +2060,7 @@ class AethryxStudio(tk.Tk):
             messagebox.showerror("NPU", str(exc), parent=self)
             return
         os.environ["AETHRYX_NPU_MODE"] = self.npu_mode.get()
-        self.status.set("Preferencia NPU guardada para la pr?xima segmentaci?n.")
+        self.status.set("Preferencia NPU guardada para la próxima segmentación.")
 
     def _save_engine_preferences(self):
         resources = vars(self.resource_policy) if self.resource_policy is not None else None
@@ -2079,6 +2080,8 @@ class AethryxStudio(tk.Tk):
 
         def worker():
             try:
+                if PYTHON is None:
+                    raise ValueError("Los motores 3D requieren un backend externo configurado.")
                 result.put((True, choose_engine(preference, options, PYTHON, ROOT)))
             except (OSError, ValueError) as exc:
                 result.put((False, str(exc)))
@@ -2151,6 +2154,8 @@ class AethryxStudio(tk.Tk):
         if not Path(actual).is_file() or Path(output).suffix.lower() != ".glb":
             raise ValueError("Selecciona una referencia existente y una ruta de salida GLB.")
         engine = self.engine.get()
+        if PYTHON is None:
+            raise ValueError("Los motores 3D requieren un backend externo configurado.")
         if resolve:
             engine = choose_engine(engine, self.triposr_options, PYTHON, ROOT)
         options = {"resolution": 128, **self.triposr_options} if engine != "triposg" else {}
@@ -2376,8 +2381,8 @@ class AethryxStudio(tk.Tk):
         if not output.lower().endswith(".glb"):
             messagebox.showerror("Formato de salida", "La salida de generacion debe tener extension .glb.")
             return
-        if not os.path.isfile(PYTHON):
-            messagebox.showerror("Entorno no encontrado", "Instala primero las dependencias con requirements.txt.")
+        if PYTHON is None or not os.path.isfile(PYTHON):
+            messagebox.showerror("Entorno no encontrado", "Esta edicion necesita un backend externo para generar modelos 3D.")
             return
         try:
             steps, faces = self.steps.get(), self.faces.get()
@@ -2661,5 +2666,15 @@ class AethryxStudio(tk.Tk):
         messagebox.showerror("Error al generar", error[-4000:])
 
 
+def main():
+    app = AethryxStudio()
+    if FROZEN and sys.argv[1:] == ["--smoke-test"]:
+        app.withdraw()
+        app.update_idletasks()
+        app.destroy()
+        return
+    app.mainloop()
+
+
 if __name__ == "__main__":
-    AethryxStudio().mainloop()
+    main()

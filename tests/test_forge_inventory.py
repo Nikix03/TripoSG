@@ -1,7 +1,9 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from scripts.forge_inventory import runtime_inventory
+from scripts.forge_inventory import payload_inventory, runtime_inventory
 
 
 class ForgeInventoryTests(unittest.TestCase):
@@ -16,3 +18,17 @@ class ForgeInventoryTests(unittest.TestCase):
     def test_inventory_requires_version(self):
         with self.assertRaises(ValueError):
             runtime_inventory("develop")
+
+    def test_payload_inventory_hashes_files_and_rejects_projects(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "_internal").mkdir()
+            executable = root / "AETHRYXStudio.exe"
+            executable.write_bytes(b"abc")
+            self.assertEqual(payload_inventory(root), [{
+                "path": "AETHRYXStudio.exe", "bytes": 3,
+                "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            }])
+            (root / "_internal" / "personal.aeth").touch()
+            with self.assertRaises(ValueError):
+                payload_inventory(root)
