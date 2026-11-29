@@ -194,7 +194,34 @@ def inspect_component_geometry(path):
         return {"status": "error", "reason": str(exc)}
 
 
+def summarize_reference_evidence(setup):
+    """Report only aggregate evidence without filenames or landmark coordinates."""
+    if not setup or not setup.get("views"):
+        return {"status": "unavailable", "reason": "Aún no hay un ajuste anatómico."}
+    evidence = {}
+    for name in ("front", "side", "back"):
+        view = setup["views"].get(name)
+        if not isinstance(view, dict) or not view.get("image"):
+            continue
+        origins = view.get("landmark_sources", {})
+        evidence[name] = {
+            "calibrated": bool(view.get("projection")),
+            "detected": sum(value in {"pose_detector", "face_detector"} for value in origins.values()),
+            "inferred": sum(value == "silhouette_inference" for value in origins.values()),
+            "marked": sum(value == "user_marked" for value in origins.values()),
+            "reviewed": len(set(view.get("reviewed_landmarks", []))),
+        }
+    return {"status": "available", "views": evidence,
+            "permits_inferred_depth": setup.get("allow_inferred_depth") is True,
+            "source": "deterministic-local"}
+
+
 TOOL_REGISTRY = {
+    "get_reference_evidence": ToolDefinition(
+        "get_reference_evidence",
+        "Resume calibraciones y procedencia de puntos sin mostrar imágenes, rutas o coordenadas.",
+        {}, ("read",), True, True,
+    ),
     "inspect_blender_backend": ToolDefinition(
         "inspect_blender_backend",
         "Comprueba si Blender está disponible como backend de exportación local.",
@@ -324,6 +351,8 @@ def execute_tool(name, inputs, project_context=None, write_allowed=False):
             return analyze_project_diagnostics(context)
         if name == "get_avatar_scene_graph":
             return get_avatar_scene_graph(context)
+        if name == "get_reference_evidence":
+            return summarize_reference_evidence(context.get("anatomy_setup"))
         if name == "get_component_job_counts":
             counts = context.get("component_job_counts")
             if isinstance(counts, dict):

@@ -869,6 +869,9 @@ class AethryxStudio(tk.Tk):
         nodes = [self.model_parts[index]["node"] for index in self._selected_part_indices()]
         dialog = KiriaDialog(self, self._kiria_context(), self.loaded_scene, nodes, self._hidden_component_nodes())
         self.wait_window(dialog)
+        if dialog.jobs_requested:
+            self.open_component_jobs()
+            return
         if dialog.creation_requested:
             self.create_avatar_from_image()
             return
@@ -1393,6 +1396,7 @@ class AethryxStudio(tk.Tk):
             "model": self.current_model_path,
             "image": self.image_path.get(),
             "component_job_counts": queue,
+            "anatomy_setup": getattr(self, "anatomy_setup", None),
             "regional_candidate_review": getattr(self, "regional_review", []),
             "generation_preferences": {
                 "engine": self.engine.get(),

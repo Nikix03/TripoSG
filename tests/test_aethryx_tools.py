@@ -10,6 +10,18 @@ from aethryx_tools import (
 
 
 class AethryxToolTests(unittest.TestCase):
+    def test_reference_evidence_is_aggregate_and_local(self):
+        view = {"image": "private.png", "projection": [[1]], "landmarks": [[3, 7]],
+                "landmark_sources": {"1": "pose_detector", "2": "silhouette_inference", "3": "user_marked"},
+                "reviewed_landmarks": [1, 2]}
+        result = execute_tool("get_reference_evidence", {}, {"anatomy_setup": {
+            "views": {"front": view}, "allow_inferred_depth": True}})
+        self.assertEqual(result["views"]["front"], {"calibrated": True, "detected": 1, "inferred": 1,
+                                                   "marked": 1, "reviewed": 2})
+        self.assertNotIn("private.png", str(result))
+        self.assertNotIn("landmarks", str(result))
+        self.assertEqual(result["source"], "deterministic-local")
+
     def test_project_context_requires_identity(self):
         result = get_project_context({})
         self.assertEqual(result["status"], "unavailable")

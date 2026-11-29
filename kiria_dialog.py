@@ -163,6 +163,7 @@ class KiriaDialog(tk.Toplevel):
         self.result = None
         self.delivery_requested = False
         self.creation_requested = False
+        self.jobs_requested = False
         self.plan = None
         self.busy = False
         self.provider = OllamaProvider()
@@ -197,6 +198,7 @@ class KiriaDialog(tk.Toplevel):
         ttk.Button(provider, text="Buscar modelos Ollama locales", command=self.discover_models).pack(side="left")
         self.models = ttk.Combobox(provider, textvariable=self.model, state="readonly", width=27)
         self.models.pack(side="left", padx=6)
+        ttk.Button(provider, text="Cola de trabajos…", command=self.request_jobs).pack(side="right")
         chat = ttk.Frame(self, padding=8)
         chat.pack(fill="x")
         self.prompt = tk.StringVar()
@@ -302,6 +304,11 @@ class KiriaDialog(tk.Toplevel):
                 self.prepare()
 
         self._submit(lambda: self.provider.chat(model, prompt, self.selection, previous), receive)
+
+    def request_jobs(self):
+        if not self.busy:
+            self.jobs_requested = True
+            self.destroy()
 
     def request_creation(self):
         if not self.busy:
