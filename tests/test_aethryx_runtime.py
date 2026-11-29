@@ -87,6 +87,41 @@ class RuntimeResolutionTests(unittest.TestCase):
         if found is not None:
             self.assertTrue(found.is_file())
 
+    def test_optional_install_prefers_bundled_python_without_host_python(self):
+        with TemporaryDirectory() as folder:
+            bundle = Path(folder)
+            worker_python = bundle / "worker-python" / "python.exe"
+            worker_python.parent.mkdir()
+            worker_python.touch()
+            with patch.object(rt, "bundle_root", return_value=bundle), \
+                 patch.object(rt, "find_system_python", return_value=None) as lookup:
+                plan = rt.plan_optional_backend_install("openvino-npu", target_dir=bundle / "data")
+            self.assertEqual(plan["base_python"], str(worker_python))
+            lookup.assert_not_called()
+
+    def test_failed_install_does_not_replace_existing_runtime(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            target = root / "runtime"
+            previous = target / "Scripts" / "python.exe"
+            previous.parent.mkdir(parents=True)
+            previous.write_bytes(b"existing runtime")
+            with patch.object(rt.subprocess, "run") as create_env, \
+                 patch.object(rt.subprocess, "Popen") as pip, \
+                 patch.object(rt, "set_runtime_python") as register:
+                process = pip.return_value.__enter__.return_value
+                process.stdout = ["pip failed"]
+                process.wait.return_value = process.returncode = 1
+                with self.assertRaises(RuntimeError):
+                    rt.install_optional_backend("generation-cuda", target_dir=target,
+                                                base_python=sys.executable)
+                self.assertEqual(previous.read_bytes(), b"existing runtime")
+                self.assertNotEqual(Path(create_env.call_args.args[0][-1]), target)
+                command = pip.call_args.args[0]
+                self.assertIn("https://download.pytorch.org/whl/cu128", command)
+                self.assertNotIn("--extra-index-url", command)
+                register.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

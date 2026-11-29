@@ -51,10 +51,21 @@ def payload_inventory(root):
     records = []
     for path in sorted(root.rglob("*")):
         relative = path.relative_to(root)
-        public_ca_bundle = relative.as_posix() == "_internal/certifi/cacert.pem"
+        public_ca_bundle = relative.as_posix() in {
+            "_internal/certifi/cacert.pem",
+            "_internal/worker-python/Lib/site-packages/pip/_vendor/certifi/cacert.pem",
+        }
+        parts = relative.parts
+        for source in (
+            ("_internal", "triposg", "models"),
+            ("_internal", "worker-python", "Lib", "site-packages", "pip", "_internal", "models"),
+        ):
+            if parts[:len(source)] == source:
+                parts = parts[len(source):]
+                break
         restricted = path.suffix.lower() in {".onnx", ".pth", ".pt", ".safetensors",
                                                ".aeth", ".pem", ".key"} and not public_ca_bundle
-        if (path.is_symlink() or excluded.intersection(part.casefold() for part in relative.parts)
+        if (path.is_symlink() or excluded.intersection(part.casefold() for part in parts)
                 or restricted
                 or path.name.lower().startswith(".env")):
             raise ValueError(f"Unexpected payload entry: {relative.as_posix()}")

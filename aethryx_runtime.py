@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+from tempfile import mkdtemp
 
 
 def is_frozen():
@@ -301,15 +302,24 @@ def diagnose_installed_environment():
 OPTIONAL_BACKENDS = {
     "openvino-npu": {
         "label": "OpenVINO NPU (Intel AI Boost)",
-        "packages": ["openvino==2026.1.0", "numpy"],
+        "packages": ["openvino==2026.1.0", "numpy==2.2.6", "openvino-telemetry==2026.5.0"],
         "index_url": "https://pypi.org/simple",
         "subdir": Path("Resources") / "openvino-runtime",
         "setting_key": "openvino_python",
     },
     "generation-cuda": {
         "label": "Runtime de generación 3D (CUDA / PyTorch)",
-        "packages": ["torch", "torchvision", "diffusers", "transformers", "trimesh", "pymeshlab", "omegaconf", "einops", "huggingface_hub", "accelerate", "scikit-image"],
-        "index_url": "https://download.pytorch.org/whl/cu128",
+        "packages": [
+            "diffusers==0.32.2", "transformers==4.57.6", "huggingface-hub==0.36.2",
+            "accelerate==1.15.0", "peft==0.14.0", "einops==0.7.0", "omegaconf==2.4.0",
+            "jaxtyping==0.3.7", "typeguard==4.6.1", "numpy==2.2.6", "Pillow>=10.1,<13",
+            "opencv-python-headless==4.11.0.86", "scikit-image==0.25.2", "scipy<2",
+            "trimesh==4.0.5", "pymeshlab==2025.7.post1", "psutil==7.2.2",
+            "rembg[cpu]", "imageio", "xatlas==0.0.11", "moderngl==5.13.0",
+            "timm", "pycocotools==2.0.11", "psd-tools==1.14.2", "matplotlib", "PyYAML",
+        ],
+        "cuda_packages": ["torch==2.11.0+cu128", "torchvision==0.26.0+cu128"],
+        "index_url": "https://pypi.org/simple",
         "subdir": Path("Resources") / "generation-runtime",
         "setting_key": "runtime_python",
     },
@@ -343,19 +353,26 @@ def find_system_python():
     return None
 
 
+def bundled_worker_python():
+    candidate = bundle_root() / "worker-python" / "python.exe"
+    return str(candidate) if _is_valid_external_python(candidate) else None
+
+
 def plan_optional_backend_install(kind, target_dir=None, base_python=None):
     if kind not in OPTIONAL_BACKENDS:
         raise ValueError(f"Backend opcional desconocido: {kind}")
     spec = OPTIONAL_BACKENDS[kind]
     dest = Path(target_dir).expanduser().resolve() if target_dir else (heavy_resources_root() / spec["subdir"])
-    host_py = base_python if _is_valid_external_python(base_python) else find_system_python()
+    host_py = base_python if _is_valid_external_python(base_python) else (
+        bundled_worker_python() or find_system_python()
+    )
     return {
         "kind": kind,
         "label": spec["label"],
         "target_dir": str(dest),
-        "target_python": str(dest / "Scripts" / "python.exe"),
         "base_python": host_py,
         "packages": list(spec["packages"]),
+        "cuda_packages": list(spec.get("cuda_packages", ())),
         "index_url": spec["index_url"],
         "setting_key": spec["setting_key"],
     }
@@ -365,27 +382,43 @@ def install_optional_backend(kind, *, target_dir=None, base_python=None, on_line
     """Create an isolated runtime venv and install an optional backend after explicit user consent."""
     plan = plan_optional_backend_install(kind, target_dir=target_dir, base_python=base_python)
     if not plan["base_python"]:
-        raise ValueError("No se encontró Python 3.10+ en el sistema para crear el entorno aislado.")
+        raise ValueError("No se encontró el Python de workers incluido ni un intérprete externo.")
     dest = Path(plan["target_dir"])
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    target_py = Path(plan["target_python"])
+    if cancelled is not None and cancelled.is_set():
+        return None
+    dest.mkdir(parents=True, exist_ok=True)
+    environment = Path(mkdtemp(prefix="env-", dir=dest))
+    target_py = environment / "Scripts" / "python.exe"
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    if not target_py.is_file():
-        subprocess.run([plan["base_python"], "-m", "venv", str(dest)], check=True, creationflags=flags)
-    cmd = [
-        str(target_py), "-m", "pip", "install", "--only-binary=:all:",
-        "--extra-index-url", plan["index_url"], *plan["packages"],
-    ]
-    with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                          encoding="utf-8", errors="replace", creationflags=flags) as proc:
-        for line in proc.stdout:
-            if on_line:
-                on_line(line.rstrip())
-            if cancelled is not None and cancelled.is_set():
-                proc.kill()
-                proc.communicate()
-                return None
-        if proc.wait() != 0:
-            raise RuntimeError(f"La instalación de {plan['label']} falló con código {proc.returncode}.")
-    save_studio_settings({plan["setting_key"]: str(target_py)})
+    env = {key: value for key, value in os.environ.items() if not key.upper().startswith("PIP_")}
+    env["PIP_CONFIG_FILE"] = os.devnull
+    subprocess.run([plan["base_python"], "-I", "-m", "venv", str(environment)],
+                   check=True, creationflags=flags, env=env)
+    pip = [str(target_py), "-I", "-m", "pip", "--disable-pip-version-check"]
+    install = [*pip, "install", "--no-input", "--only-binary=:all:"]
+    commands = []
+    if plan["cuda_packages"]:
+        commands.append([*install, "--no-deps", "--index-url", "https://download.pytorch.org/whl/cu128",
+                         *plan["cuda_packages"]])
+    commands.extend([
+        [*install, "--index-url", plan["index_url"], *plan["packages"], *plan["cuda_packages"]],
+        [*pip, "check"],
+    ])
+    for command in commands:
+        if cancelled is not None and cancelled.is_set():
+            return None
+        with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                              encoding="utf-8", errors="replace", creationflags=flags, env=env) as proc:
+            for line in proc.stdout:
+                if on_line:
+                    on_line(line.rstrip())
+                if cancelled is not None and cancelled.is_set():
+                    proc.kill()
+                    proc.communicate()
+                    return None
+            if proc.wait() != 0:
+                raise RuntimeError(f"La instalación de {plan['label']} falló con código {proc.returncode}.")
+    if cancelled is not None and cancelled.is_set():
+        return None
+    plan["target_python"] = set_runtime_python(plan["setting_key"], target_py)
     return plan

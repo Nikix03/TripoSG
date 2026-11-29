@@ -90,3 +90,25 @@ La caché opcional de OpenVINO se guarda en `AETHRYXStudio/Cache/OpenVINO` bajo 
 - Seis pruebas de regresión y 168 pruebas totales aprobaron. El test de CLI con pesos ausentes y modo offline no creó archivos. Hay pesos TripoSG locales disponibles; RMBG no se requiere en la ruta Studio que omite eliminación de fondo.
 - Revisión del delta recuperado: sin credenciales, imágenes privadas, pesos, rutas personales ni binarios agregados. Los recursos locales ignorados permanecen fuera del checkpoint.
 - Revisión Forge incrementada a `0.1.0-prealpha.2`. No se encontró `ISCC.exe` y no se instalaron dependencias; la recompilación del instalador y su ciclo de instalación/reparación/desinstalación quedan bloqueados. La validez en una máquina limpia y la revisión de redistribución siguen pendientes.
+
+### Forge Pre-Alpha.2 — Operation Phoenix Awakening
+
+El compilador recuperado es `external/forge-inno/ISCC.exe` de Inno Setup 6.7.4. Windows validó su firma Authenticode de Pyrsys B.V. La licencia local corresponde al ensayo interno. La autorización de distribución de Foundation sigue pendiente. [Licencia de Inno Setup 6.7.4](https://raw.githubusercontent.com/jrsoftware/issrc/is-6_7_4/license.txt)
+
+Forge añade CPython 3.13.17 x64 para workers a partir del paquete oficial NuGet. Su SHA-256 está fijado en el compilador, se comprobó la firma Authenticode del intérprete y se conservaron los avisos de CPython y pip. El editor mantiene su intérprete congelado. El backend opcional crea un entorno bajo la raíz de recursos del usuario y guarda su ruta después de instalar y ejecutar `pip check`. Estos entornos referencian el Python base incluido. Tras desinstalar se conservan sus archivos. Para volver a usarlos, reinstala en la misma ruta o crea un entorno desde la nueva ubicación. [Paquete CPython](https://api.nuget.org/v3-flatcontainer/python/3.13.17/python.3.13.17.nupkg) · [Documentación de CPython para Windows](https://docs.python.org/3.13/using/windows.html#the-nuget-org-packages)
+
+~~~powershell
+curl.exe -fL https://api.nuget.org/v3-flatcontainer/python/3.13.17/python.3.13.17.nupkg -o external/forge-build/python-3.13.17.nupkg
+& .\external\forge-runtime\Scripts\python.exe packaging/forge/compile_editor.py --build-dir external/forge-build/<carpeta-nueva> --python-package external/forge-build/python-3.13.17.nupkg
+& .\packaging\forge\build.ps1 -ProductVersion 0.1.0-prealpha.2 -Payload <onedir> -OutputDirectory <carpeta-de-salida> -Compiler external/forge-inno/ISCC.exe
+~~~
+
+| Worker | Fuente y dependencias revisadas |
+|---|---|
+| TripoSG | Se empaquetan los módulos fuente de TripoSG, `aethryx_adaptive`, `aethryx_model_weights` y `aethryx_runtime`. El entorno CUDA incluye PyTorch 2.11.0 y TorchVision 0.26.0 cu128, Diffusers 0.32.2, Transformers 4.57.6, Hugging Face Hub, Accelerate, PEFT, OpenCV, Jaxtyping, Typeguard, SciPy, scikit-image, Trimesh y PyMeshLab. El extractor normal usa scikit-image. El extractor flash requiere diso. [Wheels oficiales CUDA](https://download.pytorch.org/whl/cu128/torch/) |
+| TripoSR | El checkout, los pesos y las configuraciones se seleccionan localmente. El entorno añade OmegaConf 2.4.0, rembg con ONNX Runtime CPU, ImageIO, ModernGL y xatlas. El adaptador de Studio proporciona marching cubes con scikit-image. [Código y licencia de TripoSR](https://github.com/VAST-AI-Research/TripoSR) |
+| See-through | Checkout y checkpoint V2 locales. El entorno añade timm, pycocotools, psd-tools, PyYAML y Matplotlib además de la pila compartida. La variante de atención del checkout ensayado usa PyTorch. La ruta GGUF queda fuera del worker V2 estándar. |
+| OpenVINO ISNet | Entorno separado con OpenVINO 2026.1.0, NumPy 2.2.6 y openvino-telemetry 2026.5.0. El worker desactiva telemetría, atribuye la ejecución a la NPU y Studio conserva el fallback a ONNX CPU. El controlador Intel es un requisito del equipo. [OpenVINO en PyPI](https://pypi.org/project/openvino/2026.1.0/) · [Requisitos de OpenVINO](https://docs.openvino.ai/2026/about-openvino/release-notes-openvino/system-requirements.html) |
+| Blender | El script se ejecuta con el Blender externo elegido, que proporciona `bpy`, `bmesh` y el importador/exportador glTF. El editor y el GLB original siguen disponibles sin Blender. |
+
+La instalación opcional usa wheels, índices explícitos en fases separadas y TLS. Los checkpoints deben proceder de fuentes autorizadas. PyMeshLab se obtiene de PyPI bajo GPLv3, y el candidato interno no incluye ese wheel, CUDA ni los pesos. Quedan pendientes el bloqueo con hashes de todas las dependencias transitivas, la auditoría de avisos y binarios del payload, y la aprobación de redistribución de código, modelos y activos. [Licencia de PyMeshLab](https://github.com/cnr-isti-vclab/PyMeshLab/blob/main/LICENSE) · [Seguridad de checkpoints de PyTorch](https://github.com/pytorch/pytorch/blob/main/SECURITY.md)

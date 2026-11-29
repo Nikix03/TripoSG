@@ -1881,7 +1881,7 @@ class AethryxStudio(tk.Tk):
         if not plan["base_python"]:
             messagebox.showerror(
                 "Python base requerido",
-                "No se detectó un Python 3.10+ en el equipo para crear el entorno aislado.\n"
+                "No se encontró el Python de workers incluido ni un intérprete externo.\n"
                 "Usa «Configurar Python de generación…» si ya tienes un entorno preparado.",
                 parent=self,
             )
@@ -1890,7 +1890,7 @@ class AethryxStudio(tk.Tk):
             f"Backend: {plan['label']}\n"
             f"Carpeta destino: {plan['target_dir']}\n"
             f"Python base: {plan['base_python']}\n"
-            f"Paquetes: {', '.join(plan['packages'])}\n\n"
+            f"Paquetes: {', '.join(plan['cuda_packages'] + plan['packages'])}\n\n"
             "¿Confirmas la instalación aislada?"
         )
         if not messagebox.askyesno("Confirmar instalación", summary, parent=self):
