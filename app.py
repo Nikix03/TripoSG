@@ -48,7 +48,8 @@ from studio_project import (
 from aethryx_engines import engine_catalog, prepare_character_alpha
 from aethryx_tools import analyze_project_diagnostics, execute_tool, tool_catalog
 from aethryx_viewer import viewer_catalog
-from aethryx_adaptive import RESOURCE_PRESETS, ResourcePolicy, adaptive_plan_dict, build_adaptive_plan
+from aethryx_adaptive import (RESOURCE_PRESETS, ResourcePolicy, adaptive_plan_dict, build_adaptive_plan,
+                              sample_generation_resources)
 from aethryx_avatar import (
     analyze_mesh_symmetry,
     build_avatar_scene_graph,
@@ -1782,6 +1783,33 @@ class AethryxStudio(tk.Tk):
             if os.path.exists(temp_path):
                 os.remove(temp_path)
 
+    def _monitor_generation(self, process, stop):
+        def display(text):
+            if self.generation_process is process:
+                self.gpu_status.set(text)
+
+        while not stop.is_set() and process.poll() is None:
+            cpu, ram, adapters, worker_vram = sample_generation_resources(process.pid)
+            parts = []
+            if cpu is not None:
+                parts.append(f"CPU {cpu:.0f}%")
+            if ram is not None:
+                parts.append(f"RAM libre {ram:.1f} GiB")
+            if adapters:
+                gpu = adapters[0]
+                total, free = gpu["vram_total_mib"], gpu["vram_free_mib"]
+                if total is not None and free is not None:
+                    parts.append(f"VRAM global {(total - free) / 1024:.1f}/{total / 1024:.1f} GiB")
+                if gpu["compute_utilization_percent"] is not None:
+                    parts.append(f"GPU {gpu['compute_utilization_percent']:.0f}%")
+                if gpu["temperature_c"] is not None:
+                    parts.append(f"{gpu['temperature_c']:.0f} °C")
+            if worker_vram is not None:
+                parts.append(f"Worker {worker_vram / 1024:.1f} GiB")
+            if parts and not stop.is_set():
+                self.after(0, display, " · ".join(parts))
+            stop.wait(3)
+
     def _refresh_system_status(self):
         def inspect():
             try:
@@ -2761,6 +2789,7 @@ class AethryxStudio(tk.Tk):
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
             self.generation_process = process
+            threading.Thread(target=self._monitor_generation, args=(process, cancel_event), daemon=True).start()
             if cancel_event.is_set() and process.poll() is None:
                 terminate_worker(process)
             recent_output = deque(maxlen=40)
@@ -2807,6 +2836,7 @@ class AethryxStudio(tk.Tk):
                 def deliver_result(callback=completion, args=completion_args, errors=tuple(cleanup_errors)):
                     for error in errors:
                         self.append_log(error)
+                    self._refresh_system_status()
                     callback(*args)
 
                 self.after(0, deliver_result)

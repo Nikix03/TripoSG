@@ -145,6 +145,42 @@ def detect_hardware():
     )
 
 
+def sample_generation_resources(pid):
+    """Return observed global GPU figures and worker-tree VRAM when reported."""
+    cpu = ram = worker_vram = None
+    pids = {pid}
+    try:
+        import psutil
+        cpu = psutil.cpu_percent(interval=.1)
+        ram = psutil.virtual_memory().available / 1024**3
+        try:
+            pids.update(child.pid for child in psutil.Process(pid).children(recursive=True))
+        except psutil.Error:
+            pass
+    except (ImportError, OSError):
+        pass
+    adapters = _nvidia_adapters()
+    executable = shutil.which("nvidia-smi")
+    if executable:
+        output = _query([executable, "--query-compute-apps=pid,used_gpu_memory", "--format=csv,noheader,nounits"])
+        worker_vram = _worker_memory(output, pids)
+    return cpu, ram, adapters, worker_vram
+
+
+def _worker_memory(output, pids):
+    readings = []
+    for row in csv.reader(output.splitlines(), skipinitialspace=True):
+        if len(row) == 2 and row[0].strip().isdigit() and int(row[0]) in pids:
+            try:
+                value = float(row[1])
+            except ValueError:
+                return None
+            if value < 0 or value != value or value == float("inf"):
+                return None
+            readings.append(value)
+    return sum(readings) if readings else None
+
+
 TARGETS = (4, 6, 8, 12, 16, 24)
 
 

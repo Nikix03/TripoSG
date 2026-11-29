@@ -117,6 +117,18 @@ class NikixEvolutionTests(unittest.TestCase):
         self.assertTrue(all(piece.is_volume for piece in hair.values()))
         self.assertNotIn("aethryx_eye_guide", body.metadata)
 
+    def test_tip_taper_preserves_roots_texture_gradient_and_closed_volume(self):
+        body = load_body_template(BUNDLED_BODY)
+        old = layered_hair(body)
+        new = layered_hair(body, tip_width=.55)
+        for name, mesh in old.items():
+            np.testing.assert_array_equal(mesh.faces, new[name].faces)
+            np.testing.assert_array_equal(mesh.visual.uv[:, 1], new[name].visual.uv[:, 1])
+            np.testing.assert_array_equal(mesh.vertices[:14], new[name].vertices[:14])
+            self.assertTrue(new[name].is_volume)
+        self.assertLess(new["cabello-largo-01"].volume, old["cabello-largo-01"].volume)
+        self.assertEqual(len(old), len(new))
+
     def test_nonmanifold_flap_cleanup_preserves_uv_and_source(self):
         sphere = trimesh.creation.icosphere(subdivisions=1)
         vertices = np.vstack((sphere.vertices, [5, 5, 5]))

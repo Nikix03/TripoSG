@@ -229,10 +229,12 @@ def sculpted_face_parts(body, colors=("#6589d4", "#ae6798"), *, widths=None, ski
 
 
 def layered_hair(body, *, ribbons=True, length=.60, root=None, tips=None, follow_scalp=False,
-                 frontal_outline=None):
+                 frontal_outline=None, tip_width=1.0):
     """Original swept locks with separate textures and UVs following their lengths."""
     if not 0 <= length <= 1:
         raise ValueError("La longitud del cabello debe estar entre 0 y 1.")
+    if not .35 <= tip_width <= 1:
+        raise ValueError("El ancho de la punta debe estar entre 0,35 y 1.")
     height = body.extents[1]
     guide = body.metadata.get("aethryx_eye_guide")
     if guide is None:
@@ -295,6 +297,10 @@ def layered_hair(body, *, ribbons=True, length=.60, root=None, tips=None, follow
             displacement = root_guide.data[vertex] - curve[0]
             influence = np.clip(1 - t / .25, 0, 1) ** 2
             curve += influence[:, None] * displacement
+        if tip_width != 1:
+            tail = np.clip((t - .75) / .25, 0, 1)
+            scale = 1 - (1 - tip_width) * tail**2 * (3 - 2 * tail)
+            radii = radii * (scale[:, None] if radii.ndim == 2 else scale)
         mesh = _sweep(curve, radii, sides=sides)
         mesh = apply_material(mesh, "#ffffff", projection="cylindrical",
                               roughness=.66, image=color_gradient(root, tip))

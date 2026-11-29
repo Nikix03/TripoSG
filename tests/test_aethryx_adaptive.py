@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import Mock
 
-from aethryx_adaptive import RESOURCE_PRESETS, ResourcePolicy, configure_cuda_worker
+from aethryx_adaptive import RESOURCE_PRESETS, ResourcePolicy, _worker_memory, configure_cuda_worker
 from pathlib import Path
 
 from aethryx_adaptive import (
@@ -12,6 +12,11 @@ from aethryx_adaptive import (
 
 
 class AdaptiveEngineTests(unittest.TestCase):
+    def test_worker_memory_keeps_unavailable_distinct_and_counts_children(self):
+        self.assertEqual(_worker_memory("10, 30\n11, 20\n12, 90", {10, 11}), 50)
+        self.assertIsNone(_worker_memory("10, N/A\n11, 20", {10, 11}))
+        self.assertIsNone(_worker_memory("12, 90", {10, 11}))
+
     def test_profile_targets_cover_supported_tiers(self):
         self.assertEqual(
             [closest_profile_target(vram) for vram in (4, 6, 8, 12, 16, 24)],
