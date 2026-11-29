@@ -2,10 +2,13 @@
 
 import json
 from pathlib import Path
+from queue import Empty, SimpleQueue
 import subprocess
+from threading import Thread
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
+from aethryx_adaptive import detect_hardware
 from aethryx_generation import save_engine_settings
 from aethryx_runtime import user_data_root
 from studio_project import load_project, save_project
@@ -44,7 +47,7 @@ class Hub(tk.Tk):
         try:
             saved = json.loads(self.registry.read_text(encoding="utf-8"))
             self.projects = [value for value in saved.get("projects", []) if isinstance(value, str)]
-            self.executable = saved.get("studio") or ""
+            self.executable = saved.get("studio") if isinstance(saved.get("studio"), str) else ""
         except FileNotFoundError:
             self.projects, self.executable = [], ""
         except (OSError, ValueError, AttributeError, TypeError):
@@ -55,6 +58,7 @@ class Hub(tk.Tk):
         style.theme_use("clam")
         style.configure("TFrame", background="#101019")
         style.configure("TLabel", background="#101019", foreground="#FFFFFF")
+        style.configure("Status.TLabel", foreground="#EAC977")
         style.configure("TButton", background="#282538", foreground="#FFFFFF", padding=8)
         style.map("TButton", background=[("active", "#50304B")])
         style.configure("TNotebook", background="#101019", borderwidth=0)
@@ -65,13 +69,23 @@ class Hub(tk.Tk):
                  font=("Segoe UI", 24, "bold")).pack(anchor="w", padx=22, pady=14)
         tabs = ttk.Notebook(self)
         tabs.pack(fill="both", expand=True, padx=22, pady=(0, 18))
+        home = ttk.Frame(tabs, padding=12)
         projects = ttk.Frame(tabs, padding=12)
         installs = ttk.Frame(tabs, padding=12)
+        hardware = ttk.Frame(tabs, padding=12)
+        tabs.add(home, text="Inicio")
         tabs.add(projects, text="Proyectos")
         tabs.add(installs, text="Instalaciones")
-        for name in ("Inicio", "Versiones", "Hardware", "Modelos", "Motores", "Actualizaciones", "Soporte",
+        tabs.add(hardware, text="Hardware")
+        for name in ("Versiones", "Modelos", "Motores", "Actualizaciones", "Soporte",
                      "Configuración"):
             tabs.add(ttk.Frame(tabs), text=name, state="disabled")
+        self.summary = tk.StringVar()
+        ttk.Label(home, textvariable=self.summary, style="Status.TLabel").pack(anchor="w")
+        self.hardware_summary = tk.StringVar(value="Ejecuta la detección para consultar este equipo.")
+        self.hardware_button = ttk.Button(hardware, text="Detectar hardware", command=self.inspect_hardware)
+        self.hardware_button.pack(anchor="w", pady=(0, 12))
+        ttk.Label(hardware, textvariable=self.hardware_summary, wraplength=660).pack(anchor="w")
         self.project_list = tk.Listbox(projects, bg="#191826", fg="#FFFFFF",
                                        selectbackground="#633453", font=("Segoe UI", 11))
         self.project_list.pack(fill="both", expand=True, pady=(0, 8))
@@ -97,7 +111,47 @@ class Hub(tk.Tk):
         self.project_list.delete(0, tk.END)
         for path in self.projects:
             self.project_list.insert(tk.END, path)
-        self.studio_label.set(self.executable or "Registra una instalación local de Studio.")
+        try:
+            installation = str(studio_path(self.executable)) if self.executable else ""
+        except (OSError, ValueError):
+            installation = ""
+        self.studio_label.set(installation or "Registra una instalación local de Studio.")
+        self.summary.set(f"Studio {'disponible' if installation else 'pendiente de registrar'}\n"
+                         f"Proyectos registrados: {len(self.projects)}")
+
+    def inspect_hardware(self):
+        self.hardware_button.state(["disabled"])
+        self.hardware_summary.set("Consultando el equipo…")
+        result = SimpleQueue()
+
+        def read():
+            try:
+                result.put(detect_hardware())
+            except (OSError, ValueError) as exc:
+                result.put(exc)
+
+        def display():
+            try:
+                data = result.get_nowait()
+            except Empty:
+                self.after(100, display)
+                return
+            self.hardware_button.state(["!disabled"])
+            if isinstance(data, Exception):
+                self.hardware_summary.set(str(data))
+                return
+            vram = f"{data.vram_gib:.2f} GiB" if data.vram_gib is not None else "Sin lectura"
+            ram = f"{data.ram_gib:.2f} GiB" if data.ram_gib else "Sin lectura"
+            accelerators = ", ".join(device["name"] for device in data.accelerators)
+            self.hardware_summary.set(
+                f"CPU  {data.cpu_name or 'Sin nombre'} · {data.cpu_count} hilos\n"
+                f"GPU  {data.gpu_name or 'Sin lectura'} · VRAM  {vram}\n"
+                f"RAM  {ram}\nAlmacenamiento libre en el volumen actual  {data.storage_free_gib:.2f} GiB\n"
+                f"Aceleradores enumerados por Windows  {accelerators or 'Sin lectura'}"
+            )
+
+        Thread(target=read, daemon=True).start()
+        self.after(100, display)
 
     def save(self):
         save_engine_settings(self.registry, {"projects": self.projects, "studio": self.executable})
