@@ -1,0 +1,58 @@
+"""Write a local Forge runtime inventory without bundling the development environment."""
+
+import argparse
+from importlib.metadata import distributions
+import json
+from pathlib import Path
+import platform
+import re
+
+
+def runtime_inventory(version):
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:[-.][a-zA-Z0-9]+)*", version):
+        raise ValueError("Use an explicit product version such as 0.1.0-prealpha.1.")
+    packages = []
+    for dist in distributions():
+        meta = dist.metadata
+        license_name = meta.get("License-Expression") or meta.get("License")
+        packages.append({
+            "name": meta["Name"],
+            "version": dist.version,
+            "license": license_name if license_name and "\n" not in license_name else None,
+            "license_classifiers": sorted(value for value in meta.get_all("Classifier", [])
+                                          if value.startswith("License ::")),
+        })
+    return {
+        "schema": 1,
+        "product_version": version,
+        "runtime": {"python": platform.python_version(), "architecture": platform.machine()},
+        "packages": sorted(packages, key=lambda package: package["name"].casefold()),
+        "layout": {
+            "application": "{install}/AETHRYXStudio.exe",
+            "runtime": "{install}/_internal",
+            "optional_resources": "{localappdata}/AETHRYXStudio/Resources",
+            "models": "{localappdata}/AETHRYXStudio/Models",
+            "projects": "{user-selected}",
+            "cache": "{localappdata}/AETHRYXStudio/Cache",
+            "settings": "{localappdata}/AETHRYXStudio",
+            "logs": "{localappdata}/AETHRYXStudio/Logs",
+        },
+        "redistribution_review": "pending",
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--version", required=True)
+    parser.add_argument("--output", required=True, type=Path)
+    args = parser.parse_args()
+    try:
+        payload = runtime_inventory(args.version)
+        with args.output.open("x", encoding="utf-8") as output:
+            output.write(json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
+    except (ValueError, OSError) as error:
+        parser.exit(2, f"{error}\n")
+
+
+if __name__ == "__main__":
+    main()

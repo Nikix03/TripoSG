@@ -450,3 +450,16 @@ Ejecuta `.\.venv\Scripts\python.exe -m aethryx_anatomy referencias.json resultad
 - Prueba f?sica ISNet con referencia local 335 ? 910 y tensor 1 ? 3 ? 1024 ? 1024. CPU ONNX tard? 1,372 s en inferencia. NPU compil? en 9,845 s, la primera inferencia tard? 0,178 s y el recorrido aislado total 10,707 s. IoU 0,999963 a umbral 0,5; MAE 0,00003938. La comparaci?n de m?scaras se guard? localmente. Una entrada sint?tica sin detecci?n ?til permiti? medir 0,159 s en la segunda ejecuci?n de un modelo ya compilado.
 - Las instant?neas de VRAM NVIDIA global fueron 1.698 y 1.707 MiB antes y despu?s. RAM disponible global 14.426 y 14.515 MiB. No son picos ni atribuci?n al worker. Actividad NPU y memoria atribuible pendientes.
 - 150 pruebas aprobadas, cero fallidas y cero omitidas. En Tk se verificaron las tres opciones y la persistencia al reabrir Studio.
+
+### Forge interno ? primer bloque
+
+El inventario reproducible se genera con `python -m scripts.forge_inventory --version 0.1.0-prealpha.1 --output <ruta-nueva.json>`. En el entorno de desarrollo identific? 140 paquetes, dos sin campos de licencia utilizables. Los metadatos requieren revisi?n de redistribuci?n y el inventario de desarrollo sirve para analizar dependencias. Ejecuta el mismo script con el runtime de compilaci?n autorizado para inventariar ese entorno.
+
+`packaging/forge/internal.iss` define una instalaci?n x64 por usuario para un payload onedir revisado. Invocaci?n prevista: `ISCC.exe /DProductVersion=0.1.0-prealpha.1 /DPayload=<ruta-absoluta-onedir> packaging/forge/internal.iss`. Reinstalar la misma versi?n en la misma ubicaci?n es el procedimiento de reparaci?n previsto. Los proyectos, modelos y datos de usuario quedan fuera de la ra?z de instalaci?n. Estas rutas son un dise?o de empaquetado y su integraci?n con el lanzador distribuido est? pendiente. A?n no se compil?, reinstal? ni desinstal? un ejecutable en una m?quina limpia.
+
+Herramientas candidatas, pendientes de autorizaci?n: PyInstaller 6.22.3 en un entorno de compilaci?n aislado e Inno Setup 6.7.4. JRSoftware indica requisito de licencia para uso comercial. [PyInstaller](https://pypi.org/project/pyinstaller/6.22.3/) ? [Inno Setup](https://jrsoftware.org/inno-setup/downloads)
+
+- Checkpoint publicado de Intel AI Boost: `6c493a9`. Un segundo ensayo en la referencia de comparaci?n registr? compilaci?n de 9,330 s, primera inferencia de 0,180 s e inferencia posterior de 0,170 s. RSS muestreado cada 50 ms para el ?rbol del worker, m?ximo 906,36 MiB. Sin contador NPU fiable disponible en este ensayo.
+- Forge incluye `packaging/forge/build.ps1` para validar un payload onedir revisado, invocar ISCC y calcular SHA-256 del artefacto resultante. Se comprob? la validaci?n con un layout v?lido y con un ejecutable ausente. La pol?tica local bloque? la invocaci?n directa de scripts PowerShell y se evalu? la validaci?n en el int?rprete sin cambiarla.
+- Contin?an pendientes Resource Manager Pro con carga concurrente, la matriz f?sica ampliada de Adaptive Engine, Sentinel Intelligence, la evaluaci?n de otros modelos locales, Genesis Quality y Phoenix/Hub. El instalador espera autorizaci?n de herramientas y un payload compilado y revisado.
+- Suite de Forge y Studio: 152 aprobadas, cero fallidas y cero omitidas.
