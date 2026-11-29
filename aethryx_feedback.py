@@ -3,6 +3,7 @@
 from contextlib import closing
 from hashlib import sha256
 import json
+import re
 from pathlib import Path
 import sqlite3
 from time import time
@@ -15,10 +16,30 @@ FINDINGS = {
     "cuda_memory": "El mensaje informa memoria insuficiente en el allocator CUDA.",
     "ram_admission": "El worker informa RAM libre insuficiente para el perfil.",
     "missing_dependency": "El worker informa una dependencia Python ausente.",
+    "driver_incompatible": "El mensaje CUDA indica un controlador incompatible o insuficiente.",
+    "missing_model": "El worker informa que falta un archivo de modelo.",
+    "missing_npu": "El mensaje indica que el runtime no dispone de un dispositivo NPU.",
     "unclassified": "El mensaje disponible no permite identificar la causa.",
 }
 CATEGORIES = {"error", "compatibilidad", "rendimiento", "sugerencia"}
 STAGES = {"generacion", "general"}
+
+
+ACTIONS = {
+    "cuda_memory": "Revisa el presupuesto del allocator y prueba un motor o una resolución con menor demanda.",
+    "ram_admission": "Comprueba la RAM libre antes de reintentar con el mismo perfil.",
+    "missing_dependency": "Comprueba la dependencia con el diagnóstico del entorno.",
+    "driver_incompatible": "Comprueba el controlador con el inventario y los requisitos oficiales.",
+    "missing_model": "Comprueba que el modelo autorizado exista en su ubicación configurada.",
+    "missing_npu": "Comprueba el dispositivo y el runtime con la sonda aislada. Puedes seguir con CPU.",
+}
+
+
+def diagnostic_summary(code):
+    code = code if code in FINDINGS else "unclassified"
+    return {"source": "deterministic-local", "code": code, "finding": FINDINGS[code],
+            "action": ACTIONS.get(code, "Consulta la etapa y el diagnóstico local antes de reintentar."),
+            "confirmed_root_cause": False}
 
 
 def classify_worker_error(message):
@@ -27,9 +48,27 @@ def classify_worker_error(message):
         return "cuda_memory"
     if "aplazado por memoria ram" in text:
         return "ram_admission"
+    if "cuda driver version is insufficient" in text or "cuda driver too old" in text:
+        return "driver_incompatible"
+    if "no se encontr" in text and ("modelo local" in text or "checkpoint" in text):
+        return "missing_model"
+    if "npu" in text and ("device is not available" in text or "no devices found" in text):
+        return "missing_npu"
     if "modulenotfounderror" in text:
         return "missing_dependency"
     return "unclassified"
+
+
+_PRIVATE_LINE = re.compile(
+    r"(?i)(?:[a-z]:[\\/]|\\\\|https?://|(?:^|\s)(?:[/~][\w.]|file:)|"
+    r"\b(?:token|api[_ -]?key|bearer|password|passwd|secret|credential|authorization|clave|contraseña)\b|"
+    r"\b(?:gh[pousr]_|github_pat_|sk-)[A-Za-z0-9_-]+|[\w.+-]+@[\w.-]+\.[a-z]{2,})"
+)
+
+
+def sanitize_description(description):
+    return "\n".join("[contenido omitido]" if _PRIVATE_LINE.search(line) else line
+                      for line in description.splitlines())[:2000]
 
 
 class LocalFeedback:
@@ -73,8 +112,11 @@ class LocalFeedback:
         with closing(self._connect()) as db, db:
             return db.execute("DELETE FROM feedback WHERE id = ?", (identifier,)).rowcount == 1
 
-    def export_summary(self, identifier):
+    def export_summary(self, identifier, *, include_description=False):
         row = next((record for record in self.entries() if record["id"] == identifier), None)
         if row is None:
             raise ValueError("El informe local ya no está disponible.")
-        return {key: row[key] for key in ("id", "version", "category", "stage", "finding", "occurrences", "state")}
+        summary = {key: row[key] for key in ("id", "version", "category", "stage", "finding", "occurrences", "state")}
+        if include_description:
+            summary["description"] = sanitize_description(row["description"])
+        return summary

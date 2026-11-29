@@ -28,3 +28,25 @@ class LocalFeedbackTests(unittest.TestCase):
             self.assertNotIn("private-value", json.dumps(result))
             self.assertTrue(store.forget(first))
             self.assertEqual(store.entries(), [])
+
+    def test_export_description_is_opt_in_and_filters_sensitive_lines(self):
+        with TemporaryDirectory() as folder:
+            store = LocalFeedback(Path(folder) / "feedback.db")
+            text = "Visible description\nBearer hidden-value\nC:\\Users\\Local\\project.aeth"
+            first = store.record("sugerencia", "general", "unclassified", text, consent=True)
+            second = store.record("sugerencia", "general", "unclassified", "Different request", consent=True)
+            self.assertNotEqual(first, second)
+            self.assertNotIn("description", store.export_summary(first))
+            summary = store.export_summary(first, include_description=True)["description"]
+            self.assertIn("Visible description", summary)
+            self.assertNotIn("hidden-value", summary)
+            self.assertNotIn("project.aeth", summary)
+
+    def test_expired_reports_are_removed_when_consulted(self):
+        from unittest.mock import patch
+        with TemporaryDirectory() as folder:
+            store = LocalFeedback(Path(folder) / "feedback.db")
+            with patch("aethryx_feedback.time", return_value=1):
+                store.record("sugerencia", "general", "unclassified", "Expired", consent=True)
+            with patch("aethryx_feedback.time", return_value=31 * 86400):
+                self.assertEqual(store.entries(), [])

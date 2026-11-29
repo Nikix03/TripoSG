@@ -35,6 +35,7 @@ from aethryx_jobs import ComponentJobs
 from aethryx_blender import export_with_blender, find_blender
 from aethryx_reference import named_reference_views
 from aethryx_workers import terminate_worker
+from aethryx_sentinel import set_capture_enabled, sentinel_directory
 from aethryx_feedback import CATEGORIES, FINDINGS, LocalFeedback, classify_worker_error
 from aethryx_delivery import DELIVERY_STAGES, DeliveryCancelled, build_reviewed_delivery
 from aethryx_generation import ENGINES, TRIPOSR_FILES, choose_engine, generation_command, save_engine_settings
@@ -396,6 +397,8 @@ class AethryxStudio(tk.Tk):
         help_menu.add_command(label="Manual del proyecto", command=self.open_manual)
         help_menu.add_command(label="Registrar informe local…", command=self.record_feedback)
         help_menu.add_command(label="Revisar informes locales…", command=self.review_feedback)
+        help_menu.add_command(label="Captura local de cierres…", command=self.configure_exit_capture)
+        help_menu.add_command(label="Revisar cierre anormal…", command=self.review_abnormal_exit)
         help_menu.add_command(label="Diagnostico...", command=self.show_diagnostics)
         help_menu.add_command(label="Creditos y licencias", command=self.show_credits)
         help_menu.add_command(label=f"Acerca de {PRODUCT_NAME}", command=self.show_about)
@@ -1408,6 +1411,8 @@ class AethryxStudio(tk.Tk):
             "image": self.image_path.get(),
             "component_job_counts": queue,
             "anatomy_setup": getattr(self, "anatomy_setup", None),
+            "last_worker_finding": getattr(self, "last_worker_finding", None),
+            "last_failure_stage": getattr(self, "last_failure_stage", None),
             "regional_candidate_review": getattr(self, "regional_review", []),
             "generation_preferences": {
                 "engine": self.engine.get(),
@@ -1794,6 +1799,42 @@ class AethryxStudio(tk.Tk):
             "Esta interfaz no implica afiliacion con Unity o VRChat.",
         )
 
+    def configure_exit_capture(self):
+        enabled = messagebox.askyesnocancel(
+            "Captura local de cierres",
+            "Sí activa el registro local de códigos de salida. No lo desactiva. Cancelar conserva el ajuste.",
+            parent=self,
+        )
+        if enabled is not None:
+            try:
+                set_capture_enabled(enabled)
+                self.status.set("Captura local activada." if enabled else "Captura local desactivada.")
+            except OSError as exc:
+                messagebox.showerror("Captura local", str(exc), parent=self)
+
+    def review_abnormal_exit(self):
+        notice = sentinel_directory() / "last-exit.json"
+        try:
+            details = json.loads(notice.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            self.status.set("No hay un cierre anormal registrado.")
+            return
+        if messagebox.askyesno("Cierre registrado",
+                               f"Código {details.get('exit_code')}. Si había un proyecto abierto, "
+                               "usa la recuperación del menú Archivo. ¿Borrar este registro?", parent=self):
+            try:
+                notice.unlink(missing_ok=True)
+            except OSError as exc:
+                messagebox.showerror("Cierre registrado", str(exc), parent=self)
+
+    def report_callback_exception(self, exc_type, value, traceback):
+        finding = classify_worker_error(str(value))
+        self.last_worker_finding = finding
+        self.last_failure_stage = "general"
+        detail = FINDINGS[finding]
+        self.append_log(f"Excepción de interfaz. {detail}")
+        self.status.set(detail)
+
     def _feedback_store(self):
         return LocalFeedback(generation_recovery_directory().with_name("Feedback") / "reports.sqlite3")
 
@@ -1815,7 +1856,7 @@ class AethryxStudio(tk.Tk):
             return
         try:
             identifier = self._feedback_store().record(
-                category, "generacion" if finding != "unclassified" else "general",
+                category, getattr(self, "last_failure_stage", "general") if category == "error" else "general",
                 finding, description, consent=True)
         except (OSError, sqlite3.Error, ValueError) as exc:
             messagebox.showerror("Informe local", str(exc), parent=self)
@@ -1841,7 +1882,10 @@ class AethryxStudio(tk.Tk):
             if action == "borrar" and messagebox.askyesno("Borrar informe local", row["id"], parent=self):
                 store.forget(row["id"])
             elif action == "exportar":
-                payload = json.dumps(store.export_summary(row["id"]), indent=2, ensure_ascii=False)
+                include = messagebox.askyesno("Descripción opcional",
+                                               "¿Incluir una copia filtrada de la descripción?", parent=self)
+                payload = json.dumps(store.export_summary(row["id"], include_description=include),
+                                     indent=2, ensure_ascii=False)
                 if messagebox.askyesno("Revisar el contenido exportado", payload, parent=self):
                     path = filedialog.asksaveasfilename(parent=self, defaultextension=".json",
                                                         filetypes=[("JSON", "*.json")])
@@ -2579,6 +2623,7 @@ class AethryxStudio(tk.Tk):
 
     def _generation_failed(self, error):
         self.last_worker_finding = classify_worker_error(error)
+        self.last_failure_stage = "generacion"
         self._finish_generation_record("failed")
         self._finish_component_job("failed", error=error)
         self.generation_active = False

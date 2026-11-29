@@ -217,6 +217,11 @@ def summarize_reference_evidence(setup):
 
 
 TOOL_REGISTRY = {
+    "get_last_worker_diagnostic": ToolDefinition(
+        "get_last_worker_diagnostic",
+        "Muestra el indicio local del último fallo y una acción reversible.",
+        {}, ("read",), True, True,
+    ),
     "get_reference_evidence": ToolDefinition(
         "get_reference_evidence",
         "Resume calibraciones y procedencia de puntos sin mostrar imágenes, rutas o coordenadas.",
@@ -351,6 +356,11 @@ def execute_tool(name, inputs, project_context=None, write_allowed=False):
             return analyze_project_diagnostics(context)
         if name == "get_avatar_scene_graph":
             return get_avatar_scene_graph(context)
+        if name == "get_last_worker_diagnostic":
+            from aethryx_feedback import STAGES, diagnostic_summary
+            stage = context.get("last_failure_stage")
+            return {"status": "available", "stage": stage if stage in STAGES else None,
+                    **diagnostic_summary(context.get("last_worker_finding"))}
         if name == "get_reference_evidence":
             return summarize_reference_evidence(context.get("anatomy_setup"))
         if name == "get_component_job_counts":

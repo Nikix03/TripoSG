@@ -3,6 +3,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from aethryx_sentinel import supervise_studio
+
 
 EXE_DIR = os.path.dirname(os.path.abspath(sys.argv[0]))
 ROOT = EXE_DIR
@@ -24,7 +26,7 @@ if not os.path.isfile(PYTHON):
 logs = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "AETHRYXStudio" / "Logs"
 logs.mkdir(parents=True, exist_ok=True)
 with (logs / "studio.log").open("ab") as journal:
-    subprocess.Popen(
+    supervise_studio(
         [PYTHON, APP],
         cwd=ROOT,
         stdout=journal,

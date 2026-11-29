@@ -8,7 +8,7 @@ Omega sigue siendo la base artística y de avatares. Pre-Alpha 0.1 mantiene sus 
 | NPU y backends | Intel AI Boost enumerado. OpenVINO ausente. CUDA y ONNX CPU comprobados | Ejecutar un modelo real en NPU con atribución del dispositivo. Verificar fallback y comparar calidad, latencia y recursos |
 | Recursos | Perfiles persistentes, límite de allocator y cancelación de workers verificada | Perfiles ecológico, equilibrado, rendimiento y personalizado. Límites por backend, telemetría por proceso, pausa, cancelación y recuperación |
 | Compatibilidad | Simulación de presupuestos 4/6/8/12 GiB en RTX 5070 | Matriz física de motores y precisiones, incluida CPU sin GPU dedicada y 16/24 GiB. Mantener edición y exportación sin generación |
-| Diagnóstico y feedback | SQLite local con consentimiento, agrupación, consulta y exportación revisada | SQLite privado, huellas de errores, consentimiento, sanitización, retención y borrado, exportación revisada |
+| Diagnóstico y feedback | SQLite local y Sentinel optativo con registro del último cierre anormal | SQLite privado, huellas de errores, consentimiento, sanitización, retención y borrado, exportación revisada |
 | Instalación Windows x64 | Pendiente | Comparar empaquetado y licencias, probar instalador sin desarrollo previo y preservar proyectos al reparar o desinstalar |
 | Actualizaciones | Pendiente | GitHub Releases autenticados, hash, compatibilidad, transacción, rollback y CI. Sin publicar versiones públicas sin autorización |
 | Hub | Pendiente | Aplicación independiente con proyectos, versiones, instalaciones, hardware, modelos, actualizaciones, soporte, configuración y notas |
@@ -30,7 +30,7 @@ Consulta la [configuración oficial de OpenVINO en Intel NPU](https://docs.openv
 
 En Studio, abre **Archivo → Perfil de recursos**. Se aplican el presupuesto, la reserva e hilos del próximo worker y se comprueba la RAM libre al admitir el trabajo. Quedan pendientes los controles de FPS, NPU, concurrencia ajustable y pausas de cola.
 
-En **Ayuda** se pueden registrar y revisar informes locales. La descripción voluntaria queda en SQLite y la exportación contiene solo campos predefinidos. Los informes se pueden borrar por identificador y se purgan al consultar después de 30 días sin actividad. No se envía información. Quedan pendientes las transiciones de estado, la API, el panel y el registro de cierres anormales.
+En **Ayuda** se pueden registrar y revisar informes locales. La descripción voluntaria queda en SQLite y la exportación contiene solo campos predefinidos. Los informes se pueden borrar por identificador y se purgan al consultar después de 30 días sin actividad. No se envía información. Quedan pendientes las transiciones de estado, la API y el panel.
 
 ## Operation Nexus
 
@@ -48,3 +48,10 @@ $env:AETHRYX_NPU_MODE = 'auto'
 ~~~
 
 GiB y MiB son unidades binarias. 1 GiB equivale a 1.024 MiB. La prueba del allocator y el hardware físico se registran por separado.
+
+
+### Preparación de Forge
+
+El inventario separa Python/Tk y sus dependencias nativas de la aplicación. Mantén CUDA/PyTorch, OpenVINO, ONNX y modelos como capas con requisitos y licencias propios. El código y los activos autorizados pueden empaquetarse. Proyectos, caché, preferencias y registros deben quedar fuera del directorio sustituible de instalación. Excluye entornos de desarrollo y pesos al preparar el inventario de redistribución.
+
+El ensayo futuro debe partir de un runtime empaquetado y un manifiesto con versión, hash y licencias. Prueba instalación de usuario, reparación y desinstalación con un proyecto existente en una máquina limpia. PyInstaller e Inno Setup no estaban disponibles localmente. Este checkout conserva el lanzador de desarrollo.

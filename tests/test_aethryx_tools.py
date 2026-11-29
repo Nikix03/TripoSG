@@ -10,6 +10,12 @@ from aethryx_tools import (
 
 
 class AethryxToolTests(unittest.TestCase):
+    def test_worker_diagnostic_does_not_infer_root_cause(self):
+        result = execute_tool("get_last_worker_diagnostic", {}, {"last_worker_finding": "cuda_memory"})
+        self.assertEqual(result["code"], "cuda_memory")
+        self.assertEqual(result["source"], "deterministic-local")
+        self.assertFalse(result["confirmed_root_cause"])
+
     def test_reference_evidence_is_aggregate_and_local(self):
         view = {"image": "private.png", "projection": [[1]], "landmarks": [[3, 7]],
                 "landmark_sources": {"1": "pose_detector", "2": "silhouette_inference", "3": "user_marked"},
