@@ -114,6 +114,22 @@ curl.exe -fL https://api.nuget.org/v3-flatcontainer/python/3.13.17/python.3.13.1
 La instalación opcional usa wheels, índices explícitos en fases separadas y TLS. Los checkpoints deben proceder de fuentes autorizadas. PyMeshLab se obtiene de PyPI bajo GPLv3, y el candidato interno no incluye ese wheel, CUDA ni los pesos. Quedan pendientes el bloqueo con hashes de todas las dependencias transitivas, la auditoría de avisos y binarios del payload, y la aprobación de redistribución de código, modelos y activos. [Licencia de PyMeshLab](https://github.com/cnr-isti-vclab/PyMeshLab/blob/main/LICENSE) · [Seguridad de checkpoints de PyTorch](https://github.com/pytorch/pytorch/blob/main/SECURITY.md)
 
 
-## Operation Phoenix Guardian ? continuidad
+## Operation Phoenix Guardian — continuidad
 
-Guardian parte de `d147ece`. El ciclo por usuario de Pre-Alpha.2 pas? en ruta corta y se revirti? de forma controlada en una ruta anidada. Los entornos de desarrollo y los artefactos internos quedan como referencia. La aprobaci?n de redistribuci?n requiere cerrar la auditor?a de dependencias, verificar la compatibilidad y repetir las pruebas en Windows limpio.
+Guardian parte de `d147ece`. El ciclo por usuario de Pre-Alpha.2 pasó en ruta corta y se revirtió de forma controlada en una ruta anidada. Los entornos de desarrollo y los artefactos internos quedan como referencia. La aprobación de redistribución requiere cerrar la auditoría de dependencias, verificar la compatibilidad y repetir las pruebas en Windows limpio.
+
+### Guardian · dependencias y reubicación
+
+`AETHRYX_GUARDIAN_SECURITY.md` registra los identificadores y versiones del inventario CUDA, las superficies de exposición observadas y el riesgo de compatibilidad de cada actualización. Se necesita autorización para preparar con wheels nuevos el entorno candidato. El runtime actual sigue siendo la referencia de comparación.
+
+Genera un lock con `python -m scripts.forge_runtime_lock <reportes-pip> --runtime <id-versionado> --python 3.13.17 --audit <inventario> --output <directorio-nuevo>`. Resuelve la clausura en un entorno Windows x64 del Python objetivo. En CUDA, combina el informe de los wheels de PyTorch y TorchVision del índice oficial con el informe del resto de dependencias. Revisa el JSON y el SBOM, y conserva los wheels aprobados en un wheelhouse local. El inventario versionado de OpenVINO incluye los hashes publicados por PyPI, las dependencias y los datos de licencia disponibles. La resolución CUDA corregida sigue pendiente.
+
+`install_optional_backend` acepta `requirements_lock` y `wheelhouse` para crear un entorno nuevo con `--no-index --no-deps --require-hashes`. `pip check` valida que el entorno contenga la clausura antes de registrarlo. La configuración del entorno anterior se conserva hasta que la instalación nueva tenga éxito. Forge detecta un `pyvenv.cfg` cuyo Python base ya falta. Tras mover Studio, recrea ese entorno desde el lock y registra el intérprete nuevo. La reparación automática y la verificación completa de archivos instalados siguen pendientes.
+
+### Phoenix y Hub
+
+`python -m aethryx_phoenix list` consulta GitHub Releases y muestra las notas. `python -m aethryx_phoenix stage --manifest <json> --signature <firma-binaria> --trusted-key <clave-publica-local> --directory <carpeta-existente> --channel prealpha` valida la firma antes de descargar. El manifiesto de esquema 1 declara `version`, `channel`, `expires`, `platform`, `min_windows_build`, `url`, `size` y `sha256`. La clave pública RSA se provisiona por separado como JSON con `modulus` y `exponent` en Base64. El formato de firma usa RSA PKCS#1 v1.5 con SHA-256. La prueba local generó una clave efímera en memoria.
+
+`apply` recibe los mismos argumentos de manifiesto más `--archive`. Acepta un ZIP onedir firmado con `unpacked_size`, verifica la firma y el contenido, instala en paralelo y ejecuta el smoke test fuera de Studio. Solo pasa a activo tras comprobar el arranque. `rollback --directory <almacen>` verifica el inventario y los hashes de la versión previa antes de seleccionarla. `versions.json` registra versiones, directorios, hashes y operaciones. El rollback no reduce el máximo de versión aceptado para futuras descargas. Se verificó la transacción con paquetes sintéticos. La integración con el lanzador y la comprobación programada quedan pendientes, así como la selección de una clave de producción y el ciclo firmado con un release real.
+
+`python -m aethryx_hub` inicia el Hub independiente. Proyectos crea y registra archivos `.aeth`, conserva el original al quitarlo del registro y lo abre en un Studio registrado que admita `--project`. Hardware usa las sondas locales de Adaptive Engine y muestra aceleradores enumerados por Windows. Las pestañas pendientes están desactivadas. El EXE del Hub se preparará tras validar sus recorridos con la próxima versión interna de Studio.

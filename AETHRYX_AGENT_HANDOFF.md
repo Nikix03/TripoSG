@@ -149,6 +149,8 @@ La caché opcional de OpenVINO se guarda en `AETHRYXStudio/Cache/OpenVINO` bajo 
 - La validación en máquina limpia y las pruebas actuales de instalación, apertura/exportación en el empaquetado, reparación y desinstalación permanecen pendientes. No se publica ningún ejecutable. La publicación del branch de rescate depende de completar el checkpoint de código y documentos; el compilador de instaladores continúa bloqueado por la restricción de no instalar dependencias.
 
 
-## Operation Phoenix Guardian ? continuidad
+## Operation Phoenix Guardian — continuidad
 
-La rama autorizada para Guardian es `antigravity/overdrive`. El punto de partida local y remoto es `d147ece6b8c83f4c8ad0f9608987d53711b9ec30` con 173 pruebas aprobadas. El candidato Pre-Alpha.2 final y los registros del ciclo est?n bajo `external/forge-build`. V?ase el estado de Guardian en `AETHRYX_STATUS.md` y la estrategia de distribuci?n en `AETHRYX_FOUNDATION.md`.
+La rama autorizada para Guardian es `antigravity/overdrive`. El punto de partida local y remoto es `d147ece6b8c83f4c8ad0f9608987d53711b9ec30` con 173 pruebas aprobadas. El candidato Pre-Alpha.2 final y los registros del ciclo están bajo `external/forge-build`. Véase el estado de Guardian en `AETHRYX_STATUS.md` y la estrategia de distribución en `AETHRYX_FOUNDATION.md`.
+
+La auditoría por identificador está en `AETHRYX_GUARDIAN_SECURITY.md`. El lock OpenVINO está en `packaging/forge/locks/openvino-npu-2026.1.0-r1`. Para retomar el candidato CUDA espera la autorización de wheels y prepara un entorno independiente. TripoSR necesita el YAML del modelo y el JSON de DINO oficiales. El editor onedir Guardian de ensayo se conserva en `external/forge-build/guardian-editor-6c399911`. Sus registros físicos corresponden a los runtimes existentes.
