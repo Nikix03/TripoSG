@@ -2,6 +2,7 @@
 
 import argparse
 import base64
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
 import hmac
@@ -11,11 +12,13 @@ from pathlib import Path
 import platform
 import re
 import shutil
+import stat
 import subprocess
 import sys
-from tempfile import NamedTemporaryFile, TemporaryDirectory, mkdtemp
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
+from uuid import uuid4
 from zipfile import ZipFile
 
 
@@ -164,16 +167,88 @@ def _digest(source, target=None):
     return digest.hexdigest()
 
 
+@contextmanager
+def _transaction_lock(root):
+    # Never unlink the lock file. The kernel releases its lock on process exit.
+    with (root / ".transaction.lock").open("a+b") as handle:
+        if os.name == "nt":
+            import msvcrt
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+
+
+def _archive_files(bundle, target):
+    paths = {}
+    directories = {}
+    result = []
+    for entry in bundle.infolist():
+        parts = entry.filename.rstrip("/").split("/")
+        if (entry.orig_filename != entry.filename
+                or stat.S_ISLNK(entry.external_attr >> 16)
+                or entry.external_attr & 0x400
+                or not all(re.fullmatch(r"[A-Za-z0-9_. -]+", part)
+                           and not part.endswith((" ", ".")) and not _reserved_name(part)
+                           for part in parts)
+                or len(str(target.joinpath(*parts))) > 240):
+            raise ValueError("El ZIP contiene una ruta inválida, redirigida o demasiado larga.")
+        key = entry.filename.rstrip("/").casefold()
+        if key in paths:
+            raise ValueError("El ZIP contiene nombres duplicados.")
+        paths[key] = entry.is_dir()
+        folder_count = len(parts) if entry.is_dir() else len(parts) - 1
+        for i in range(1, folder_count + 1):
+            folder = "/".join(parts[:i])
+            if directories.setdefault(folder.casefold(), folder) != folder:
+                raise ValueError("El ZIP contiene nombres de carpetas incompatibles.")
+        if not entry.is_dir():
+            result.append((entry, target.joinpath(*parts)))
+    if any(not is_dir and key in directories for key, is_dir in paths.items()):
+        raise ValueError("El ZIP reutiliza el nombre de un archivo como carpeta.")
+    return result
+
+
+def _recover_transaction(root):
+    journal = root / ".pending.json"
+    if not journal.exists():
+        return
+    pending = json.loads(journal.read_text(encoding="utf-8"))["directory"]
+    version, _, identifier = pending.rpartition("-")
+    _version(version)
+    if not re.fullmatch(r"[0-9a-f]{32}", identifier):
+        raise ValueError("Registro de staging inválido.")
+    target = root / pending
+    if pending not in _activation_state(root)["directories"].values() and target.exists():
+        if target.resolve() != target or not target.is_dir():
+            raise ValueError("No se puede recuperar un staging redirigido.")
+        shutil.rmtree(target)
+    journal.unlink()
+
+
+def recover_activation(store):
+    root = Path(store).resolve(strict=True)
+    with _transaction_lock(root):
+        _recover_transaction(root)
+
+
 def activate_archive(archive, document, signature, public_key, store, *, installed, channel, windows_build,
                      smoke, verify=verify_rsa_signature):
     """Activate an authenticated onedir ZIP alongside the current installation."""
     from aethryx_generation import save_engine_settings
 
     root = Path(store).resolve(strict=True)
-    lock = root / ".activation"
-    lock.mkdir()
-    target = None
-    active = False
+    with _transaction_lock(root):
+        _recover_transaction(root)
+        return _activate_archive(archive, document, signature, public_key, root, installed=installed,
+                                 channel=channel, windows_build=windows_build, smoke=smoke, verify=verify,
+                                 save=save_engine_settings)
+
+
+def _activate_archive(archive, document, signature, public_key, root, *, installed, channel,
+                      windows_build, smoke, verify, save):
     try:
         state = _activation_state(root)
         highest = max([installed, *(entry["version"] for entry in state["history"])], key=_version)
@@ -191,38 +266,36 @@ def activate_archive(archive, document, signature, public_key, store, *, install
                 raise ValueError("El ZIP verificado cambió.")
             source.seek(0)
             with ZipFile(source) as bundle:
-                files = [entry for entry in bundle.infolist() if not entry.is_dir()]
-                if sum(entry.file_size for entry in files) != item["unpacked_size"]:
+                target = root / (item["version"] + "-" + uuid4().hex)
+                files = _archive_files(bundle, target)
+                if sum(entry.file_size for entry, _ in files) != item["unpacked_size"]:
                     raise ValueError("El tamaño descomprimido difiere del firmado.")
-                target = Path(mkdtemp(prefix=item["version"] + "-", dir=root))
-                for entry in files:
-                    parts = entry.filename.split("/")
-                    if not all(re.fullmatch(r"[A-Za-z0-9_. -]+", part)
-                               and not part.endswith((" ", ".")) and not _reserved_name(part)
-                               for part in parts):
-                        raise ValueError("El ZIP contiene una ruta inválida.")
-                    output = target.joinpath(*parts)
+                save(root / ".pending.json", {"directory": target.name})
+                target.mkdir()
+                for entry, output in files:
                     output.parent.mkdir(parents=True, exist_ok=True)
                     with bundle.open(entry) as payload, output.open("xb") as file:
                         contents[entry.filename] = _digest(payload, file)
+        if contents != item.get("files"):
+            raise ValueError("El inventario extraído difiere del manifiesto firmado.")
         executable = target / "AETHRYXStudio.exe"
         if not executable.is_file() or not smoke(executable):
             raise RuntimeError("La instalación en paralelo no superó el diagnóstico.")
         state["previous"] = state.get("active")
         state["active"] = item["version"]
         state["directories"][item["version"]] = target.name
-        state["contents"][item["version"]] = contents
+        state.setdefault("evidence", {})[item["version"]] = {
+            "manifest": base64.b64encode(document).decode("ascii"),
+            "signature": base64.b64encode(signature).decode("ascii"),
+        }
         state["history"].append({"version": item["version"], "operation": "activate",
                                  "sha256": item["sha256"], "utc": datetime.now(timezone.utc).isoformat()})
-        save_engine_settings(root / "versions.json", state)
-        active = True
+        save(root / "versions.json", state)
         return executable
     finally:
-        try:
-            if target is not None and not active:
-                shutil.rmtree(target)
-        finally:
-            lock.rmdir()
+        # Also consult the durable active pointer if the commit succeeded but
+        # the process was interrupted before leaving the transaction.
+        _recover_transaction(root)
 
 
 def _reserved_name(part):
@@ -236,14 +309,29 @@ def _activation_state(root):
         return {"active": None, "previous": None, "history": [], "directories": {}, "contents": {}}
 
 
-def rollback_activation(store, *, smoke):
+def active_installation(store):
+    root = Path(store).resolve()
+    state = _activation_state(root)
+    version = state.get("active")
+    if version is None:
+        return None
+    _version(version)
+    directory = state["directories"][version]
+    if not re.fullmatch(re.escape(version) + r"-[A-Za-z0-9_]+", directory):
+        raise ValueError("Ubicación de la versión activa inválida.")
+    executable = root / directory / "AETHRYXStudio.exe"
+    if executable.resolve() != executable or not executable.is_file():
+        raise ValueError("La instalación activa no está disponible.")
+    return version, executable
+
+
+def rollback_activation(store, *, smoke, public_key, verify=verify_rsa_signature):
     """Select the preceding verified installation without altering its files."""
     from aethryx_generation import save_engine_settings
 
     root = Path(store).resolve(strict=True)
-    lock = root / ".activation"
-    lock.mkdir()
-    try:
+    with _transaction_lock(root):
+        _recover_transaction(root)
         state = _activation_state(root)
         previous = state.get("previous")
         if previous is None:
@@ -255,7 +343,17 @@ def rollback_activation(store, *, smoke):
         previous_root = root / directory
         if previous_root.resolve() != previous_root:
             raise ValueError("La ubicación de rollback fue redirigida.")
-        expected = state["contents"][previous]
+        proof = state.get("evidence", {}).get(previous)
+        if proof is None:
+            raise ValueError("La versión previa carece de inventario firmado.")
+        raw = base64.b64decode(proof["manifest"], validate=True)
+        signature = base64.b64decode(proof["signature"], validate=True)
+        if len(raw) > METADATA_LIMIT or len(signature) > 1024 or not verify(raw, signature, public_key):
+            raise ValueError("Firma inválida en la versión previa.")
+        manifest = json.loads(raw)
+        if manifest["version"] != previous or not isinstance(manifest.get("files"), dict):
+            raise ValueError("Inventario firmado de rollback inválido.")
+        expected = manifest["files"]
         files = {path.relative_to(previous_root).as_posix(): path
                  for path in previous_root.rglob("*") if path.is_file()}
         if files.keys() != expected.keys():
@@ -274,10 +372,6 @@ def rollback_activation(store, *, smoke):
                                  "utc": datetime.now(timezone.utc).isoformat()})
         save_engine_settings(root / "versions.json", state)
         return executable
-    finally:
-        lock.rmdir()
-
-
 def _studio_smoke(executable):
     with TemporaryDirectory(prefix="aethryx-update-") as data:
         result = subprocess.run(
@@ -305,6 +399,7 @@ def main():
     for command in (stage, apply, rollback):
         command.add_argument("--directory", type=Path, required=True)
     apply.add_argument("--archive", type=Path, required=True)
+    rollback.add_argument("--trusted-key", type=Path, required=True)
     args = parser.parse_args()
     try:
         if args.command == "list":
@@ -315,7 +410,9 @@ def main():
         if sys.platform != "win32" or platform.machine().lower() not in {"amd64", "x86_64"}:
             raise ValueError("El paquete actual requiere Windows x64.")
         if args.command == "rollback":
-            print(rollback_activation(args.directory, smoke=_studio_smoke))
+            with args.trusted_key.open("rb") as file:
+                key = json.loads(file.read(8192))
+            print(rollback_activation(args.directory, smoke=_studio_smoke, public_key=key))
             return
         with args.manifest.open("rb") as manifest, args.signature.open("rb") as signature:
             document = manifest.read(METADATA_LIMIT + 1)

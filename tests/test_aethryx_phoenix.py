@@ -1,3 +1,4 @@
+import base64
 import hashlib
 from io import BytesIO
 import json
@@ -7,10 +8,38 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from aethryx_phoenix import activate_archive, rollback_activation, stage_release
+from aethryx_phoenix import (_archive_files, _transaction_lock, activate_archive, recover_activation,
+                            rollback_activation, stage_release)
 
 
 class PhoenixTests(unittest.TestCase):
+    def test_recovery_respects_live_kernel_lock_and_preserves_projects(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            project = root / "keep.aeth"
+            project.write_bytes(b"keep")
+            staging = root / ("0.1.0-prealpha.4-" + "a" * 32)
+            staging.mkdir()
+            (staging / "partial.bin").touch()
+            (root / ".pending.json").write_text(json.dumps({"directory": staging.name}), encoding="utf-8")
+            with _transaction_lock(root), self.assertRaises(OSError):
+                recover_activation(root)
+            self.assertTrue(staging.is_dir())
+            recover_activation(root)
+            self.assertFalse(staging.exists())
+            self.assertEqual(project.read_bytes(), b"keep")
+
+    def test_windows_archive_validation_rejects_collisions_and_unsafe_paths(self):
+        with TemporaryDirectory() as folder:
+            for names in (("Dir/a", "dir/b"), ("A.exe", "a.exe"), ("NUL.txt",),
+                          ("a", "a/b"), ("a" * 240,), ("../x",)):
+                data = BytesIO()
+                with ZipFile(data, "w") as archive:
+                    for name in names:
+                        archive.writestr(name, b"x")
+                with ZipFile(data) as archive, self.assertRaises(ValueError):
+                    _archive_files(archive, Path(folder))
+
     def setUp(self):
         self.payload = b"test payload"
         self.manifest = {
@@ -74,6 +103,9 @@ class PhoenixTests(unittest.TestCase):
             project = root / "keep.aeth"
             project.write_bytes(b"keep")
 
+            def verify(raw, proof, _key):
+                return hashlib.sha256(raw).digest() == proof
+
             def activate(version, *, health=True, name="AETHRYXStudio.exe"):
                 with ZipFile(archive, "w") as bundle:
                     bundle.writestr(name, self.payload)
@@ -81,10 +113,12 @@ class PhoenixTests(unittest.TestCase):
                 manifest = {**self.manifest, "version": version,
                             "url": f"https://github.com/Nikix03/TripoSG/releases/download/{version}/Studio.zip",
                             "sha256": hashlib.sha256(data).hexdigest(), "size": len(data),
-                            "unpacked_size": len(self.payload)}
-                return activate_archive(archive, json.dumps(manifest).encode(), b"", {}, root,
+                            "unpacked_size": len(self.payload),
+                            "files": {name: hashlib.sha256(self.payload).hexdigest()}}
+                raw = json.dumps(manifest).encode()
+                return activate_archive(archive, raw, hashlib.sha256(raw).digest(), {}, root,
                                         installed="0.1.0-prealpha.2", channel="prealpha",
-                                        windows_build=26300, smoke=lambda _: health, verify=lambda *_: True)
+                                        windows_build=26300, smoke=lambda _: health, verify=verify)
 
             first = activate("0.1.0-prealpha.3")
             state = root / "versions.json"
@@ -96,6 +130,14 @@ class PhoenixTests(unittest.TestCase):
             self.assertEqual(state.read_bytes(), before)
             self.assertEqual(project.read_bytes(), b"keep")
             activate("0.1.0-prealpha.4")
-            self.assertEqual(rollback_activation(root, smoke=lambda _: True), first)
+            intact = state.read_bytes()
+            altered = json.loads(intact)
+            altered["evidence"]["0.1.0-prealpha.3"]["manifest"] = base64.b64encode(b"{}").decode()
+            state.write_text(json.dumps(altered), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                rollback_activation(root, smoke=lambda _: self.fail("must not run"), public_key={}, verify=verify)
+            state.write_bytes(intact)
+            self.assertEqual(rollback_activation(root, smoke=lambda _: True, public_key={},
+                                                 verify=verify), first)
             with self.assertRaises(ValueError):
                 activate("0.1.0-prealpha.4")
