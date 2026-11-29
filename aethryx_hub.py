@@ -2,15 +2,20 @@
 
 import json
 from pathlib import Path
+import platform
 from queue import Empty, SimpleQueue
 import subprocess
+import sys
 from threading import Thread
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from aethryx_adaptive import detect_hardware
 from aethryx_generation import save_engine_settings
-from aethryx_runtime import user_data_root
+from aethryx_phoenix import (_studio_smoke, activate_archive, active_installation, github_releases,
+                             rollback_activation, stage_release)
+from aethryx_runtime import diagnose_installed_environment, user_data_root
+from studio_metadata import PRODUCT_VERSION
 from studio_project import load_project, save_project
 
 
@@ -44,6 +49,7 @@ class Hub(tk.Tk):
         self.minsize(680, 420)
         self.configure(bg="#101019")
         self.registry = user_data_root() / "Hub" / "registry.json"
+        self.version_store = user_data_root() / "Phoenix" / "Versions"
         try:
             saved = json.loads(self.registry.read_text(encoding="utf-8"))
             self.projects = [value for value in saved.get("projects", []) if isinstance(value, str)]
@@ -77,8 +83,26 @@ class Hub(tk.Tk):
         tabs.add(projects, text="Proyectos")
         tabs.add(installs, text="Instalaciones")
         tabs.add(hardware, text="Hardware")
-        for name in ("Versiones", "Modelos", "Motores", "Actualizaciones", "Soporte",
-                     "Configuración"):
+        updates = ttk.Frame(tabs, padding=12)
+        tabs.add(updates, text="Actualizaciones")
+        self.update_text = tk.StringVar(value="Consulta manual. Las descargas requieren un manifiesto y una clave de confianza local.")
+        self.update_textbox = ttk.Label(updates, textvariable=self.update_text, wraplength=640)
+        self.update_textbox.pack(anchor="w")
+        self.update_button = ttk.Button(updates, text="Consultar releases", command=self.list_releases)
+        self.update_button.pack(anchor="w", pady=8)
+        self.activate_button = ttk.Button(updates, text="Descargar y activar versión firmada",
+                                          command=lambda: self.run(self.update_version))
+        self.activate_button.pack(anchor="w", pady=4)
+        self.rollback_button = ttk.Button(updates, text="Volver a la versión anterior",
+                                          command=lambda: self.run(self.rollback_version))
+        self.rollback_button.pack(anchor="w", pady=4)
+        catalogue = ttk.Frame(tabs, padding=12)
+        tabs.add(catalogue, text="Motores y modelos")
+        self.engine_text = tk.StringVar(value="Consulta recursos y runtimes locales.")
+        self.engine_button = ttk.Button(catalogue, text="Detectar motores y modelos", command=self.inspect_engines)
+        self.engine_button.pack(anchor="w")
+        ttk.Label(catalogue, textvariable=self.engine_text, wraplength=660).pack(anchor="w", pady=8)
+        for name in ("Soporte", "Configuración"):
             tabs.add(ttk.Frame(tabs), text=name, state="disabled")
         self.summary = tk.StringVar()
         ttk.Label(home, textvariable=self.summary, style="Status.TLabel").pack(anchor="w")
@@ -99,12 +123,15 @@ class Hub(tk.Tk):
         ttk.Label(installs, textvariable=self.studio_label, wraplength=660).pack(anchor="w", pady=10)
         ttk.Button(installs, text="Registrar Studio", command=lambda: self.run(self.register)).pack(anchor="w")
         ttk.Button(installs, text="Abrir Studio", command=lambda: self.run(self.launch)).pack(anchor="w", pady=8)
+        bundled_studio = Path(sys.executable).parent.parent / "AETHRYXStudio.exe"
+        if not self.executable and getattr(sys, "frozen", False) and bundled_studio.is_file():
+            self.executable = str(bundled_studio)
         self.refresh()
 
     def run(self, action):
         try:
             action()
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, KeyError, TypeError) as exc:
             messagebox.showerror("AETHRYX HUB", str(exc), parent=self)
 
     def refresh(self):
@@ -116,8 +143,106 @@ class Hub(tk.Tk):
         except (OSError, ValueError):
             installation = ""
         self.studio_label.set(installation or "Registra una instalación local de Studio.")
+        try:
+            active = active_installation(self.version_store)
+            version = active[0] if active else "Sin versión administrada"
+        except (OSError, ValueError, KeyError, TypeError):
+            version = "Revisar el registro de Phoenix"
         self.summary.set(f"Studio {'disponible' if installation else 'pendiente de registrar'}\n"
+                         f"Phoenix  {version}\n"
                          f"Proyectos registrados: {len(self.projects)}")
+
+    def perform_update_task(self, action, display, *, controls=None, status=None):
+        controls = controls or (self.update_button, self.activate_button, self.rollback_button)
+        status = status or self.update_text
+        for control in controls:
+            control.state(["disabled"])
+        result = SimpleQueue()
+
+        def run():
+            try:
+                result.put((True, action()))
+            except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError) as exc:
+                result.put((False, str(exc)))
+
+        def poll():
+            try:
+                ok, value = result.get_nowait()
+            except Empty:
+                self.after(100, poll)
+                return
+            for control in controls:
+                control.state(["!disabled"])
+            if ok:
+                display(value)
+            else:
+                status.set(value)
+
+        status.set("Procesando…")
+        Thread(target=run, daemon=True).start()
+        self.after(100, poll)
+
+    def list_releases(self):
+        def format_releases(releases):
+            lines = [f"{r['tag_name']} · {(r.get('body') or '').strip()[:120]}" for r in releases[:5]]
+            self.update_text.set("\n".join(lines) or "El repositorio no tiene releases disponibles.")
+        self.perform_update_task(github_releases, format_releases)
+
+    def trusted_key(self):
+        path = filedialog.askopenfilename(parent=self, title="Clave pública de confianza provisionada por separado")
+        if not path:
+            return None
+        with Path(path).open("rb") as file:
+            return json.loads(file.read(8192))
+
+    def update_version(self):
+        if sys.platform != "win32" or platform.machine().lower() not in {"amd64", "x86_64"}:
+            raise ValueError("Esta distribución requiere Windows x64.")
+        manifest = filedialog.askopenfilename(parent=self, title="Manifiesto firmado")
+        if not manifest:
+            return
+        signature = filedialog.askopenfilename(parent=self, title="Firma binaria")
+        key = self.trusted_key() if signature else None
+        if key is None or not messagebox.askyesno("Phoenix", "¿Descargar y activar esta versión firmada?",
+                                                  parent=self):
+            return
+
+        def install():
+            self.version_store.mkdir(parents=True, exist_ok=True)
+            with Path(manifest).open("rb") as data, Path(signature).open("rb") as sig:
+                document, proof = data.read(1024 * 1024 + 1), sig.read(1025)
+            existing = active_installation(self.version_store)
+            policy = dict(installed=existing[0] if existing else PRODUCT_VERSION,
+                          channel="prealpha", windows_build=sys.getwindowsversion().build)
+            archive = stage_release(document, proof, key, self.version_store, **policy)
+            try:
+                return activate_archive(archive, document, proof, key, self.version_store,
+                                        smoke=_studio_smoke, **policy)
+            finally:
+                archive.unlink(missing_ok=True)
+        self.perform_update_task(install, self.show_active)
+
+    def rollback_version(self):
+        key = self.trusted_key()
+        if key is not None and messagebox.askyesno("Phoenix", "¿Activar la versión anterior verificada?",
+                                                  parent=self):
+            self.perform_update_task(lambda: rollback_activation(self.version_store, smoke=_studio_smoke,
+                                                                 public_key=key), self.show_active)
+
+    def show_active(self, executable):
+        self.update_text.set(f"Studio activo · {executable.parent.name}")
+        self.refresh()
+
+    def inspect_engines(self):
+        def display(report):
+            self.engine_text.set("\n".join(
+                f"{key} · {'Disponible' if path else 'Ausente'}" for key, path in report["models"].items()
+            ) + "\n" + "\n".join(
+                f"{key} · {'Configurado' if report['runtimes'][key] else 'Ausente'}"
+                for key in ("generation_python", "openvino_python", "blender")
+            ))
+        self.perform_update_task(diagnose_installed_environment, display,
+                                 controls=(self.engine_button,), status=self.engine_text)
 
     def inspect_hardware(self):
         self.hardware_button.state(["disabled"])
@@ -192,11 +317,21 @@ class Hub(tk.Tk):
             self.save()
 
     def launch(self, project=None):
-        if not self.executable:
+        active = active_installation(self.version_store)
+        executable = active[1] if active else self.executable
+        if not executable:
             raise ValueError("Registra una instalación de Studio primero.")
-        command = studio_command(self.executable, project)
+        command = studio_command(executable, project)
         subprocess.Popen(command, cwd=Path(command[0]).parent)
 
 
 if __name__ == "__main__":
-    Hub().mainloop()
+    hub = Hub()
+    if sys.argv[1:] == ["--smoke-test"]:
+        hub.withdraw()
+        hub.update_idletasks()
+        hub.destroy()
+        if "torch" in sys.modules:
+            raise RuntimeError("Hub imported PyTorch during startup.")
+    else:
+        hub.mainloop()

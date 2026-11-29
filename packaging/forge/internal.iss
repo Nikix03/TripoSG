@@ -28,14 +28,24 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 Source: "{#Payload}\AETHRYXStudio.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Payload}\_internal\*"; DestDir: "{app}\_internal"; Flags: ignoreversion recursesubdirs createallsubdirs
+#ifdef HubPayload
+Source: "{#HubPayload}\AETHRYXHub.exe"; DestDir: "{app}\Hub"; Flags: ignoreversion
+Source: "{#HubPayload}\_internal\*"; DestDir: "{app}\Hub\_internal"; Flags: ignoreversion recursesubdirs createallsubdirs
+#endif
 
 [Icons]
+#ifdef HubPayload
+Name: "{group}\AETHRYX Hub"; Filename: "{app}\Hub\AETHRYXHub.exe"
+#endif
 Name: "{group}\AETHRYX Studio (Internal)"; Filename: "{app}\AETHRYXStudio.exe"
 Name: "{group}\Desinstalar AETHRYX Studio (Internal)"; Filename: "{uninstallexe}"
 Name: "{userprograms}\AETHRYX Studio (Internal)"; Filename: "{app}\AETHRYXStudio.exe"
 Name: "{userdesktop}\AETHRYX Studio (Internal)"; Filename: "{app}\AETHRYXStudio.exe"; Tasks: desktopicon
 
 [Run]
+#ifdef HubPayload
+Filename: "{app}\Hub\AETHRYXHub.exe"; Parameters: "--smoke-test"; Flags: runhidden skipifnotsilent
+#endif
 Filename: "{app}\AETHRYXStudio.exe"; Description: "Abrir AETHRYX Studio"; Flags: nowait postinstall skipifsilent unchecked
 Filename: "{app}\AETHRYXStudio.exe"; Parameters: "--open-diagnostics"; Description: "Ejecutar diagnóstico inicial del entorno"; Flags: nowait postinstall skipifsilent unchecked
 Filename: "{app}\AETHRYXStudio.exe"; Parameters: "--smoke-test"; Flags: runhidden skipifnotsilent; StatusMsg: "Verificando arranque independiente..."

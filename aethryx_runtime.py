@@ -372,6 +372,28 @@ def bundled_worker_python():
     return str(candidate) if _is_valid_external_python(candidate) else None
 
 
+def _persistent_worker_python(bundled):
+    """Install a copy of the pinned worker base outside the replaceable editor."""
+    root = user_data_root() / "Runtimes"
+    target = root / "CPython-3.13.17"
+    executable = target / "python.exe"
+    if executable.is_file():
+        return str(executable)
+    root.mkdir(parents=True, exist_ok=True)
+    stage = Path(mkdtemp(prefix=".cpython-", dir=root))
+    try:
+        shutil.copytree(Path(bundled).parent, stage, dirs_exist_ok=True)
+        try:
+            stage.rename(target)
+        except OSError:
+            if not executable.is_file():
+                raise
+    finally:
+        if stage.exists():
+            shutil.rmtree(stage)
+    return str(executable)
+
+
 def plan_optional_backend_install(kind, target_dir=None, base_python=None):
     if kind not in OPTIONAL_BACKENDS:
         raise ValueError(f"Backend opcional desconocido: {kind}")
@@ -417,6 +439,8 @@ def install_optional_backend(kind, *, target_dir=None, base_python=None, on_line
     dest = Path(plan["target_dir"])
     if cancelled is not None and cancelled.is_set():
         return None
+    if is_frozen() and plan["base_python"] == bundled_worker_python():
+        plan["base_python"] = _persistent_worker_python(plan["base_python"])
     dest.mkdir(parents=True, exist_ok=True)
     environment = Path(mkdtemp(prefix="env-", dir=dest))
     target_py = environment / "Scripts" / "python.exe"
