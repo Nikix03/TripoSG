@@ -319,7 +319,7 @@ OPTIONAL_BACKENDS = {
             "accelerate==1.15.0", "peft==0.14.0", "einops==0.7.0", "omegaconf==2.4.0",
             "jaxtyping==0.3.7", "typeguard==4.6.1", "numpy==2.2.6", "Pillow>=10.1,<13",
             "opencv-python-headless==4.11.0.86", "scikit-image==0.25.2", "scipy<2",
-            "trimesh==4.0.5", "pymeshlab==2025.7.post1", "psutil==7.2.2",
+            "trimesh==4.7.4", "pymeshlab==2025.7.post1", "psutil==7.2.2",
             "rembg[cpu]", "imageio", "xatlas==0.0.11", "moderngl==5.13.0",
             "timm", "pycocotools==2.0.11", "psd-tools==1.14.2", "matplotlib", "PyYAML",
         ],
@@ -409,6 +409,9 @@ def install_optional_backend(kind, *, target_dir=None, base_python=None, on_line
         [*install, "--index-url", plan["index_url"], *plan["packages"], *plan["cuda_packages"]],
         [*pip, "check"],
     ])
+    if kind == "generation-cuda":
+        commands.append([str(target_py), "-I", "-c",
+                         "import trimesh; trimesh.creation.box().export(file_type='glb')"])
     for command in commands:
         if cancelled is not None and cancelled.is_set():
             return None
