@@ -37,5 +37,24 @@ class SegmentationBackendTests(unittest.TestCase):
             cpu.assert_not_called()
             self.assertEqual(backend.last_run, {
                 "device": ["NPU"], "npu_status": "verified",
-                "compile_seconds": 8.0, "first_seconds": 0.2,
+                "compile_seconds": 8.0, "first_seconds": 0.2, "loaded_from_cache": None,
             })
+
+    def test_auto_prefers_cpu_for_isolated_single_requests(self):
+        with TemporaryDirectory() as folder:
+            backend = SegmentationBackend("model.onnx", mode="auto", python=__file__)
+            with patch.object(backend, "_isolated_run") as isolated:
+                self.assertEqual(backend.run("input", lambda _: "cpu"), "cpu")
+            isolated.assert_not_called()
+            self.assertEqual(backend.last_run["npu_status"], "cpu_lower_end_to_end_latency")
+
+    def test_cache_key_invalidates_on_model_runtime_and_driver_changes(self):
+        from scripts.openvino_isnet_worker import cache_key
+        with TemporaryDirectory() as folder:
+            model = Path(folder) / "model.onnx"
+            model.write_bytes(b"model")
+            base = cache_key(model, "runtime", "driver", "device")
+            self.assertNotEqual(base, cache_key(model, "new-runtime", "driver", "device"))
+            self.assertNotEqual(base, cache_key(model, "runtime", "new-driver", "device"))
+            model.write_bytes(b"changed")
+            self.assertNotEqual(base, cache_key(model, "runtime", "driver", "device"))

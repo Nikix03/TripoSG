@@ -28,6 +28,9 @@ class SegmentationBackend:
         if self.mode in {"auto", "prefer-npu"}:
             report["npu_status"] = "runtime_missing"
             if self.python and Path(self.python).is_file():
+                if self.mode == "auto":
+                    self.last_run = {**report, "npu_status": "cpu_lower_end_to_end_latency"}
+                    return cpu_fallback(tensor)
                 try:
                     result, worker_report = self._isolated_run(tensor)
                 except (OSError, ValueError, subprocess.SubprocessError) as exc:
@@ -35,7 +38,8 @@ class SegmentationBackend:
                 else:
                     self.last_run = {"device": worker_report["devices"], "npu_status": "verified",
                                      "compile_seconds": worker_report["compile_seconds"],
-                                     "first_seconds": worker_report["first_seconds"]}
+                                     "first_seconds": worker_report["first_seconds"],
+                                     "loaded_from_cache": worker_report.get("loaded_from_cache")}
                     return result
         self.last_run = report
         return cpu_fallback(tensor)
@@ -45,9 +49,12 @@ class SegmentationBackend:
         with TemporaryDirectory(prefix="aethryx-inference-") as folder:
             input_path, output_path = (Path(folder) / name for name in ("input.npy", "output.npy"))
             np.save(input_path, tensor, allow_pickle=False)
+            local_data = Path(os.environ.get("LOCALAPPDATA") or Path.home())
+            cache = local_data / "AETHRYXStudio" / "Cache" / "OpenVINO"
+            env = dict(os.environ, AETHRYX_OPENVINO_CACHE=str(cache))
             output = run_worker_checked([str(self.python), "-I", str(worker), str(self.model),
                                          str(input_path), str(output_path)],
-                                     timeout=180, text=True,
+                                     timeout=180, text=True, env=env,
                                      creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             report = json.loads(output)
             if not isinstance(report, dict):

@@ -1,13 +1,13 @@
 """Run a fixed-shape ISNet input on an explicitly selected OpenVINO NPU."""
 
+from hashlib import sha256
 import json
 import os
 import sys
+from pathlib import Path
 from time import perf_counter
 
 import numpy as np
-os.environ["OPENVINO_TELEMETRY_OPTOUT"] = "1"
-import openvino as ov
 
 
 def execution_devices(compiled):
@@ -15,7 +15,18 @@ def execution_devices(compiled):
     return [reported] if isinstance(reported, str) else list(reported)
 
 
+def cache_key(model_path, runtime_version, driver_version, architecture):
+    digest = sha256(json.dumps([1, runtime_version, driver_version, architecture,
+                                [1, 3, 1024, 1024]], separators=(",", ":")).encode())
+    with Path(model_path).open("rb") as model:
+        for block in iter(lambda: model.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 def main():
+    os.environ["OPENVINO_TELEMETRY_OPTOUT"] = "1"
+    import openvino as ov
     if sys.argv[1:] == ["--probe"]:
         core = ov.Core()
         x = ov.opset8.parameter([1, 8], np.float32)
@@ -36,8 +47,19 @@ def main():
     core = ov.Core()
     model = core.read_model(model_path)
     model.reshape({model.input(0): list(tensor.shape)})
+    config = {}
+    if cache_root := os.environ.get("AETHRYX_OPENVINO_CACHE"):
+        try:
+            key = cache_key(model_path, ov.__version__,
+                            core.get_property("NPU", "NPU_DRIVER_VERSION"),
+                            core.get_property("NPU", "DEVICE_ARCHITECTURE"))
+            directory = Path(cache_root) / key
+            directory.mkdir(parents=True, exist_ok=True)
+            config["CACHE_DIR"] = str(directory)
+        except (OSError, RuntimeError, TypeError):
+            pass
     start = perf_counter()
-    compiled = core.compile_model(model, "NPU")
+    compiled = core.compile_model(model, "NPU", config)
     compile_seconds = perf_counter() - start
     devices = execution_devices(compiled)
     if not devices or any(not device.startswith("NPU") for device in devices):
@@ -48,6 +70,10 @@ def main():
     np.save(output_path, scores, allow_pickle=False)
     report = {"devices": devices, "compile_seconds": compile_seconds,
               "first_seconds": first_seconds}
+    try:
+        report["loaded_from_cache"] = bool(compiled.get_property("LOADED_FROM_CACHE"))
+    except RuntimeError:
+        report["loaded_from_cache"] = None
     if benchmark:
         start = perf_counter()
         compiled([tensor])
