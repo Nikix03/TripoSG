@@ -31,3 +31,20 @@ Consulta la [configuración oficial de OpenVINO en Intel NPU](https://docs.openv
 En Studio, abre **Archivo → Perfil de recursos**. Se aplican el presupuesto, la reserva e hilos del próximo worker y se comprueba la RAM libre al admitir el trabajo. Quedan pendientes los controles de FPS, NPU, concurrencia ajustable y pausas de cola.
 
 En **Ayuda** se pueden registrar y revisar informes locales. La descripción voluntaria queda en SQLite y la exportación contiene solo campos predefinidos. Los informes se pueden borrar por identificador y se purgan al consultar después de 30 días sin actividad. No se envía información. Quedan pendientes las transiciones de estado, la API, el panel y el registro de cierres anormales.
+
+## Operation Nexus
+
+- La ruta ISNet puede usar un Python OpenVINO aislado. `AETHRYX_NPU_MODE` acepta `off`, `auto` y `prefer-npu`. `AETHRYX_OPENVINO_PYTHON` identifica el intérprete externo. El worker selecciona NPU explícitamente y la ruta valida `EXECUTION_DEVICES`, forma y valores finitos. Si falta el runtime, expira o falla, se usa ONNX Runtime CPU. Un ensayo real sin runtime procesó una imagen sintética con ISNet CPU. La inyección de timeout fue una prueba simulada.
+- OpenVINO 2026.1.0 dispone de wheel CPython 3.10 para Windows x64. El equipo usa Python 3.10.11 x64, build Windows 26300 y controlador Intel AI Boost 32.0.100.4239. La documentación requiere Windows 11 x64 desde 22H2 para NPU y controlador compatible. La edición/build del equipo y la combinación de runtime y controlador requieren verificación por ejecución. No se instaló el runtime. [Requisitos OpenVINO](https://docs.openvino.ai/2026/about-openvino/release-notes-openvino/system-requirements.html) · [Wheel oficial](https://pypi.org/project/openvino/2026.1.0/)
+
+Tras autorizar la instalación aislada:
+
+~~~powershell
+.\.venv\Scripts\python.exe -m venv external\openvino-runtime
+.\external\openvino-runtime\Scripts\python.exe -m pip install --index-url https://pypi.org/simple --only-binary=:all: openvino==2026.1.0
+$env:AETHRYX_OPENVINO_PYTHON = (Resolve-Path .\external\openvino-runtime\Scripts\python.exe).Path
+$env:AETHRYX_NPU_MODE = 'auto'
+.\.venv\Scripts\python.exe -m aethryx_preflight --probe-inference
+~~~
+
+GiB y MiB son unidades binarias. 1 GiB equivale a 1.024 MiB. La prueba del allocator y el hardware físico se registran por separado.

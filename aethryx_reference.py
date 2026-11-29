@@ -38,6 +38,8 @@ def named_reference_views(paths):
 class AnimeSilhouette:
     """ISNet character foreground model using its native letterboxed RGB input."""
 
+    backend = None
+
     def __init__(self, provider="CPUExecutionProvider", path=ISNET_MODEL):
         import onnxruntime as ort
 
@@ -47,6 +49,9 @@ class AnimeSilhouette:
             ort.preload_dlls()
         options = ort.SessionOptions()
         options.intra_op_num_threads = 2
+        if provider == "CPUExecutionProvider":
+            from aethryx_inference_backend import SegmentationBackend
+            self.backend = SegmentationBackend(path)
         self.session = ort.InferenceSession(str(path), sess_options=options, providers=[provider])
         if self.session.get_providers()[0] != provider:
             raise RuntimeError(f"ONNX Runtime no pudo iniciar {provider}.")
@@ -63,7 +68,11 @@ class AnimeSilhouette:
         rgb = np.asarray(image.convert("RGB"))
         padded[y:y+h, x:x+w] = cv2.resize(rgb, (w, h)).astype(np.float32) / 255.
         tensor = np.ascontiguousarray(padded.transpose(2, 0, 1)[None])
-        (scores,) = self.session.run(None, {self.input.name: tensor})
+        def run_session(data):
+            (scores,) = self.session.run(None, {self.input.name: data})
+            return scores
+
+        scores = self.backend.run(tensor, run_session) if self.backend is not None else run_session(tensor)
         if scores.shape != (1, 1, 1024, 1024) or not np.isfinite(scores).all():
             raise ValueError("La salida de ISNet no contiene un mapa de primer plano válido.")
         foreground = cv2.resize(scores[0, 0, y:y+h, x:x+w], image.size, interpolation=cv2.INTER_LINEAR)

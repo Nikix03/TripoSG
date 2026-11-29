@@ -68,7 +68,7 @@ tiempo, calidad visual, VRAM pico, VRAM final, caras, vértices, fallos y OOM.
 - 4, 6, 8, 16 y 24 GiB no están certificados.
 - CPU offloading puede aumentar significativamente el tiempo.
 - El modo de edición básica no prueba todavía el visor PyVista con <=8 GiB RAM.
-- 4, 6, 8, 16 y 24 GiB quedan suspendidos por decisión del director.
+- Los presupuestos 4, 6, 8 y 12 GiB están habilitados y tienen ensayos de allocator en RTX 5070. Los perfiles de 16 y 24 GiB siguen pendientes de pruebas físicas.
 - El hardware de referencia activo es exclusivamente RTX 5070 de 12 GiB
   hasta completar el avatar humanoide VRChat.
 - TripoSG no expone `model_cpu_offload_seq`; el CPU offload y la carga secuencial
@@ -83,3 +83,9 @@ tiempo, calidad visual, VRAM pico, VRAM final, caras, vértices, fallos y OOM.
 - Bloque de inventario y allocator validado con 138 aprobadas, cero fallidas y cero omitidas.
 - El menú Archivo guarda un perfil de recursos para el siguiente worker. Eco fija 4 GiB, reserva de 1,5 GiB y 2 hilos. Equilibrado usa 8 GiB, reserva de 1 GiB y 4 hilos. Rendimiento usa 12 GiB, reserva de 1 GiB y 8 hilos. Personalizado admite otros presupuestos y un mínimo de RAM libre. Predeterminado conserva el comportamiento anterior. Los hilos se configuran dentro del worker y el mínimo de RAM libre es un control de admisión, sin límite duro de RAM. Se verificaron guardado y configuración desde Tk y el rechazo recuperable de admisión con un umbral fuera de la capacidad del equipo.
 - Bloque de perfiles validado con 139 aprobadas, cero fallidas y cero omitidas. El checkpoint previo de inventario es `4bf0632`.
+
+## Operation Nexus
+
+- La ruta ISNet puede usar un Python OpenVINO aislado. `AETHRYX_NPU_MODE` acepta `off`, `auto` y `prefer-npu`. `AETHRYX_OPENVINO_PYTHON` identifica el intérprete externo. El worker selecciona NPU explícitamente y la ruta valida `EXECUTION_DEVICES`, forma y valores finitos. Si falta el runtime, expira o falla, se usa ONNX Runtime CPU. Un ensayo real sin runtime procesó una imagen sintética con ISNet CPU. La inyección de timeout fue una prueba simulada.
+- OpenVINO 2026.1.0 dispone de wheel CPython 3.10 para Windows x64. El equipo usa Python 3.10.11 x64, build Windows 26300 y controlador Intel AI Boost 32.0.100.4239. La documentación requiere Windows 11 x64 desde 22H2 para NPU y controlador compatible. La edición/build del equipo y la combinación de runtime y controlador requieren verificación por ejecución. No se instaló el runtime. [Requisitos OpenVINO](https://docs.openvino.ai/2026/about-openvino/release-notes-openvino/system-requirements.html) · [Wheel oficial](https://pypi.org/project/openvino/2026.1.0/)
+- TripoSR generó bajo límites efectivos de 6.144 y 8.192 MiB en la RTX 5070, resolución 96 y semilla 42. Ambos resultados tienen 18.000 caras y un pico de 1.867,54 MiB asignados y 2.006 MiB reservados. Son presupuestos simulados en la misma GPU. En Tk se abrió un proyecto, se ocultó y restauró una pieza y se exportó el GLB byte a byte con CUDA oculto y sin importar `torch.cuda`.
