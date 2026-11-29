@@ -481,6 +481,50 @@ def _eyelid_morphs(name, parts):
     return {}
 
 
+def fit_lid_gaze_clearance(eye, lid, name):
+    """Keep the lid outside the sampled eye-gaze envelope along the front axis."""
+    center = eye.bounds.mean(axis=0)
+    span = eye.extents[2]
+    if span <= 0:
+        return lid
+    eye_name = name.split("-parpado-")[0]
+    delta = _eyelid_morphs(name, {eye_name: eye, name: lid})["Blink"]
+    vertices = np.asarray(lid.vertices)
+    samples = np.linspace(0., 1., 9)
+    poses = np.vstack([vertices + strength * delta for strength in samples])
+    x, y, z = poses.T
+    clearance = np.zeros(len(poses))
+    directions = [(pitch, yaw, 0) for pitch in (-8., 0., 8.) for yaw in (-12., 0., 12.)]
+    for rotation in Rotation.from_euler("xyz", directions, degrees=True):
+        local = rotation.apply(eye.vertices - center) + center
+        triangles = local[eye.faces]
+        # Restrict the projection tests to triangles that face the viewer.
+        a, b, c = triangles.transpose(1, 0, 2)
+        u = b - a
+        v = c - a
+        area = u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0]
+        indices = area > 1e-12
+        a, u, v, area = a[indices], u[indices], v[indices], area[indices]
+        dx = x[:, None] - a[:, 0]
+        dy = y[:, None] - a[:, 1]
+        beta = (dx * v[:, 1] - dy * v[:, 0]) / area
+        gamma = (u[:, 0] * dy - u[:, 1] * dx) / area
+        inside = (beta >= -1e-8) & (gamma >= -1e-8) & (beta + gamma <= 1 + 1e-8)
+        depth = a[:, 2] + beta * u[:, 2] + gamma * v[:, 2]
+        front = np.max(np.where(inside, depth, -np.inf), axis=1)
+        clearance = np.maximum(clearance, front - z)
+    lift = clearance.reshape(len(samples), len(vertices)).max(axis=0)
+    if not np.any(lift):
+        return lid
+    # Preserve rim thickness and cover intersections between sampled vertices.
+    half = len(lift) // 2
+    lift = np.tile(np.maximum(lift[:half], lift[half:]), 2)
+    lift = np.maximum(lift, (np.roll(lift, 1) + np.roll(lift, -1)) / 2)
+    result = lid.copy()
+    result.vertices[:, 2] += lift + span * .075
+    return result if result.is_volume else lid
+
+
 def _accessory_morphs(name, parts, facial, tree):
     if name == "boca-linea":
         nearest = tree.query(parts[name].vertices)[1]

@@ -170,6 +170,8 @@ def fitted_eye_details(eye, *, left):
 
 
 def sculpted_face_parts(body, colors=("#6589d4", "#ae6798"), *, widths=None, skin_color="#efbdab"):
+    from aethryx_rig import fit_lid_gaze_clearance
+
     guide = body.metadata.get("aethryx_eye_guide")
     if not guide or len(guide) != 4:
         raise ValueError("Crea primero un cuerpo anime v2.")
@@ -194,7 +196,8 @@ def sculpted_face_parts(body, colors=("#6589d4", "#ae6798"), *, widths=None, ski
         parts[name] = apply_material(eye, "#ffffff", projection="cylindrical", roughness=.26,
                                      image=_iris(color, refined=refined))
         for lid, mesh in fitted_eyelids(eye, skin_color).items():
-            parts[f"{name}-parpado-{lid}"] = mesh
+            node = f"{name}-parpado-{lid}"
+            parts[node] = fit_lid_gaze_clearance(eye, mesh, node)
         lash = np.column_stack((
             center[0] + t * height * .023 * eye_width,
             center[1] + height * (.011 * np.sqrt(np.maximum(0, 1 - t**2)) + .003 * t * side),

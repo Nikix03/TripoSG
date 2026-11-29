@@ -42,6 +42,25 @@ class GenesisQualityTests(unittest.TestCase):
         self.assertNotEqual(parts["ojo-izquierdo"].visual.material.baseColorTexture.tobytes(),
                             parts["ojo-derecho"].visual.material.baseColorTexture.tobytes())
 
+    def test_combined_gaze_blink_and_vowel_keep_lids_clear(self):
+        from aethryx_modular import body_contacts
+        from aethryx_rig import PosePreview
+
+        body = sculpted_body(refined=True, facial_loops=True)
+        parts = {BODY: body, **sculpted_face_parts(body)}
+        solver = PosePreview(trimesh.Scene(parts))
+        for rotation in ((8, 12, 0), (-8, -12, 0)):
+            posed, _ = solver.evaluate({"LeftEye": rotation, "RightEye": rotation},
+                                       {"Blink": .65, "vrc.v_aa": .35})
+            for eye_name in ("ojo-izquierdo", "ojo-derecho"):
+                eye = parts[eye_name].copy()
+                eye.vertices = posed[eye_name]
+                for suffix in ("superior", "inferior"):
+                    node = f"{eye_name}-parpado-{suffix}"
+                    lid = parts[node].copy()
+                    lid.vertices = posed[node]
+                    self.assertEqual(body_contacts(eye, lid), {"contacts": 0, "inside": 0})
+
     def test_visible_skin_refinement_respects_silhouette_and_strong_classes(self):
         from PIL import Image
 
