@@ -14,6 +14,7 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from triposg.pipelines.pipeline_triposg import TripoSGPipeline
+from triposg.schedulers.scheduling_rectified_flow import RectifiedFlowScheduler
 from image_process import prepare_image
 from briarmbg import BriaRMBG
 from aethryx_adaptive import (
@@ -132,8 +133,11 @@ if __name__ == "__main__":
         rmbg_net.eval()
 
     # init tripoSG pipeline
+    scheduler = RectifiedFlowScheduler.from_pretrained(
+        triposg_weights_dir, subfolder="scheduler", local_files_only=True,
+    )
     pipe: TripoSGPipeline = TripoSGPipeline.from_pretrained(
-        triposg_weights_dir, local_files_only=True, use_safetensors=True,
+        triposg_weights_dir, scheduler=scheduler, local_files_only=True, use_safetensors=True,
     ).to(device, dtype)
     if (
         adaptive

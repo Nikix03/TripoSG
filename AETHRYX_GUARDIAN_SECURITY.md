@@ -1,5 +1,26 @@
 # Guardian · registro de dependencias
 
+## Guardian X2 · candidato CUDA aislado
+
+El entorno de ensayo usa CPython 3.13.17 en Windows x64 y el índice oficial CUDA 13.2. CUDA 13.0 solo ofrecía PyTorch hasta 2.14.1 para este objetivo. El controlador 621.40 reportó CUDA 13.5 y el cálculo de prueba ejecutó físicamente en la RTX 5070. [Índice PyTorch CUDA 13.2](https://download.pytorch.org/whl/cu132/torch/) · [Índice TorchVision CUDA 13.2](https://download.pytorch.org/whl/cu132/torchvision/)
+
+| Paquete | Awakening | X2 |
+|---|---|---|
+| Diffusers | 0.32.2 | 0.43.0 |
+| Pillow | 12.3.0 | 13.0.0 |
+| psd-tools | 1.14.2 | 1.27.0 |
+| rembg | 2.0.69 | 2.0.88 |
+| PyTorch | 2.11.0+cu128 | 2.15.0+cu132 |
+| TorchVision | 0.26.0+cu128 | 0.29.2+cu132 |
+| Transformers | 4.57.6 | 5.24.1 |
+| setuptools | 81.0.0 | 84.2.1 |
+
+Se consultó PyPI para las 94 versiones seleccionadas. Ninguna devolvió avisos en el campo público de vulnerabilidades de esa versión. Las correcciones declaradas en esa fuente cubren las versiones anteriores con parche publicado. Los registros históricos sin parche indicado requieren contrastar el rango con el mantenedor. El resultado acota la consulta a ese catálogo y fecha. No audita los binarios congelados del editor ni todas las bibliotecas nativas vendorizadas. La aprobación de redistribución sigue abierta.
+
+rembg exigió elevar NumPy a 2.5.5 y scikit-image a 0.26.0. Diffusers y Transformers exigieron actualizar Hugging Face Hub y Safetensors. Se mantuvo la base de desarrollo. El lock, sus fuentes, los hashes, la licencia declarada cuando está disponible y el SBOM quedan bajo `packaging/forge/locks/guardian-x2-cuda-2.15-cu132-r1`. Pasaron `pip check`, un cálculo CUDA y una exportación GLB de control.
+
+TripoSR necesitó una traducción condicionada por las claves esperadas del ViT de Transformers 5. La carga permanece estricta y conserva el checkpoint original. TripoSG ajusta la referencia a `torch.nn.LayerNorm`, la misma clase que Diffusers 0.32.2 exponía como alias para PyTorch moderno.
+
 Inventario del runtime CUDA de Awakening, recuperado el 29 de noviembre de 2026. Los 84 registros incluyen alias de los mismos avisos. Las versiones corregidas corresponden a los datos recuperados de PyPI y requieren contrastar las discrepancias entre bases. Una celda «sin dato» indica ausencia de versión corregida en ese registro. Las notas de aplicabilidad son análisis estático de las rutas de Studio, con verificación dinámica pendiente.
 
 | Paquete | Versión observada | Candidato y riesgo de compatibilidad |

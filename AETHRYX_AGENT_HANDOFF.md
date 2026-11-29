@@ -154,3 +154,7 @@ La caché opcional de OpenVINO se guarda en `AETHRYXStudio/Cache/OpenVINO` bajo 
 La rama autorizada para Guardian es `antigravity/overdrive`. El punto de partida local y remoto es `d147ece6b8c83f4c8ad0f9608987d53711b9ec30` con 173 pruebas aprobadas. El candidato Pre-Alpha.2 final y los registros del ciclo están bajo `external/forge-build`. Véase el estado de Guardian en `AETHRYX_STATUS.md` y la estrategia de distribución en `AETHRYX_FOUNDATION.md`.
 
 La auditoría por identificador está en `AETHRYX_GUARDIAN_SECURITY.md`. El lock OpenVINO está en `packaging/forge/locks/openvino-npu-2026.1.0-r1`. Para retomar el candidato CUDA espera la autorización de wheels y prepara un entorno independiente. TripoSR necesita el YAML del modelo y el JSON de DINO oficiales. El editor onedir Guardian de ensayo se conserva en `external/forge-build/guardian-editor-6c399911`. Sus registros físicos corresponden a los runtimes existentes.
+
+## Guardian X2
+
+La orden X2 autorizó los wheels y las dos configuraciones. Se verificó que el fork partía de `9b574ae`. El candidato está en `external/guardian-runtime/cuda-2.15-cu132` y los pines del YAML y JSON están en `external/guardian-runtime/triposr-configs.json`. Usa los checkpoints existentes y las rutas offline. Los ejecutables onedir y los logs siguen bajo `external`. El estado de aceptación de Pre-Alpha.3, el checkpoint y las mediciones están en `AETHRYX_STATUS.md`.
