@@ -3,7 +3,11 @@
 from pathlib import Path
 
 
-BUNDLED_BODY = Path(__file__).resolve().parent / "assets" / "genesis" / "humanoid-base.ply"
+from aethryx_runtime import find_resource
+
+BUNDLED_BODY = find_resource("assets/genesis/humanoid-base.ply") or (
+    Path(__file__).resolve().parent / "assets" / "genesis" / "humanoid-base.ply"
+)
 
 # MediaPipe Pose landmark index → verified index in the bundled PLY.
 POSE_VERTICES = {

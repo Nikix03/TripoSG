@@ -21,6 +21,7 @@ from aethryx_adaptive import (
     clear_cuda_memory,
     unload_models,
 )
+from aethryx_model_weights import ModelWeightsError, ensure_model_weights
 
 import pymeshlab
 
@@ -85,6 +86,11 @@ if __name__ == "__main__":
         help="No cargar RMBG; usar canal alfa o máscara PNG proporcionada.",
     )
     parser.add_argument(
+        "--allow-model-download",
+        action="store_true",
+        help="Autorizar explícitamente la descarga de pesos de modelos ausentes.",
+    )
+    parser.add_argument(
         "--adaptive-profile",
         action="store_true",
         help="Aplicar el perfil AETHRYX Adaptive Engine según hardware detectado.",
@@ -110,13 +116,18 @@ if __name__ == "__main__":
         if limits:
             print("AETHRYX CUDA allocator:", limits, flush=True)
 
-    # download pretrained weights
-    triposg_weights_dir = "pretrained_weights/TripoSG"
-    rmbg_weights_dir = "pretrained_weights/RMBG-1.4"
-    snapshot_download(repo_id="VAST-AI/TripoSG", local_dir=triposg_weights_dir)
+    try:
+        weight_paths = ensure_model_weights(
+            allow_download=args.allow_model_download,
+            skip_background_removal=args.skip_background_removal,
+            downloader=snapshot_download,
+        )
+    except ModelWeightsError as exc:
+        parser.error(str(exc))
+    triposg_weights_dir = str(weight_paths["triposg"])
     rmbg_net = None
     if not args.skip_background_removal:
-        snapshot_download(repo_id="briaai/RMBG-1.4", local_dir=rmbg_weights_dir)
+        rmbg_weights_dir = str(weight_paths["rmbg"])
         rmbg_net = BriaRMBG.from_pretrained(rmbg_weights_dir).to(device)
         rmbg_net.eval()
 

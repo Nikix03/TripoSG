@@ -47,9 +47,11 @@ def probe_inference():
         from aethryx_inference_backend import default_openvino_python
         interpreter = os.environ.get("AETHRYX_OPENVINO_PYTHON") or default_openvino_python()
         if interpreter:
-            worker = Path(__file__).resolve().parent / "scripts" / "openvino_isnet_worker.py"
+            from aethryx_runtime import find_script, worker_cwd, worker_environment
+            worker = find_script("scripts/openvino_isnet_worker.py")
             from aethryx_workers import run_worker_checked
             output = run_worker_checked([interpreter, "-I", str(worker), "--probe"],
+                                        cwd=worker_cwd(), env=worker_environment(),
                                         text=True, timeout=90)
             result = json.loads(output)
             devices = result["devices"]
@@ -95,20 +97,24 @@ def studio_environment():
             result["gpu"] = [row.strip() for row in process.stdout.splitlines() if row.strip()]
         except (OSError, subprocess.SubprocessError):
             pass
-    root = Path(__file__).resolve().parent
+    from aethryx_runtime import diagnose_installed_environment, find_model, find_resource
     program_files = Path(os.environ.get("ProgramFiles", "C:/Program Files"))
+    def _has(path):
+        return bool(path and path.is_file())
+
     result["local_assets"] = {
-        "isnet": (root / "models/anime/isnetis.onnx").is_file(),
-        "pose": (root / "models/mediapipe/pose_landmarker_heavy.task").is_file(),
-        "face": (root / "models/mediapipe/face_landmarker.task").is_file(),
-        "see_through_checkpoint": (root / "pretrained_weights/See-through/checkpoint-18000.pt").is_file(),
+        "isnet": _has(find_model("models/anime/isnetis.onnx")),
+        "pose": _has(find_model("models/mediapipe/pose_landmarker_heavy.task")),
+        "face": _has(find_model("models/mediapipe/face_landmarker.task")),
+        "see_through_checkpoint": _has(find_model("pretrained_weights/See-through/checkpoint-18000.pt")),
     }
     result["unity_installations"] = sorted(path.parent.parent.name for path in
                                            (program_files / "Unity/Hub/Editor").glob("*/Editor/Unity.exe"))
     result["unity_license"] = "unverified"
     result["blender_detected"] = bool(shutil.which("blender") or
                                       any((program_files / "Blender Foundation").glob("Blender */blender.exe")))
-    result["bundled_body"] = (root / "assets" / "genesis" / "humanoid-base.ply").is_file()
+    result["bundled_body"] = _has(find_resource("assets/genesis/humanoid-base.ply"))
+    result["installed_runtime"] = diagnose_installed_environment()
     from aethryx_adaptive import detect_hardware
     result["hardware"] = asdict(detect_hardware())
     result["launchable"] = not result["required_missing"] and result["bundled_body"]

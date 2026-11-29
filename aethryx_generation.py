@@ -51,7 +51,10 @@ def choose_engine(preference, triposr_options, python, root):
     raise ValueError(reason)
 
 
-def generation_command(python, engine, image, output, steps, faces, seed, guidance, options=None):
+def generation_command(
+    python, engine, image, output, steps, faces, seed, guidance, options=None, *,
+    allow_model_download=False,
+):
     if engine == "triposr":
         command = [python, "-m", "scripts.inference_triposr", "--image", image, "--output", output,
                    "--resolution", str(options.get("resolution", 128)), "--seed", str(seed)]
@@ -60,9 +63,14 @@ def generation_command(python, engine, image, output, steps, faces, seed, guidan
         return command
     if engine != "triposg":
         raise ValueError("Motor de generación desconocido.")
-    return [python, "-m", "scripts.inference_triposg", "--image-input", image, "--output-path", output,
-            "--num-inference-steps", str(steps), "--faces", str(faces), "--seed", str(seed),
-            "--guidance-scale", str(guidance), "--adaptive-profile", "--skip-background-removal"]
+    command = [
+        python, "-m", "scripts.inference_triposg", "--image-input", image, "--output-path", output,
+        "--num-inference-steps", str(steps), "--faces", str(faces), "--seed", str(seed),
+        "--guidance-scale", str(guidance), "--adaptive-profile", "--skip-background-removal",
+    ]
+    if allow_model_download:
+        command.append("--allow-model-download")
+    return command
 
 
 def compare_candidates(paths, image, view):

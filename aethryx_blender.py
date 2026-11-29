@@ -49,8 +49,9 @@ def export_with_blender(executable, source, output, cancelled, *, on_process=lam
     plan = build_adaptive_plan(engine_id="blender")
     if cancelled.is_set():
         return None
+    from aethryx_runtime import find_script
     output.parent.mkdir(parents=True, exist_ok=True)
-    worker = Path(__file__).resolve().parent / "scripts" / "blender_export.py"
+    worker = find_script("scripts/blender_export.py")
     with TemporaryDirectory(prefix=".aethryx-blender-", dir=output.parent) as directory:
         folder = Path(directory)
         staged = folder / output.name

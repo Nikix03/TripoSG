@@ -43,9 +43,16 @@ class AnimeSilhouette:
 
     def __init__(self, provider="CPUExecutionProvider", path=ISNET_MODEL):
         import onnxruntime as ort
+        from aethryx_runtime import find_model
 
-        if not Path(path).is_file():
+        resolved = Path(path)
+        if not resolved.is_file():
+            found = find_model(Path("models") / "anime" / "isnetis.onnx")
+            if found is not None:
+                resolved = found
+        if not resolved.is_file():
             raise ValueError("No se encontró el modelo local ISNet.")
+        path = resolved
         if provider == "CUDAExecutionProvider" and hasattr(ort, "preload_dlls"):
             ort.preload_dlls()
         options = ort.SessionOptions()
@@ -82,13 +89,18 @@ class AnimeSilhouette:
 
 def default_see_through_paths(root=None):
     """Return (python, source, checkpoint) if the local Apache-2.0 See-through V2 assets exist."""
-    import sys
+    from aethryx_runtime import find_model, find_resource, resolve_generation_python
 
-    base = Path(root) if root is not None else Path(__file__).resolve().parent
-    source = base / "external" / "see-through"
-    checkpoint = base / "pretrained_weights" / "See-through" / "checkpoint-18000.pt"
-    if (source / "common" / "modules" / "semanticsam.py").is_file() and checkpoint.is_file():
-        return sys.executable, str(source), str(checkpoint)
+    if root is not None:
+        base = Path(root)
+        source = base / "external" / "see-through"
+        checkpoint = base / "pretrained_weights" / "See-through" / "checkpoint-18000.pt"
+    else:
+        source = find_resource(Path("external") / "see-through")
+        checkpoint = find_model(Path("pretrained_weights") / "See-through" / "checkpoint-18000.pt")
+    python = resolve_generation_python()
+    if python and source and checkpoint and (Path(source) / "common" / "modules" / "semanticsam.py").is_file() and Path(checkpoint).is_file():
+        return python, str(source), str(checkpoint)
     return None
 
 
@@ -115,13 +127,18 @@ def import_see_through_v2(path, size, *, include_eyes=False):
 
 
 def segment_see_through_v2(image_path, size, python, source, checkpoint, *, cancelled):
-    worker = Path(__file__).resolve().parent / "scripts" / "segment_see_through.py"
+    from aethryx_runtime import find_script, worker_environment
+
+    worker = find_script(Path("scripts") / "segment_see_through.py") or (
+        Path(__file__).resolve().parent / "scripts" / "segment_see_through.py"
+    )
     with TemporaryDirectory(prefix="aethryx-segment-") as folder:
         output = Path(folder) / "parts.npy"
         args = [python, str(worker), source, checkpoint, image_path, str(output)]
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                              encoding="utf-8", errors="replace", creationflags=flags) as child:
+                              encoding="utf-8", errors="replace", env=worker_environment(),
+                              creationflags=flags) as child:
             while True:
                 if cancelled.is_set():
                     from aethryx_workers import terminate_worker

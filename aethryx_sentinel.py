@@ -11,7 +11,8 @@ from studio_metadata import VERSION_LABEL
 
 
 def sentinel_directory():
-    return Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "AETHRYXStudio" / "Sentinel"
+    from aethryx_runtime import user_data_root
+    return user_data_root() / "Sentinel"
 
 
 def capture_enabled():

@@ -1,0 +1,391 @@
+"""Installed-mode path, resource, and external worker runtime resolution for AETHRYX Studio."""
+
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+
+def is_frozen():
+    return bool(getattr(sys, "frozen", False))
+
+
+def bundle_root():
+    """Return the unpacked application root (_internal in PyInstaller onedir, repo root in dev)."""
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        return Path(meipass).resolve()
+    return Path(__file__).resolve().parent
+
+
+def install_root():
+    """Return the installation root containing AETHRYXStudio.exe when frozen, or repo root in dev."""
+    if is_frozen():
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent
+
+
+def user_data_root():
+    """Return the writable per-user AETHRYXStudio data root outside the install directory."""
+    override = os.environ.get("AETHRYX_DATA_DIR")
+    if override:
+        return Path(override).expanduser().resolve()
+    local = os.environ.get("LOCALAPPDATA")
+    base = Path(local) if local else (Path.home() / ".cache")
+    return (base / "AETHRYXStudio").resolve()
+
+
+def settings_file():
+    return user_data_root() / "Generation" / "engines.json"
+
+
+def load_studio_settings():
+    path = settings_file()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_studio_settings(updates):
+    from aethryx_generation import save_engine_settings
+
+    current = load_studio_settings()
+    current.update(updates)
+    save_engine_settings(settings_file(), current)
+    return current
+
+
+def heavy_resources_root():
+    """Return the directory chosen for heavy models, external runtimes, and caches."""
+    env = os.environ.get("AETHRYX_RESOURCES_DIR")
+    if env:
+        return Path(env).expanduser().resolve()
+    configured = load_studio_settings().get("heavy_resources_dir")
+    if isinstance(configured, str) and configured.strip():
+        return Path(configured).expanduser().resolve()
+    return user_data_root()
+
+
+def set_heavy_resources_root(path):
+    target = Path(path).expanduser().resolve()
+    target.mkdir(parents=True, exist_ok=True)
+    for sub in ("Models", "Resources", "Cache", "External"):
+        (target / sub).mkdir(parents=True, exist_ok=True)
+    save_studio_settings({"heavy_resources_dir": str(target)})
+    return target
+
+
+def _search_roots():
+    roots = [
+        heavy_resources_root(),
+        user_data_root(),
+        install_root(),
+        bundle_root(),
+        Path(__file__).resolve().parent,
+    ]
+    seen = []
+    for root in roots:
+        resolved = root.resolve()
+        if resolved not in seen:
+            seen.append(resolved)
+    return seen
+
+
+def find_resource(relative_path):
+    """Locate a bundled or user-installed file or directory without assuming dev CWD."""
+    rel = Path(relative_path)
+    if rel.is_absolute():
+        return rel if rel.exists() else None
+    for root in _search_roots():
+        for base in (root, root / "Resources", root / "External"):
+            candidate = base / rel
+            if candidate.exists():
+                return candidate.resolve()
+    return None
+
+
+def find_model(relative_path):
+    """Locate a model file or directory across heavy-resource, user-data, and install roots."""
+    rel = Path(relative_path)
+    if rel.is_absolute():
+        return rel if rel.exists() else None
+    for root in _search_roots():
+        for base in (root / "Models", root):
+            candidate = base / rel
+            if candidate.exists():
+                return candidate.resolve()
+    return None
+
+
+def find_script(relative_path):
+    rel = Path(relative_path)
+    for root in (install_root(), bundle_root(), Path(__file__).resolve().parent, heavy_resources_root()):
+        candidate = root / rel
+        if candidate.is_file():
+            return candidate.resolve()
+    return None
+
+
+def find_unity_package():
+    return find_resource(Path("unity") / "com.nikix.aethryx")
+
+
+def _is_valid_external_python(candidate):
+    if not candidate:
+        return False
+    try:
+        path = Path(candidate).expanduser().resolve()
+    except OSError:
+        return False
+    if not path.is_file():
+        return False
+    if path.name.lower() in {"aethryxstudio.exe", "aethryxhub.exe"}:
+        return False
+    if is_frozen() and path == Path(sys.executable).resolve():
+        return False
+    return True
+
+
+def set_runtime_python(setting_key, python_path):
+    """Persist an external worker Python interpreter path after checking it is not the frozen UI EXE."""
+    if setting_key not in ("runtime_python", "openvino_python"):
+        raise ValueError("Clave de runtime desconocida.")
+    if not _is_valid_external_python(python_path):
+        raise ValueError("El intérprete seleccionado no es un Python externo válido.")
+    resolved = str(Path(python_path).expanduser().resolve())
+    save_studio_settings({setting_key: resolved})
+    return resolved
+
+
+def resolve_generation_python(configured=None):
+    """Find an external Python interpreter for TripoSG / TripoSR / See-through workers."""
+    settings = load_studio_settings()
+    candidates = [
+        configured,
+        settings.get("runtime_python"),
+        os.environ.get("AETHRYX_RUNTIME_PYTHON"),
+        heavy_resources_root() / "Resources" / "generation-runtime" / "Scripts" / "python.exe",
+        user_data_root() / "Resources" / "generation-runtime" / "Scripts" / "python.exe",
+        install_root() / "Resources" / "generation-runtime" / "Scripts" / "python.exe",
+        Path(__file__).resolve().parent / ".venv" / "Scripts" / "python.exe",
+    ]
+    if not is_frozen():
+        candidates.append(sys.executable)
+    for item in candidates:
+        if _is_valid_external_python(item):
+            return str(Path(item).expanduser().resolve())
+    return None
+
+
+def resolve_openvino_python(configured=None):
+    """Find an isolated OpenVINO Python interpreter for Intel AI Boost NPU inference."""
+    settings = load_studio_settings()
+    candidates = [
+        configured,
+        settings.get("openvino_python"),
+        os.environ.get("AETHRYX_OPENVINO_PYTHON"),
+        heavy_resources_root() / "Resources" / "openvino-runtime" / "Scripts" / "python.exe",
+        user_data_root() / "Resources" / "openvino-runtime" / "Scripts" / "python.exe",
+        install_root() / "external" / "openvino-runtime" / "Scripts" / "python.exe",
+        bundle_root() / "external" / "openvino-runtime" / "Scripts" / "python.exe",
+        Path(__file__).resolve().parent / "external" / "openvino-runtime" / "Scripts" / "python.exe",
+    ]
+    for item in candidates:
+        if _is_valid_external_python(item):
+            return str(Path(item).expanduser().resolve())
+    return None
+
+
+def worker_environment(base=None, *, policy=None):
+    """Build a safe subprocess environment so external workers find packaged code & local models."""
+    env = dict(os.environ if base is None else base)
+    if policy is not None:
+        env = policy.worker_environment(env)
+    code_roots = [str(bundle_root()), str(install_root())]
+    existing_pp = env.get("PYTHONPATH", "")
+    merged = [p for p in (*code_roots, *(existing_pp.split(os.pathsep) if existing_pp else ())) if p]
+    env["PYTHONPATH"] = os.pathsep.join(dict.fromkeys(merged))
+    env["AETHRYX_DATA_DIR"] = str(user_data_root())
+    env["AETHRYX_RESOURCES_DIR"] = str(heavy_resources_root())
+    env.setdefault("PYTHONUNBUFFERED", "1")
+    return env
+
+
+def worker_cwd():
+    """Return a working directory containing packaged/repo assets without requiring dev CWD."""
+    for candidate in (bundle_root(), install_root(), Path(__file__).resolve().parent):
+        if (candidate / "scripts").is_dir():
+            return str(candidate)
+    return str(install_root())
+
+
+def validate_python_runtime(python_path, required_modules=()):
+    """Verify an external Python interpreter without using the packaged EXE as a Python interpreter."""
+    if not _is_valid_external_python(python_path):
+        return {"valid": False, "reason": "Intérprete Python externo inválido o ausente."}
+    code = (
+        "import importlib.util, json, sys; "
+        f"mods = {list(required_modules)!r}; "
+        "avail = {m: importlib.util.find_spec(m) is not None for m in mods}; "
+        "print(json.dumps({'python': sys.version.split()[0], 'modules': avail}))"
+    )
+    try:
+        proc = subprocess.run(
+            [str(python_path), "-I", "-c", code],
+            capture_output=True, text=True, timeout=20, check=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        info = json.loads(proc.stdout.strip().splitlines()[-1])
+        missing = [m for m, ok in info.get("modules", {}).items() if not ok]
+        return {"valid": not missing, "python": info.get("python"), "modules": info.get("modules", {}),
+                "missing": missing, "path": str(Path(python_path).resolve())}
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError) as exc:
+        return {"valid": False, "reason": str(exc), "path": str(python_path)}
+
+
+def discover_external_runtimes():
+    from aethryx_blender import find_blender
+
+    gen_py = resolve_generation_python()
+    ov_py = resolve_openvino_python()
+    blender = find_blender()
+    return {
+        "frozen": is_frozen(),
+        "install_root": str(install_root()),
+        "bundle_root": str(bundle_root()),
+        "user_data_root": str(user_data_root()),
+        "heavy_resources_root": str(heavy_resources_root()),
+        "generation_python": gen_py,
+        "openvino_python": ov_py,
+        "blender": str(blender) if blender else None,
+    }
+
+
+def diagnose_installed_environment():
+    """Return a structured diagnostic of runtimes, scripts, and models for dev and installed modes."""
+    runtimes = discover_external_runtimes()
+    models = {
+        "isnet": find_model(Path("models") / "anime" / "isnetis.onnx"),
+        "mediapipe_pose": find_model(Path("models") / "mediapipe" / "pose_landmarker_heavy.task"),
+        "mediapipe_face": find_model(Path("models") / "mediapipe" / "face_landmarker.task"),
+        "triposg_weights": find_model(Path("pretrained_weights") / "TripoSG" / "model_index.json"),
+        "triposr_checkpoint": find_model(Path("pretrained_weights") / "TripoSR" / "model.ckpt"),
+        "see_through_checkpoint": find_model(Path("pretrained_weights") / "See-through" / "checkpoint-18000.pt"),
+    }
+    scripts = {
+        name: find_script(Path("scripts") / name)
+        for name in (
+            "inference_triposg.py", "inference_triposr.py", "segment_see_through.py",
+            "openvino_isnet_worker.py", "blender_export.py",
+        )
+    }
+    missing = [key for key, val in models.items() if val is None]
+    if not runtimes["generation_python"]:
+        missing.append("generation_python")
+    if not runtimes["openvino_python"]:
+        missing.append("openvino_python")
+    missing.extend(f"script:{k}" for k, v in scripts.items() if v is None)
+    return {
+        "runtimes": runtimes,
+        "models": {k: str(v) if v else None for k, v in models.items()},
+        "scripts": {k: str(v) if v else None for k, v in scripts.items()},
+        "unity_package": str(p) if (p := find_unity_package()) else None,
+        "missing": missing,
+    }
+
+
+OPTIONAL_BACKENDS = {
+    "openvino-npu": {
+        "label": "OpenVINO NPU (Intel AI Boost)",
+        "packages": ["openvino==2026.1.0", "numpy"],
+        "index_url": "https://pypi.org/simple",
+        "subdir": Path("Resources") / "openvino-runtime",
+        "setting_key": "openvino_python",
+    },
+    "generation-cuda": {
+        "label": "Runtime de generación 3D (CUDA / PyTorch)",
+        "packages": ["torch", "torchvision", "diffusers", "transformers", "trimesh", "pymeshlab", "omegaconf", "einops", "huggingface_hub", "accelerate", "scikit-image"],
+        "index_url": "https://download.pytorch.org/whl/cu128",
+        "subdir": Path("Resources") / "generation-runtime",
+        "setting_key": "runtime_python",
+    },
+}
+
+
+def find_system_python():
+    """Find a real host Python 3.10+ interpreter (never the frozen EXE) for optional venv creation."""
+    candidates = []
+    if not is_frozen():
+        candidates.append(sys.executable)
+    for name in ("python", "python3.10", "python3"):
+        found = shutil.which(name)
+        if found:
+            candidates.append(found)
+    py_launcher = shutil.which("py")
+    if py_launcher:
+        try:
+            out = subprocess.check_output(
+                [py_launcher, "-3.10", "-c", "import sys; print(sys.executable)"],
+                text=True, timeout=5, stderr=subprocess.DEVNULL,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            ).strip()
+            if out:
+                candidates.append(out)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    for item in candidates:
+        if _is_valid_external_python(item):
+            return str(Path(item).resolve())
+    return None
+
+
+def plan_optional_backend_install(kind, target_dir=None, base_python=None):
+    if kind not in OPTIONAL_BACKENDS:
+        raise ValueError(f"Backend opcional desconocido: {kind}")
+    spec = OPTIONAL_BACKENDS[kind]
+    dest = Path(target_dir).expanduser().resolve() if target_dir else (heavy_resources_root() / spec["subdir"])
+    host_py = base_python if _is_valid_external_python(base_python) else find_system_python()
+    return {
+        "kind": kind,
+        "label": spec["label"],
+        "target_dir": str(dest),
+        "target_python": str(dest / "Scripts" / "python.exe"),
+        "base_python": host_py,
+        "packages": list(spec["packages"]),
+        "index_url": spec["index_url"],
+        "setting_key": spec["setting_key"],
+    }
+
+
+def install_optional_backend(kind, *, target_dir=None, base_python=None, on_line=None, cancelled=None):
+    """Create an isolated runtime venv and install an optional backend after explicit user consent."""
+    plan = plan_optional_backend_install(kind, target_dir=target_dir, base_python=base_python)
+    if not plan["base_python"]:
+        raise ValueError("No se encontró Python 3.10+ en el sistema para crear el entorno aislado.")
+    dest = Path(plan["target_dir"])
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    target_py = Path(plan["target_python"])
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    if not target_py.is_file():
+        subprocess.run([plan["base_python"], "-m", "venv", str(dest)], check=True, creationflags=flags)
+    cmd = [
+        str(target_py), "-m", "pip", "install", "--only-binary=:all:",
+        "--extra-index-url", plan["index_url"], *plan["packages"],
+    ]
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                          encoding="utf-8", errors="replace", creationflags=flags) as proc:
+        for line in proc.stdout:
+            if on_line:
+                on_line(line.rstrip())
+            if cancelled is not None and cancelled.is_set():
+                proc.kill()
+                proc.communicate()
+                return None
+        if proc.wait() != 0:
+            raise RuntimeError(f"La instalación de {plan['label']} falló con código {proc.returncode}.")
+    save_studio_settings({plan["setting_key"]: str(target_py)})
+    return plan

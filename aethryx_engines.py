@@ -340,8 +340,11 @@ def suggest_anatomical_points(source, *, return_confidence=False):
     import mediapipe as mp
     import numpy as np
 
-    default = Path(__file__).parent / "models" / "mediapipe" / "pose_landmarker_heavy.task"
-    model = os.environ.get("AETHRYX_MEDIAPIPE_POSE_MODEL") or default
+    from aethryx_runtime import find_model
+    default = find_model("models/mediapipe/pose_landmarker_heavy.task")
+    model = os.environ.get("AETHRYX_MEDIAPIPE_POSE_MODEL") or (str(default) if default else "")
+    if not model or not Path(model).is_file():
+        return {}
     with Image.open(source) as image:
         width, height = image.size
         rgba = image.convert("RGBA")
@@ -403,8 +406,11 @@ def suggest_anatomical_points(source, *, return_confidence=False):
 
 def suggest_facial_points(source, face_bbox=None):
     """Detect facial landmarks on the face region using local MediaPipe FaceLandmarker."""
-    default = Path(__file__).parent / "models" / "mediapipe" / "face_landmarker.task"
-    model = os.environ.get("AETHRYX_MEDIAPIPE_FACE_MODEL") or default
+    from aethryx_runtime import find_model
+    default = find_model("models/mediapipe/face_landmarker.task")
+    model = os.environ.get("AETHRYX_MEDIAPIPE_FACE_MODEL") or (str(default) if default else "")
+    if not model or not Path(model).is_file():
+        return {}
     if not Path(model).is_file():
         return {}
     try:
@@ -668,7 +674,11 @@ def prepare_character_alpha(source, output_path):
     model_path = os.environ.get("AETHRYX_SEMANTIC_SEGMENTATION_MODEL", "")
     labels_text = os.environ.get("AETHRYX_SEMANTIC_SEGMENTATION_LABELS", "")
     if not model_path or not labels_text:
-        model_path = str(Path(__file__).parent / "models" / "anime" / "isnetis.onnx")
+        from aethryx_runtime import find_model
+        resolved = find_model("models/anime/isnetis.onnx")
+        if resolved is None:
+            return {"status": "unavailable", "reason": "No se encontró models/anime/isnetis.onnx en recursos locales."}
+        model_path = str(resolved)
         labels_text = "background,character"
     os.environ["AETHRYX_SEMANTIC_SEGMENTATION_MODEL"] = model_path
     os.environ["AETHRYX_SEMANTIC_SEGMENTATION_LABELS"] = labels_text

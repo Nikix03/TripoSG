@@ -12,8 +12,10 @@ from aethryx_workers import run_worker_checked
 
 
 def default_openvino_python():
-    path = Path(__file__).resolve().parent / "external" / "openvino-runtime" / "Scripts" / "python.exe"
-    return path if path.is_file() else None
+    from aethryx_runtime import resolve_openvino_python
+
+    found = resolve_openvino_python()
+    return Path(found) if found else None
 
 
 class SegmentationBackend:
@@ -45,12 +47,17 @@ class SegmentationBackend:
         return cpu_fallback(tensor)
 
     def _isolated_run(self, tensor):
-        worker = Path(__file__).resolve().parent / "scripts" / "openvino_isnet_worker.py"
+        from aethryx_runtime import find_script, heavy_resources_root, user_data_root
+
+        worker = find_script(Path("scripts") / "openvino_isnet_worker.py") or (
+            Path(__file__).resolve().parent / "scripts" / "openvino_isnet_worker.py"
+        )
         with TemporaryDirectory(prefix="aethryx-inference-") as folder:
             input_path, output_path = (Path(folder) / name for name in ("input.npy", "output.npy"))
             np.save(input_path, tensor, allow_pickle=False)
-            local_data = Path(os.environ.get("LOCALAPPDATA") or Path.home())
-            cache = local_data / "AETHRYXStudio" / "Cache" / "OpenVINO"
+            cache = heavy_resources_root() / "Cache" / "OpenVINO"
+            if not cache.exists() and (user_data_root() / "Cache" / "OpenVINO").exists():
+                cache = user_data_root() / "Cache" / "OpenVINO"
             env = dict(os.environ, AETHRYX_OPENVINO_CACHE=str(cache))
             output = run_worker_checked([str(self.python), "-I", str(worker), str(self.model),
                                          str(input_path), str(output_path)],

@@ -22,8 +22,9 @@ def package_for_unity(avatar, output, *, hair_chains=None):
     audit = inspect_avatar_glb(avatar)
     if not audit["valid_native_glb"]:
         raise ValueError("El paquete requiere un GLB articulado válido.")
-    root = Path(__file__).resolve().parent
-    package = root / "unity" / "com.nikix.aethryx"
+    from aethryx_runtime import find_resource, find_unity_package
+    package = find_unity_package()
+    license_file = find_resource("LICENSE")
     audit_fields = ("joints", "visemes", "skinned_nodes", "triangles", "skinned_material_slots",
                     "pc_geometry_targets")
     manifest = {
@@ -61,7 +62,8 @@ def package_for_unity(avatar, output, *, hair_chains=None):
         for path in sorted(package.rglob("*")):
             if path.is_file():
                 archive.write(path, (Path("Packages") / package.name / path.relative_to(package)).as_posix())
-        archive.write(root / "LICENSE", "LICENSE")
+        if license_file.is_file():
+            archive.write(license_file, "LICENSE")
         archive.writestr("manifest.json", json.dumps(manifest, indent=2))
         archive.writestr("IMPORTAR.txt", instructions)
 

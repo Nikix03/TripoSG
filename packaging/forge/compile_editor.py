@@ -17,7 +17,23 @@ def main():
         "--workpath", str(build / "work"), "--distpath", str(build / "dist"),
         "--add-data", f"{root / 'assets' / 'genesis' / 'humanoid-base.ply'}:assets/genesis",
         "--add-data", f"{root / 'README.md'}:.",
+        "--add-data", f"{root / 'scripts'}:scripts",
+        "--add-data", f"{root / 'triposg'}:triposg",
+        "--add-data", f"{root / 'unity' / 'com.nikix.aethryx'}:unity/com.nikix.aethryx",
     ]
+    for filename in (
+        "LICENSE",
+        "NOTICE",
+        "aethryx_adaptive.py",
+        "aethryx_runtime.py",
+        "aethryx_workers.py",
+        "aethryx_reference.py",
+        "aethryx_engines.py",
+        "studio_metadata.py",
+    ):
+        candidate = root / filename
+        if candidate.is_file():
+            command.extend(("--add-data", f"{candidate}:."))
     for module in ("torch", "torchvision", "diffusers", "transformers", "mediapipe",
                    "openvino", "pymeshlab", "IPython", "PyQt5", "PySide6", "numba", "llvmlite"):
         command.extend(("--exclude-module", module))

@@ -58,6 +58,22 @@ from aethryx_avatar import (
     transform_scene_object,
 )
 
+from aethryx_runtime import (
+    diagnose_installed_environment,
+    find_model,
+    find_resource,
+    heavy_resources_root,
+    install_optional_backend,
+    plan_optional_backend_install,
+    resolve_generation_python,
+    set_heavy_resources_root,
+    set_runtime_python,
+    user_data_root,
+    validate_python_runtime,
+    worker_cwd,
+    worker_environment,
+)
+from aethryx_model_weights import ModelWeightsError, missing_model_weights
 from studio_metadata import (
     ASSISTANT_NAME,
     ENGINE_NAME,
@@ -70,8 +86,8 @@ from studio_metadata import (
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 FROZEN = getattr(sys, "frozen", False)
-PYTHON = None if FROZEN else sys.executable
-README_PATH = os.path.join(ROOT, "README.md")
+PYTHON = resolve_generation_python()
+README_PATH = str(find_resource("README.md") or os.path.join(ROOT, "README.md"))
 ACCENT = "#ff268f"
 CYAN = "#00d9ff"
 GOLD = "#d6b766"
@@ -93,8 +109,16 @@ class AethryxStudio(tk.Tk):
         self.minsize(1120, 760)
         self.configure(background=BG)
 
-        self.image_path = tk.StringVar(value=os.path.join(ROOT, "assets", "example_data", "hjswed.png"))
-        self.output_path = tk.StringVar(value=os.path.join(ROOT, "output.glb"))
+        default_image = find_resource("assets/example_data/hjswed.png") or os.path.join(
+            ROOT, "assets", "example_data", "hjswed.png"
+        )
+        default_output = (
+            str(user_data_root() / "Exports" / "output.glb")
+            if FROZEN
+            else os.path.join(ROOT, "output.glb")
+        )
+        self.image_path = tk.StringVar(value=str(default_image))
+        self.output_path = tk.StringVar(value=default_output)
         self.steps = tk.IntVar(value=50)
         self.faces = tk.IntVar(value=-1)
         self.seed = tk.IntVar(value=42)
@@ -245,6 +269,9 @@ class AethryxStudio(tk.Tk):
         file_menu.add_command(label="Crear avatar desde imagen…", command=self.create_avatar_from_image)
         file_menu.add_command(label="Preparar avatar desde proyecto revisado…", command=self.build_avatar_delivery)
         file_menu.add_command(label="Configurar TripoSR…", command=self.configure_triposr)
+        file_menu.add_command(label="Carpeta de recursos pesados…", command=self.configure_heavy_resources)
+        file_menu.add_command(label="Configurar Python de generación…", command=self.configure_external_runtime)
+        file_menu.add_command(label="Instalar backend opcional…", command=self.install_optional_backend_ui)
         file_menu.add_command(label="Perfil de recursos…", command=self.configure_resources)
         npu_menu = tk.Menu(file_menu, tearoff=False)
         for label, mode in (("Automática", "auto"), ("Preferir NPU", "prefer-npu"),
@@ -1772,25 +1799,154 @@ class AethryxStudio(tk.Tk):
                 name, free, total = (value.strip() for value in result.stdout.splitlines()[0].split(","))
                 text = f"GPU: {name} | VRAM libre {int(free) / 1024:.1f}/{int(total) / 1024:.1f} GB"
             except (OSError, subprocess.SubprocessError, IndexError, ValueError):
-                text = "GPU: estado disponible en Diagnostico de PyTorch"
-            weights = os.path.isdir(os.path.join(ROOT, "pretrained_weights", "TripoSG"))
-            text += " | pesos TripoSG descargados" if weights else " | faltan pesos TripoSG"
+                text = "GPU: estado disponible en Diagnóstico de runtime"
+            weights_marker = find_model("pretrained_weights/TripoSG/model_index.json")
+            worker_py = self._resolve_worker_python()
+            text += " | pesos TripoSG listos" if weights_marker else " | faltan pesos TripoSG"
+            text += " | worker externo listo" if worker_py else " | falta runtime externo"
             self.after(0, lambda: self.gpu_status.set(text))
 
         threading.Thread(target=inspect, daemon=True).start()
 
-    def show_diagnostics(self):
-        import torch
+    def _resolve_worker_python(self):
+        if PYTHON and not FROZEN and os.path.isfile(PYTHON):
+            return PYTHON
+        return resolve_generation_python()
 
-        cuda = torch.cuda.is_available()
-        gpu = torch.cuda.get_device_name(0) if cuda else "No detectada"
-        weights = os.path.isdir(os.path.join(ROOT, "pretrained_weights", "TripoSG"))
+    def configure_heavy_resources(self):
+        if not self._workspace_available():
+            return
+        folder = filedialog.askdirectory(
+            title="Seleccionar carpeta para modelos pesados y caché",
+            initialdir=str(heavy_resources_root()),
+            parent=self,
+        )
+        if not folder:
+            return
+        try:
+            target = set_heavy_resources_root(folder)
+            os.environ["AETHRYX_RESOURCES_DIR"] = str(target)
+        except OSError as exc:
+            messagebox.showerror("Recursos pesados", str(exc), parent=self)
+            return
+        self._refresh_system_status()
+        self.status.set(f"Carpeta de recursos configurada: {target}")
+
+    def configure_external_runtime(self):
+        if not self._workspace_available():
+            return
+        selected = filedialog.askopenfilename(
+            title="Seleccionar python.exe externo (TripoSG / CUDA)",
+            initialdir=str(heavy_resources_root()),
+            filetypes=[("Ejecutable Python", "python.exe"), ("Ejecutables", "*.exe")],
+            parent=self,
+        )
+        if not selected:
+            return
+        report = validate_python_runtime(selected, ("torch",))
+        if not report.get("valid"):
+            missing = ", ".join(report.get("missing") or ())
+            detail = report.get("reason") or (f"Faltan módulos: {missing}" if missing else "Intérprete no válido.")
+            if not messagebox.askyesno(
+                "Runtime externo incompleto",
+                f"{detail}\n\n¿Deseas guardarlo de todas formas?",
+                parent=self,
+            ):
+                return
+        try:
+            saved = set_runtime_python("runtime_python", selected)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Runtime externo", str(exc), parent=self)
+            return
+        self._refresh_system_status()
+        self.status.set(f"Runtime de generación configurado: {saved}")
+
+    def install_optional_backend_ui(self):
+        if not self._workspace_available():
+            return
+        choice = simpledialog.askstring(
+            "Instalar backend opcional",
+            "Escribe openvino-npu o generation-cuda:",
+            initialvalue="openvino-npu",
+            parent=self,
+        )
+        if not choice:
+            return
+        kind = choice.strip().casefold()
+        try:
+            plan = plan_optional_backend_install(kind)
+        except ValueError as exc:
+            messagebox.showerror("Backend opcional", str(exc), parent=self)
+            return
+        if not plan["base_python"]:
+            messagebox.showerror(
+                "Python base requerido",
+                "No se detectó un Python 3.10+ en el equipo para crear el entorno aislado.\n"
+                "Usa «Configurar Python de generación…» si ya tienes un entorno preparado.",
+                parent=self,
+            )
+            return
+        summary = (
+            f"Backend: {plan['label']}\n"
+            f"Carpeta destino: {plan['target_dir']}\n"
+            f"Python base: {plan['base_python']}\n"
+            f"Paquetes: {', '.join(plan['packages'])}\n\n"
+            "¿Confirmas la instalación aislada?"
+        )
+        if not messagebox.askyesno("Confirmar instalación", summary, parent=self):
+            return
+        self.status.set(f"Instalando {plan['label']}…")
+        self.append_log(f"Instalando backend opcional {kind} en {plan['target_dir']}...")
+
+        def worker():
+            try:
+                install_optional_backend(
+                    kind,
+                    target_dir=plan["target_dir"],
+                    base_python=plan["base_python"],
+                    on_line=lambda line: self.after(0, lambda msg=line: self.append_log(msg)),
+                )
+            except Exception as exc:
+                self.after(0, lambda err=str(exc): messagebox.showerror("Backend opcional", err, parent=self))
+                self.after(0, lambda: self.status.set("Error al instalar el backend opcional."))
+                return
+            self.after(0, self._refresh_system_status)
+            self.after(0, lambda: self.status.set(f"Backend {plan['label']} instalado y configurado."))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def show_diagnostics(self):
+        diag = diagnose_installed_environment()
+        runtimes = diag["runtimes"]
+        gen_py = runtimes.get("generation_python")
+        torch_info = "No disponible en el editor empaquetado"
+        if gen_py:
+            probe = validate_python_runtime(gen_py, ("torch", "trimesh"))
+            if probe.get("valid"):
+                torch_info = f"Python {probe.get('python')} externo con PyTorch listo"
+            else:
+                missing = ", ".join(probe.get("missing") or ())
+                torch_info = probe.get("reason") or f"Falta en runtime externo: {missing}"
+        else:
+            try:
+                import torch
+                cuda = torch.cuda.is_available()
+                gpu = torch.cuda.get_device_name(0) if cuda else "No detectada"
+                torch_info = f"PyTorch {torch.__version__} | CUDA {'sí' if cuda else 'no'} | {gpu}"
+            except ImportError:
+                pass
+        missing_text = ", ".join(diag["missing"]) if diag["missing"] else "Ninguna"
         messagebox.showinfo(
-            "Diagnostico local",
-            f"Version de PyTorch: {torch.__version__}\n"
-            f"CUDA disponible: {'si' if cuda else 'no'}\n"
-            f"GPU: {gpu}\n"
-            f"Pesos TripoSG: {'descargados' if weights else 'no descargados'}",
+            "Diagnóstico local",
+            f"Modo instalado: {'sí' if runtimes['frozen'] else 'desarrollo'}\n"
+            f"Carpeta datos: {runtimes['user_data_root']}\n"
+            f"Recursos pesados: {runtimes['heavy_resources_root']}\n"
+            f"Runtime generación: {gen_py or 'No configurado'}\n"
+            f"Runtime OpenVINO NPU: {runtimes.get('openvino_python') or 'No configurado'}\n"
+            f"Blender detectado: {runtimes.get('blender') or 'No detectado'}\n"
+            f"Motor Torch/CUDA: {torch_info}\n"
+            f"Dependencias/modelos faltantes: {missing_text}",
+            parent=self,
         )
 
     def show_about(self):
@@ -2080,9 +2236,10 @@ class AethryxStudio(tk.Tk):
 
         def worker():
             try:
-                if PYTHON is None:
-                    raise ValueError("Los motores 3D requieren un backend externo configurado.")
-                result.put((True, choose_engine(preference, options, PYTHON, ROOT)))
+                worker_py = self._resolve_worker_python()
+                if not worker_py:
+                    raise ValueError("Los motores 3D requieren un runtime Python externo configurado.")
+                result.put((True, choose_engine(preference, options, worker_py, worker_cwd())))
             except (OSError, ValueError) as exc:
                 result.put((False, str(exc)))
 
@@ -2154,10 +2311,11 @@ class AethryxStudio(tk.Tk):
         if not Path(actual).is_file() or Path(output).suffix.lower() != ".glb":
             raise ValueError("Selecciona una referencia existente y una ruta de salida GLB.")
         engine = self.engine.get()
-        if PYTHON is None:
-            raise ValueError("Los motores 3D requieren un backend externo configurado.")
+        worker_py = self._resolve_worker_python()
+        if not worker_py:
+            raise ValueError("Los motores 3D requieren un runtime Python externo configurado.")
         if resolve:
-            engine = choose_engine(engine, self.triposr_options, PYTHON, ROOT)
+            engine = choose_engine(engine, self.triposr_options, worker_py, worker_cwd())
         options = {"resolution": 128, **self.triposr_options} if engine != "triposg" else {}
         return {"image": os.path.abspath(image or actual), "output": os.path.abspath(output),
                 "settings": settings, "references": self.reference_regions, "engine": engine,
@@ -2381,8 +2539,12 @@ class AethryxStudio(tk.Tk):
         if not output.lower().endswith(".glb"):
             messagebox.showerror("Formato de salida", "La salida de generacion debe tener extension .glb.")
             return
-        if PYTHON is None or not os.path.isfile(PYTHON):
-            messagebox.showerror("Entorno no encontrado", "Esta edicion necesita un backend externo para generar modelos 3D.")
+        worker_py = self._resolve_worker_python()
+        if not worker_py or not os.path.isfile(worker_py):
+            messagebox.showerror(
+                "Entorno no encontrado",
+                "Configura un runtime Python externo (Archivo → Configurar Python de generación…) o instala el backend CUDA.",
+            )
             return
         try:
             steps, faces = self.steps.get(), self.faces.get()
@@ -2409,6 +2571,26 @@ class AethryxStudio(tk.Tk):
         except (ValueError, OSError, tk.TclError) as exc:
             messagebox.showerror("Configuración no válida", str(exc))
             return
+
+        allow_model_download = False
+        if engine == "triposg":
+            try:
+                missing_weights = missing_model_weights(skip_background_removal=True)
+            except ModelWeightsError as exc:
+                messagebox.showerror("Ruta de modelo no válida", str(exc), parent=self)
+                return
+            if missing_weights:
+                model_list = ", ".join(missing_weights)
+                if not messagebox.askyesno(
+                    "Autorizar descarga de modelos",
+                    f"Faltan los pesos de {model_list}.\n\n"
+                    "¿Autorizar su descarga ahora? Si eliges No, no se descargarán archivos "
+                    "y podrás configurar una ruta local o volver a intentarlo más tarde.",
+                    parent=self,
+                ):
+                    self.status.set("Generación cancelada; no se descargaron pesos.")
+                    return
+                allow_model_download = True
 
         matching_regions = [
             region for region in self.reference_regions if self._same_path(region["path"], image)
@@ -2517,7 +2699,11 @@ class AethryxStudio(tk.Tk):
         thread = threading.Thread(
             target=self._run_generation,
             args=(image, output, steps, faces, seed, guidance, self.cancel_event, temporary_image),
-            kwargs={"engine": engine, "engine_options": dict(engine_options)},
+            kwargs={
+                "engine": engine,
+                "engine_options": dict(engine_options),
+                "allow_model_download": allow_model_download,
+            },
             daemon=True,
         )
         thread.start()
@@ -2536,7 +2722,7 @@ class AethryxStudio(tk.Tk):
 
     def _run_generation(
         self, image, output, steps, faces, seed, guidance, cancel_event, temporary_image=None,
-        *, engine="triposg", engine_options=None
+        *, engine="triposg", engine_options=None, allow_model_download=False
     ):
         directory = os.path.dirname(output)
         temp_path = None
@@ -2552,20 +2738,19 @@ class AethryxStudio(tk.Tk):
             )
             os.close(handle)
             os.remove(temp_path)
-            command = generation_command(PYTHON, engine, image, temp_path, steps, faces, seed, guidance,
-                                         engine_options)
+            worker_py = self._resolve_worker_python()
+            if not worker_py:
+                raise RuntimeError("No hay un runtime Python externo configurado para la generación.")
+            command = generation_command(worker_py, engine, image, temp_path, steps, faces, seed, guidance,
+                                         engine_options, allow_model_download=allow_model_download)
             if cancel_event.is_set():
                 completion = self._generation_cancelled
                 return
 
-            environment = os.environ.copy()
-            policy = getattr(self, "resource_policy", None)
-            if policy is not None:
-                environment = policy.worker_environment(environment)
-            environment["PYTHONUNBUFFERED"] = "1"
+            environment = worker_environment(policy=getattr(self, "resource_policy", None))
             process = subprocess.Popen(
                 command,
-                cwd=ROOT,
+                cwd=worker_cwd(),
                 env=environment,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
@@ -2667,12 +2852,22 @@ class AethryxStudio(tk.Tk):
 
 
 def main():
+    if sys.argv[1:] == ["--diagnostico"]:
+        report = diagnose_installed_environment()
+        out = user_data_root() / "Diagnostics" / "latest.json"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        payload = json.dumps(report, ensure_ascii=False, indent=2)
+        out.write_text(payload, encoding="utf-8")
+        print(payload)
+        return
     app = AethryxStudio()
-    if FROZEN and sys.argv[1:] == ["--smoke-test"]:
+    if sys.argv[1:] == ["--smoke-test"]:
         app.withdraw()
         app.update_idletasks()
         app.destroy()
         return
+    if sys.argv[1:] == ["--open-diagnostics"]:
+        app.after(200, app.show_diagnostics)
     app.mainloop()
 
 

@@ -109,3 +109,41 @@ La caché opcional de OpenVINO se guarda en `AETHRYXStudio/Cache/OpenVINO` bajo 
 - La instalación interna usa Inno Setup 6.7.4 portable. Su descarga oficial pasó Authenticode con Pyrsys B.V. El archivo de licencia de esa versión permite el ensayo; el fabricante solicita licencia a usuarios comerciales y contempla la etapa previa a producción. [Licencia 6.7.4](https://raw.githubusercontent.com/jrsoftware/issrc/is-6_7_4/license.txt) · [Condiciones del fabricante](https://jrsoftware.org/inno-setup/purchase)
 - Los dos paquetes que figuraban sin licencia en el inventario anterior declaran BSD-2-Clause y avisos LLVM para llvmlite 0.50.0, excluido del editor, y MIT para xatlas 0.0.9, presente. Se verificaron también sus avisos en los wheels instalados. La revisión completa de redistribución del payload sigue pendiente, incluidos binarios multimedia y dependencias nativas. [llvmlite](https://github.com/numba/llvmlite/blob/v0.50.0/LICENSE) · [xatlas](https://pypi.org/project/xatlas/0.0.9/)
 - Para inventariar la compilación real, usa `python -m scripts.forge_inventory --version 0.1.0-prealpha.1 --commit <sha-completo> --payload <carpeta-onedir> --output <ruta-nueva.json>`. El comando genera SHA-256 por archivo y rechaza pesos, proyectos y rutas privadas conocidas.
+
+## AETHRYX — Operation Rescue (29 de noviembre de 2026)
+
+### Estado recuperado de Git
+
+- El worktree de esta auditoría está en `antigravity/overdrive`, HEAD local `c75665a516732eb7fb33a1d9a2826e5d41bb095a`. Conserva un commit local sobre el checkpoint: `c75665a` (prueba del bundle CA público del inventario Forge).
+- `codex/development` y `fork/codex/development` permanecen en `019dcb56ae1fe59fae21d84e8054d2cf522d315b`, también confirmado como HEAD remoto. No hay commits remotos posteriores.
+- No hay stashes. Antes de esta auditoría, el avance local tenía 13 archivos de código modificados y dos nuevos: `aethryx_blender.py`, `aethryx_delivery.py`, `aethryx_engines.py`, `aethryx_inference_backend.py`, `aethryx_preflight.py`, `aethryx_profiles.py`, `aethryx_reference.py`, `aethryx_sentinel.py`, `app.py`, `packaging/forge/compile_editor.py`, `packaging/forge/internal.iss`, `scripts/inference_triposg.py`, `studio_project.py`, `aethryx_runtime.py` y `tests/test_aethryx_runtime.py`. Esta auditoría también actualizó `AETHRYX_AGENT_HANDOFF.md` y `AETHRYX_STATUS.md`; ahora el worktree tiene 15 archivos modificados y dos nuevos.
+- Estos cambios permanecen en la rama separada `antigravity/overdrive`, sin publicar. Git no registra autoría de los cambios sin commit; su atribución a Gemini/Antigravity no se puede confirmar solo con el worktree.
+- Otros worktrees: el worktree de integración está limpio en `copilot/development` (`8cc80fd`, nueve commits detrás de su upstream); `copilot-prewarm-musical-guide` está limpio y detached en `fc5c409`.
+
+### Avance inspeccionado
+
+- Se añadió `aethryx_runtime.py` para resolver recursos, modelos, rutas de datos de usuario, intérpretes externos, diagnósticos y backends opcionales. `app.py` incorpora configuración de recursos/runtime, instalación con confirmación y diagnósticos para el editor empaquetado.
+- Los cambios conectan el empaquetado con workers externos, scripts, modelos, paquete Unity y almacenamiento de Sentinel, proyectos y caché OpenVINO. Forge ahora incluye esos recursos en la compilación del editor y amplía el instalador interno.
+- No hay cambios nuevos en el motor adaptativo, Phoenix/Hub ni en la interfaz KIRIA. Sentinel solo cambia la ruta de sus datos. La integración completa de workers en el editor empaquetado y la matriz física ampliada del Adaptive Engine siguen pendientes.
+
+### Forge y artefactos locales
+
+- Sí se compiló un instalador: `external/forge-build/installer/AETHRYX-Studio-Internal-0.1.0-prealpha.1-x64.exe` (195.899.621 bytes; SHA-256 `4563283E9D292BE39DF2D5154AAF7A78615EEF8490972A772C1563B7D83C95B0`).
+- También existe el editor onedir en `external/forge-build/editor/dist/AETHRYXStudio`. El manifiesto declara la versión `0.1.0-prealpha.1`, `redistribution_review=pending` y commit de payload `019dcb56ae1fe59fae21d84e8054d2cf522d315b`.
+- PyInstaller e Inno Setup registran compilación exitosa. Los logs locales registran instalación, reparación y desinstalación exitosas; la desinstalación tuvo un reintento de limpieza de directorio. La compilación no valida los cambios de trabajo actuales: sus artefactos son anteriores a las modificaciones locales de `compile_editor.py` e `internal.iss`. `external/forge-runtime` y `external/forge-build` son recursos locales ignorados y se conservaron.
+
+### Verificación y pendientes
+
+- `.\.venv\Scripts\python.exe -m unittest discover -s tests`: 162 pruebas aprobadas, cero fallidas.
+- `git diff --check`: sin errores; Git solo avisa que normalizaría LF a CRLF en dos archivos.
+- Riesgo encontrado para corregir y cubrir antes de publicar: `scripts/inference_triposg.py` pasa el resultado de `find_model(...)` directamente a `Path(...)`. Si no existe un modelo local y no se define la variable de entorno, `find_model` devuelve `None` y el worker falla antes de descargar los pesos.
+- Revisar ese caso con una prueba enfocada; reconstruir el editor e instalador desde este estado; comprobar el smoke test y los workers externos en instalación limpia; completar la revisión de redistribución del payload. No publicar los cambios pendientes hasta resolver y validar estos puntos.
+- Phoenix/Hub, Sentinel Intelligence y la matriz física ampliada de Adaptive Engine continúan en la lista de trabajo pendiente. NPU/OpenVINO conserva la evidencia física ya registrada arriba; los cambios rescatados no aportan una nueva medición de inferencia.
+
+## Operation Forge Rescue Final — recuperación y corrección de pesos
+
+- Se corrigió el caso `Path(None)` con resolución de rutas TripoSG/RMBG, validación de directorios y marcadores, rechazo seguro cuando falta autorización y errores recuperables para fallos de red. Studio pide consentimiento explícito; CLI solo permite descargar con `--allow-model-download`. Las pruebas usan un downloader simulado; no descargan pesos.
+- Regresión: seis pruebas nuevas cubren pesos existentes, rutas configuradas e inválidas, ausencia/rechazo, consentimiento, fallo offline y propagación del permiso al worker. Suite total: 168 aprobadas, cero fallidas. El CLI también se probó con Hub en modo offline y una carpeta de pesos vacía; devolvió error de modelo ausente sin crear archivos.
+- La auditoría de archivos cambiados no encontró credenciales, imágenes, pesos, rutas personales ni binarios de compilación. Los pesos TripoSG existentes y el instalador anterior permanecen locales e ignorados.
+- Se incrementó la revisión interna a `0.1.0-prealpha.2`. El entorno local no tiene `ISCC.exe`; no se instaló Inno Setup ni otra dependencia. El instalador anterior `0.1.0-prealpha.1` no se sobrescribe. La reconstrucción del editor y el inventario del payload quedan pendientes de generar desde el commit de código.
+- La validación en máquina limpia y las pruebas actuales de instalación, apertura/exportación en el empaquetado, reparación y desinstalación permanecen pendientes. No se publica ningún ejecutable. La publicación del branch de rescate depende de completar el checkpoint de código y documentos; el compilador de instaladores continúa bloqueado por la restricción de no instalar dependencias.

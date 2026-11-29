@@ -67,8 +67,8 @@ def recovery_path(project):
 
 
 def unsaved_recovery_directory():
-    local = os.environ.get("LOCALAPPDATA")
-    return (Path(local) if local else Path.home() / ".cache") / "AETHRYXStudio" / "Recovery"
+    from aethryx_runtime import user_data_root
+    return user_data_root() / "Recovery"
 
 
 def unsaved_recovery_path():
