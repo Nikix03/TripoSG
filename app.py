@@ -45,7 +45,7 @@ from studio_project import (
 from aethryx_engines import engine_catalog, prepare_character_alpha
 from aethryx_tools import analyze_project_diagnostics, execute_tool, tool_catalog
 from aethryx_viewer import viewer_catalog
-from aethryx_adaptive import adaptive_plan_dict, build_adaptive_plan
+from aethryx_adaptive import RESOURCE_PRESETS, ResourcePolicy, adaptive_plan_dict, build_adaptive_plan
 from aethryx_avatar import (
     analyze_mesh_symmetry,
     build_avatar_scene_graph,
@@ -115,6 +115,12 @@ class AethryxStudio(tk.Tk):
             config = {}
         if not isinstance(config, dict):
             config = {}
+        self.resource_policy = None
+        if isinstance(config.get("resources"), dict):
+            try:
+                self.resource_policy = ResourcePolicy(**config["resources"])
+            except (TypeError, ValueError):
+                pass
         preference = config.get("preference")
         self.engine = tk.StringVar(value=preference if preference in ENGINES else "triposg")
         options = config.get("triposr")
@@ -227,6 +233,7 @@ class AethryxStudio(tk.Tk):
         file_menu.add_command(label="Crear avatar desde imagen…", command=self.create_avatar_from_image)
         file_menu.add_command(label="Preparar avatar desde proyecto revisado…", command=self.build_avatar_delivery)
         file_menu.add_command(label="Configurar TripoSR…", command=self.configure_triposr)
+        file_menu.add_command(label="Perfil de recursos…", command=self.configure_resources)
         file_menu.add_command(label="Guardar proyecto", accelerator="Ctrl+S", command=self.save_current_project)
         file_menu.add_command(label="Guardar proyecto como...", command=lambda: self.save_current_project(True))
         file_menu.add_separator()
@@ -1885,9 +1892,50 @@ class AethryxStudio(tk.Tk):
         self.log.configure(state="disabled")
         self.log_line_count = 0
 
+    def configure_resources(self):
+        if not self._workspace_available():
+            return
+        answer = simpledialog.askstring(
+            "Perfil de recursos",
+            "Escribe eco, equilibrado, rendimiento, personalizado o predeterminado.",
+            parent=self,
+        )
+        if answer is None:
+            return
+        choice = answer.strip().casefold()
+        policy = RESOURCE_PRESETS.get(choice)
+        if choice == "personalizado":
+            values = simpledialog.askstring(
+                "Perfil personalizado",
+                "Presupuesto VRAM, reserva VRAM, hilos CPU y RAM libre mínima. Separa con espacios.",
+                initialvalue="8 1 4 4", parent=self,
+            )
+            if values is None:
+                return
+            try:
+                budget, reserve, threads, ram = values.split()
+                policy = ResourcePolicy(float(budget), float(reserve), int(threads), float(ram))
+            except ValueError as exc:
+                messagebox.showerror("Perfil de recursos", str(exc), parent=self)
+                return
+        elif policy is None and choice != "predeterminado":
+            messagebox.showerror("Perfil de recursos", "Selecciona uno de los perfiles indicados.", parent=self)
+            return
+        previous = self.resource_policy
+        self.resource_policy = policy
+        try:
+            self._save_engine_preferences()
+        except OSError as exc:
+            self.resource_policy = previous
+            messagebox.showerror("Perfil de recursos", str(exc), parent=self)
+            return
+        self.status.set(f"Perfil para el próximo worker: {choice}.")
+
     def _save_engine_preferences(self):
+        resources = vars(self.resource_policy) if self.resource_policy is not None else None
         save_engine_settings(self.engine_settings_path,
-                             {"preference": self.engine.get(), "triposr": self.triposr_options})
+                             {"preference": self.engine.get(), "triposr": self.triposr_options,
+                              "resources": resources})
 
     def resolve_engine_async(self, preference, options, complete, parent=None):
         if self.engine_probe_active:
@@ -2376,6 +2424,9 @@ class AethryxStudio(tk.Tk):
                 return
 
             environment = os.environ.copy()
+            policy = getattr(self, "resource_policy", None)
+            if policy is not None:
+                environment = policy.worker_environment(environment)
             environment["PYTHONUNBUFFERED"] = "1"
             process = subprocess.Popen(
                 command,

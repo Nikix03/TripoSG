@@ -6,7 +6,7 @@ Omega sigue siendo la base artística y de avatares. Pre-Alpha 0.1 mantiene sus 
 |---|---|---|
 | Inventario Adaptive Engine | Parcial. CPU, RAM, almacenamiento, adaptadores Windows e inventario NVIDIA comprobados | Distinguir memoria dedicada y compartida, validar AMD e Intel en equipos reales y registrar sensores cuando existan |
 | NPU y backends | Intel AI Boost enumerado. OpenVINO ausente. CUDA y ONNX CPU comprobados | Ejecutar un modelo real en NPU con atribución del dispositivo. Verificar fallback y comparar calidad, latencia y recursos |
-| Recursos | Límite optativo del allocator PyTorch y reserva inicial | Perfiles ecológico, equilibrado, rendimiento y personalizado. Límites por backend, telemetría por proceso, pausa, cancelación y recuperación |
+| Recursos | Perfiles persistentes y límite optativo del allocator PyTorch | Perfiles ecológico, equilibrado, rendimiento y personalizado. Límites por backend, telemetría por proceso, pausa, cancelación y recuperación |
 | Compatibilidad | Simulación de presupuestos 4/6/8/12 GiB en RTX 5070 | Matriz física de motores y precisiones, incluida CPU sin GPU dedicada y 16/24 GiB. Mantener edición y exportación sin generación |
 | Diagnóstico y feedback | Diagnóstico local de entorno y registros Omega | SQLite privado, huellas de errores, consentimiento, sanitización, retención y borrado, exportación revisada |
 | Instalación Windows x64 | Pendiente | Comparar empaquetado y licencias, probar instalador sin desarrollo previo y preservar proyectos al reparar o desinstalar |
@@ -27,3 +27,5 @@ Repite con 6, 8 y 12. La sonda verifica un cálculo CUDA, ISNet con ONNX Runtime
 Para un proceso de generación, configura `AETHRYX_CUDA_BUDGET_GIB` y opcionalmente `AETHRYX_CUDA_RESERVE_GIB` antes del lanzamiento. El límite afecta al allocator de PyTorch del worker. La reserva se calcula al inicio y los demás procesos pueden cambiar de consumo durante la inferencia.
 
 Consulta la [configuración oficial de OpenVINO en Intel NPU](https://docs.openvino.ai/2026/get-started/install-openvino/configurations/configurations-intel-npu.html). Las instalaciones de runtime y controladores requieren autorización.
+
+En Studio, abre **Archivo → Perfil de recursos**. Se aplican el presupuesto, la reserva e hilos del próximo worker y se comprueba la RAM libre al admitir el trabajo. Quedan pendientes los controles de FPS, NPU, concurrencia ajustable y pausas de cola.

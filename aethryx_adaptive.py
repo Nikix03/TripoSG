@@ -229,6 +229,44 @@ def benchmark_dict(result):
     return asdict(result)
 
 
+@dataclass(frozen=True)
+class ResourcePolicy:
+    budget_gib: float
+    reserve_gib: float
+    cpu_threads: int
+    minimum_available_ram_gib: float
+
+    def __post_init__(self):
+        if (not 0 < self.budget_gib <= 256 or not 0 <= self.reserve_gib < 256
+                or not 1 <= self.cpu_threads <= 256 or not 0 <= self.minimum_available_ram_gib <= 256):
+            raise ValueError("Perfil de recursos fuera de rango.")
+
+    def worker_environment(self, base):
+        return {**base, "AETHRYX_CUDA_BUDGET_GIB": str(self.budget_gib),
+                "AETHRYX_CUDA_RESERVE_GIB": str(self.reserve_gib),
+                "AETHRYX_MIN_FREE_RAM_GIB": str(self.minimum_available_ram_gib),
+                "OMP_NUM_THREADS": str(self.cpu_threads), "MKL_NUM_THREADS": str(self.cpu_threads),
+                "AETHRYX_CPU_THREADS": str(self.cpu_threads)}
+
+
+RESOURCE_PRESETS = {
+    "eco": ResourcePolicy(4, 1.5, 2, 3),
+    "equilibrado": ResourcePolicy(8, 1, 4, 4),
+    "rendimiento": ResourcePolicy(12, 1, 8, 4),
+}
+
+
+def configure_worker_cpu(torch):
+    minimum = float(os.environ.get("AETHRYX_MIN_FREE_RAM_GIB", "0"))
+    if minimum:
+        import psutil
+        if psutil.virtual_memory().available < minimum * 1024**3:
+            raise ValueError("Trabajo aplazado por memoria RAM disponible insuficiente. Reintenta cuando se libere memoria.")
+    threads = os.environ.get("AETHRYX_CPU_THREADS")
+    if threads:
+        torch.set_num_threads(int(threads))
+
+
 def configure_cuda_worker(torch, device, *, budget_gib=None, reserve_gib=None):
     """Limit only PyTorch's caching allocator in the current worker."""
     if budget_gib is None:

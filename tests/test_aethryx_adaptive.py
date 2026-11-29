@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import Mock
 
-from aethryx_adaptive import configure_cuda_worker
+from aethryx_adaptive import RESOURCE_PRESETS, ResourcePolicy, configure_cuda_worker
 from pathlib import Path
 
 from aethryx_adaptive import (
@@ -74,3 +74,13 @@ class ResourceBudgetTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             configure_cuda_worker(torch, "cuda", budget_gib=4, reserve_gib=1)
         torch.cuda.set_per_process_memory_fraction.assert_not_called()
+
+    def test_worker_policy_overrides_only_child_configuration(self):
+        original = {"KEEP": "on", "OMP_NUM_THREADS": "8"}
+        child = RESOURCE_PRESETS["eco"].worker_environment(original)
+        self.assertEqual(child["OMP_NUM_THREADS"], "2")
+        self.assertEqual(child["AETHRYX_CUDA_BUDGET_GIB"], "4")
+        self.assertEqual(child["KEEP"], "on")
+        self.assertEqual(original["OMP_NUM_THREADS"], "8")
+        with self.assertRaises(ValueError):
+            ResourcePolicy(8, 1, 0, 4)

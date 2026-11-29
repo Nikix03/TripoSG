@@ -17,7 +17,7 @@ from triposg.pipelines.pipeline_triposg import TripoSGPipeline
 from image_process import prepare_image
 from briarmbg import BriaRMBG
 from aethryx_adaptive import (
-    build_adaptive_plan, configure_cuda_worker,
+    build_adaptive_plan, configure_cuda_worker, configure_worker_cpu,
     clear_cuda_memory,
     unload_models,
 )
@@ -104,6 +104,7 @@ if __name__ == "__main__":
             "la generación se deshabilita por RAM inferior a 8 GiB."
         )
 
+    configure_worker_cpu(torch)
     if device.startswith("cuda"):
         limits = configure_cuda_worker(torch, torch.device(device))
         if limits:

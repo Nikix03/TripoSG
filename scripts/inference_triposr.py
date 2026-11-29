@@ -45,7 +45,7 @@ def main():
     if not torch.cuda.is_available():
         parser.error("CUDA is required for this runner")
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from aethryx_adaptive import build_adaptive_plan, configure_cuda_worker
+    from aethryx_adaptive import build_adaptive_plan, configure_cuda_worker, configure_worker_cpu
 
     plan = build_adaptive_plan(engine_id="triposr")
     if not plan.profile.generation_enabled:
@@ -77,6 +77,7 @@ def main():
         torch.ones(1, device="cuda").sum().item()
         print(torch.cuda.get_device_name())
         return
+    configure_worker_cpu(torch)
     limits = configure_cuda_worker(torch, torch.device("cuda"))
     torch.manual_seed(args.seed)
     torch.cuda.reset_peak_memory_stats()
