@@ -123,7 +123,8 @@ def segment_see_through_v2(image_path, size, python, source, checkpoint, *, canc
                               encoding="utf-8", errors="replace", creationflags=flags) as child:
             while True:
                 if cancelled.is_set():
-                    child.kill()
+                    from aethryx_workers import terminate_worker
+                    terminate_worker(child)
                     child.communicate()
                     return None
                 try:

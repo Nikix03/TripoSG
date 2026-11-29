@@ -6,7 +6,7 @@ Omega sigue siendo la base artística y de avatares. Pre-Alpha 0.1 mantiene sus 
 |---|---|---|
 | Inventario Adaptive Engine | Parcial. CPU, RAM, almacenamiento, adaptadores Windows e inventario NVIDIA comprobados | Distinguir memoria dedicada y compartida, validar AMD e Intel en equipos reales y registrar sensores cuando existan |
 | NPU y backends | Intel AI Boost enumerado. OpenVINO ausente. CUDA y ONNX CPU comprobados | Ejecutar un modelo real en NPU con atribución del dispositivo. Verificar fallback y comparar calidad, latencia y recursos |
-| Recursos | Perfiles persistentes y límite optativo del allocator PyTorch | Perfiles ecológico, equilibrado, rendimiento y personalizado. Límites por backend, telemetría por proceso, pausa, cancelación y recuperación |
+| Recursos | Perfiles persistentes, límite de allocator y cancelación de workers verificada | Perfiles ecológico, equilibrado, rendimiento y personalizado. Límites por backend, telemetría por proceso, pausa, cancelación y recuperación |
 | Compatibilidad | Simulación de presupuestos 4/6/8/12 GiB en RTX 5070 | Matriz física de motores y precisiones, incluida CPU sin GPU dedicada y 16/24 GiB. Mantener edición y exportación sin generación |
 | Diagnóstico y feedback | SQLite local con consentimiento, agrupación, consulta y exportación revisada | SQLite privado, huellas de errores, consentimiento, sanitización, retención y borrado, exportación revisada |
 | Instalación Windows x64 | Pendiente | Comparar empaquetado y licencias, probar instalador sin desarrollo previo y preservar proyectos al reparar o desinstalar |

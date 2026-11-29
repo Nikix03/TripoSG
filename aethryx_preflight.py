@@ -47,9 +47,10 @@ def probe_inference():
         interpreter = os.environ.get("AETHRYX_OPENVINO_PYTHON")
         if interpreter:
             worker = Path(__file__).resolve().parent / "scripts" / "openvino_isnet_worker.py"
-            child = subprocess.run([interpreter, "-I", str(worker), "--probe"],
-                                   capture_output=True, text=True, check=True, timeout=90)
-            result = json.loads(child.stdout)
+            from aethryx_workers import run_worker_checked
+            output = run_worker_checked([interpreter, "-I", str(worker), "--probe"],
+                                        text=True, timeout=90)
+            result = json.loads(output)
             devices = result["devices"]
             if not devices or any(not device.startswith("NPU") for device in devices):
                 raise ValueError("La ejecución no fue atribuida a NPU.")

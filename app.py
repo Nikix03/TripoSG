@@ -34,6 +34,7 @@ from kiria_dialog import KiriaDialog
 from aethryx_jobs import ComponentJobs
 from aethryx_blender import export_with_blender, find_blender
 from aethryx_reference import named_reference_views
+from aethryx_workers import terminate_worker
 from aethryx_feedback import CATEGORIES, FINDINGS, LocalFeedback, classify_worker_error
 from aethryx_delivery import DELIVERY_STAGES, DeliveryCancelled, build_reviewed_delivery
 from aethryx_generation import ENGINES, TRIPOSR_FILES, choose_engine, generation_command, save_engine_settings
@@ -2454,7 +2455,7 @@ class AethryxStudio(tk.Tk):
         process = self.generation_process
         if process is not None and process.poll() is None:
             try:
-                process.terminate()
+                terminate_worker(process)
             except OSError as exc:
                 self.append_log(f"No se pudo cancelar el proceso: {exc}")
         self.status.set("Cancelando generacion...")
@@ -2502,7 +2503,7 @@ class AethryxStudio(tk.Tk):
             )
             self.generation_process = process
             if cancel_event.is_set() and process.poll() is None:
-                process.terminate()
+                terminate_worker(process)
             recent_output = deque(maxlen=40)
             for line in process.stdout:
                 recent_output.append(line)

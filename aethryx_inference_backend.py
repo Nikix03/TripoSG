@@ -8,6 +8,8 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 
+from aethryx_workers import run_worker_checked
+
 
 class SegmentationBackend:
     def __init__(self, model, *, mode=None, python=None):
@@ -36,11 +38,11 @@ class SegmentationBackend:
         with TemporaryDirectory(prefix="aethryx-inference-") as folder:
             input_path, output_path = (Path(folder) / name for name in ("input.npy", "output.npy"))
             np.save(input_path, tensor, allow_pickle=False)
-            process = subprocess.run([str(self.python), "-I", str(worker), str(self.model),
-                                      str(input_path), str(output_path)], capture_output=True, check=True,
+            output = run_worker_checked([str(self.python), "-I", str(worker), str(self.model),
+                                         str(input_path), str(output_path)],
                                      timeout=180, text=True,
                                      creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            report = json.loads(process.stdout)
+            report = json.loads(output)
             devices = report.get("devices")
             result = np.load(output_path, allow_pickle=False)
             if (not isinstance(devices, list) or not devices
