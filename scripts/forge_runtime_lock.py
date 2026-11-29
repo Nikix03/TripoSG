@@ -7,7 +7,7 @@ import re
 from urllib.parse import unquote, urlsplit
 
 
-OFFICIAL_WHEEL_HOSTS = {"files.pythonhosted.org", "download.pytorch.org"}
+OFFICIAL_WHEEL_HOSTS = {"files.pythonhosted.org", "download.pytorch.org", "download-r2.pytorch.org"}
 
 
 def candidate_lock(reports, runtime, python, audit=()):

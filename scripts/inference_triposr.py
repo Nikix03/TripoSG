@@ -3,12 +3,42 @@
 import argparse
 import json
 from pathlib import Path
+import re
 import sys
 import time
 from types import ModuleType
 
 import numpy as np
 from PIL import Image
+
+
+_VIT_RENAMES = {
+    "attention.attention.query": "attention.q_proj",
+    "attention.attention.key": "attention.k_proj",
+    "attention.attention.value": "attention.v_proj",
+    "attention.output.dense": "attention.o_proj",
+    "intermediate.dense": "mlp.fc1",
+    "output.dense": "mlp.fc2",
+    "layernorm_before": "layernorm_before",
+    "layernorm_after": "layernorm_after",
+}
+
+
+def adapt_vit_checkpoint(state, expected):
+    """Translate ViT encoder keys only when the installed ViT uses the new names."""
+    updated = {}
+    for key, tensor in state.items():
+        target = key
+        if key not in expected:
+            match = re.fullmatch(r"image_tokenizer\.model\.encoder\.layer\.(\d+)\.(.+)\.(weight|bias)", key)
+            if match and match[2] in _VIT_RENAMES:
+                candidate = f"image_tokenizer.model.layers.{match[1]}.{_VIT_RENAMES[match[2]]}.{match[3]}"
+                if candidate in expected:
+                    target = candidate
+        if target in updated:
+            raise ValueError(f"Conflicting ViT checkpoint key: {target}")
+        updated[target] = tensor
+    return updated
 
 
 def extract_cpu_surface(level, iso):
@@ -83,7 +113,9 @@ def main():
     torch.cuda.reset_peak_memory_stats()
     start = time.perf_counter()
     model = TSR(config)
-    model.load_state_dict(torch.load(args.checkpoint, map_location="cpu", weights_only=True))
+    state = torch.load(args.checkpoint, map_location="cpu", weights_only=True)
+    model.load_state_dict(adapt_vit_checkpoint(state, model.state_dict()))
+    del state
     model.renderer.set_chunk_size(8192)
     model.eval().to("cuda")
     torch.cuda.synchronize()
