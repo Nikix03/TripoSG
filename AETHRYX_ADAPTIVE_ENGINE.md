@@ -73,3 +73,11 @@ tiempo, calidad visual, VRAM pico, VRAM final, caras, vértices, fallos y OOM.
   hasta completar el avatar humanoide VRChat.
 - TripoSG no expone `model_cpu_offload_seq`; el CPU offload y la carga secuencial
   no se aplican al pipeline personalizado hasta que el motor declare soporte.
+
+## AETHRYX Foundation
+
+- El inventario verificó un Intel Core Ultra 7 265KF, 20 hilos lógicos, 31,63 GiB de RAM, NVIDIA RTX 5070 con 12.227 MiB dedicados y controlador 621.40. PnP enumeró Intel AI Boost con controlador INF local y no reportó una GPU integrada presente. La enumeración no prueba ejecución NPU.
+- Se ejecutó un cálculo real PyTorch CUDA y una inferencia ISNet CPU en ONNX Runtime. OpenVINO falta en el entorno actual. No se instalaron paquetes ni controladores. La sonda es opcional y el diagnóstico normal no ejecuta inferencia.
+- Los workers TripoSG y TripoSR aceptan un límite optativo del allocator CUDA. Los ensayos de 4, 6, 8 y 12 GiB en la RTX 5070 rechazaron una petición sobredimensionada y ejecutaron un cálculo posterior. Los límites efectivos fueron 4.096, 6.144, 8.192 y 10.011 MiB por la reserva de 1 GiB y el espacio libre observado. Son simulaciones de presupuesto en una GPU física, sin certificar tarjetas inferiores ni las de 16/24 GiB.
+- PnP reportó Intel AI Boost iniciado con controlador 32.0.100.4239. TripoSR completó una inferencia real bajo tope de 4.096 MiB en la RTX 5070. Resolución 96, semilla 42, 18.000 caras, pico asignado de 1.867,54 MiB y 2.006 MiB reservados. Carga, predicción y extracción tardaron 32,61 s en total. El recorte y el GLB permanecen locales. El modelo ejecutó en CUDA con extracción en CPU.
+- Bloque de inventario y allocator validado con 138 aprobadas, cero fallidas y cero omitidas.

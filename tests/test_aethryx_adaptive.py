@@ -1,4 +1,7 @@
 import unittest
+from unittest.mock import Mock
+
+from aethryx_adaptive import configure_cuda_worker
 from pathlib import Path
 
 from aethryx_adaptive import (
@@ -54,3 +57,20 @@ class AdaptiveEngineTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class ResourceBudgetTests(unittest.TestCase):
+    def test_cuda_budget_respects_available_memory_and_reserve(self):
+        torch = Mock()
+        gib = 1024**3
+        torch.cuda.current_device.return_value = 0
+        torch.cuda.mem_get_info.return_value = (7 * gib, 12 * gib)
+        limits = configure_cuda_worker(torch, "cuda", budget_gib=8, reserve_gib=2)
+        self.assertEqual(limits["allocator_ceiling_mib"], 5 * 1024)
+        torch.cuda.set_per_process_memory_fraction.assert_called_once_with(5 / 12, 0)
+
+    def test_cuda_budget_rejects_insufficient_headroom(self):
+        torch = Mock()
+        torch.cuda.mem_get_info.return_value = (1024**3, 12 * 1024**3)
+        with self.assertRaises(ValueError):
+            configure_cuda_worker(torch, "cuda", budget_gib=4, reserve_gib=1)
+        torch.cuda.set_per_process_memory_fraction.assert_not_called()

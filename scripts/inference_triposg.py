@@ -17,7 +17,7 @@ from triposg.pipelines.pipeline_triposg import TripoSGPipeline
 from image_process import prepare_image
 from briarmbg import BriaRMBG
 from aethryx_adaptive import (
-    build_adaptive_plan,
+    build_adaptive_plan, configure_cuda_worker,
     clear_cuda_memory,
     unload_models,
 )
@@ -103,6 +103,11 @@ if __name__ == "__main__":
             "AETHRYX Adaptive Engine: modo edición básica activa; "
             "la generación se deshabilita por RAM inferior a 8 GiB."
         )
+
+    if device.startswith("cuda"):
+        limits = configure_cuda_worker(torch, torch.device(device))
+        if limits:
+            print("AETHRYX CUDA allocator:", limits, flush=True)
 
     # download pretrained weights
     triposg_weights_dir = "pretrained_weights/TripoSG"

@@ -8,3 +8,5 @@
 - Preserva la malla original al procesar copias. Conserva escala, ejes y transformaciones de instancia. Distingue componentes topológicos de partes anatómicas confirmadas.
 - Registra capacidades según la evidencia. Documenta entradas, parámetros, tiempos, VRAM y resultados cuando ejecutes inferencia. Verifica licencias de código, pesos y activos antes de distribuirlos.
 - Ejecuta `.\.venv\Scripts\python.exe -m unittest discover -s tests`. Actualiza `AETHRYX_STATUS.md` con verificaciones, errores y trabajo pendiente. Publica cambios validados en el fork de Nikix03.
+
+- Foundation amplía el alcance permanente a distribución, compatibilidad, observabilidad y mantenimiento. Conserva los criterios de Omega y registra la aprobación de distribución por separado. Aplica diagnósticos locales por defecto, consentimiento y sanitización de informes, actualizaciones autenticadas y pruebas reproducibles. Consulta `AETHRYX_FOUNDATION.md`.

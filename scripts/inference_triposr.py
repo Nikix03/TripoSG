@@ -45,7 +45,7 @@ def main():
     if not torch.cuda.is_available():
         parser.error("CUDA is required for this runner")
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from aethryx_adaptive import build_adaptive_plan
+    from aethryx_adaptive import build_adaptive_plan, configure_cuda_worker
 
     plan = build_adaptive_plan(engine_id="triposr")
     if not plan.profile.generation_enabled:
@@ -77,6 +77,7 @@ def main():
         torch.ones(1, device="cuda").sum().item()
         print(torch.cuda.get_device_name())
         return
+    limits = configure_cuda_worker(torch, torch.device("cuda"))
     torch.manual_seed(args.seed)
     torch.cuda.reset_peak_memory_stats()
     start = time.perf_counter()
@@ -102,7 +103,7 @@ def main():
     with args.output.open("xb") as destination:
         destination.write(mesh.export(file_type="glb"))
     print(json.dumps({
-        "device": torch.cuda.get_device_name(), "resolution": args.resolution, "seed": args.seed,
+        "device": torch.cuda.get_device_name(), "allocator_limits": limits, "resolution": args.resolution, "seed": args.seed,
         "profile_vram_gib": plan.profile.target_vram_gib, "precision": plan.profile.dtype,
         "foreground_ratio": .85, "chunk_size": 8192, "load_seconds": loaded - start,
         "predict_seconds": predicted - loaded, "extract_and_write_seconds": time.perf_counter() - predicted,

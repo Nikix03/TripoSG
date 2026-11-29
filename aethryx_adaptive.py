@@ -1,6 +1,9 @@
 """AETHRYX Adaptive Engine: hardware-aware generation plans."""
 from dataclasses import asdict, dataclass
+import csv
 import os
+import platform
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -13,6 +16,13 @@ class HardwareSnapshot:
     cpu_count: int
     gpu_name: str | None
     storage_free_gib: float
+    cpu_name: str = ""
+    ram_available_gib: float | None = None
+    cpu_utilization_percent: float | None = None
+    process_rss_mib: float | None = None
+    displays: tuple = ()
+    accelerators: tuple = ()
+    nvidia_adapters: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -48,49 +58,90 @@ class AdaptiveBenchmark:
     status: str
 
 
+def _query(command):
+    try:
+        return subprocess.check_output(command, stderr=subprocess.DEVNULL, text=True,
+                                       errors="replace", timeout=6,
+                                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (subprocess.SubprocessError, OSError):
+        return ""
+
+
+def _windows_devices(device_class):
+    result = []
+    for block in re.split(r"\n\s*\n", _query(["pnputil", "/enum-devices", "/connected", "/class", device_class])):
+        values = {}
+        for line in block.splitlines():
+            label, sep, value = line.partition(":")
+            if sep:
+                key = label.strip().casefold()
+                if key.startswith(("device description", "descripci")):
+                    values["name"] = value.strip()
+                elif key in {"manufacturer name", "nombre del fabricante", "manufacturer", "fabricante"}:
+                    values["vendor"] = value.strip()
+                elif key in {"driver name", "nombre del controlador"}:
+                    values["driver_inf"] = value.strip()
+        if values.get("name"):
+            result.append(values)
+    return tuple(result)
+
+
+def _cpu_name():
+    if os.name == "nt":
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                                r"HARDWARE\DESCRIPTION\System\CentralProcessor\0") as key:
+                return winreg.QueryValueEx(key, "ProcessorNameString")[0].strip()
+        except OSError:
+            pass
+    return platform.processor()
+
+
+def _nvidia_adapters():
+    executable = shutil.which("nvidia-smi")
+    if not executable:
+        return ()
+    columns = ("name", "memory.total", "memory.free", "driver_version", "temperature.gpu", "utilization.gpu")
+    output = _query([executable, "--query-gpu=" + ",".join(columns), "--format=csv,noheader,nounits"])
+
+    def number(value):
+        try:
+            return float(value)
+        except ValueError:
+            return None
+
+    return tuple({"name": row[0].strip(), "vram_total_mib": number(row[1]), "vram_free_mib": number(row[2]),
+                  "driver_version": row[3].strip(), "temperature_c": number(row[4]),
+                  "compute_utilization_percent": number(row[5])}
+                 for row in csv.reader(output.splitlines(), skipinitialspace=True) if len(row) == len(columns))
+
+
 def detect_hardware():
-    ram_gib = 0.0
+    ram_gib = 0.
+    available = cpu_utilization = process_rss = None
     try:
         import psutil
-        ram_gib = psutil.virtual_memory().total / (1024 ** 3)
-    except ImportError:
-        ram_gib = 0.0
-
-    storage_free_gib = 0.0
-    try:
-        usage = shutil.disk_usage(str(Path.cwd()))
-        storage_free_gib = usage.free / (1024 ** 3)
-    except OSError:
+        memory = psutil.virtual_memory()
+        ram_gib = memory.total / 1024**3
+        available = round(memory.available / 1024**3, 2)
+        cpu_utilization = psutil.cpu_percent(interval=.1)
+        process_rss = round(psutil.Process().memory_info().rss / 1024**2, 2)
+    except (ImportError, OSError):
         pass
-
-    gpu_name = None
-    vram_gib = None
-    nvidia_smi = shutil.which("nvidia-smi")
-    if nvidia_smi:
-        try:
-            output = subprocess.check_output(
-                [
-                    nvidia_smi,
-                    "--query-gpu=name,memory.total",
-                    "--format=csv,noheader,nounits",
-                ],
-                stderr=subprocess.DEVNULL,
-                text=True,
-                timeout=10,
-            ).strip()
-            if output:
-                name, total = output.splitlines()[0].rsplit(",", 1)
-                gpu_name = name.strip()
-                vram_gib = float(total.strip()) / 1024.0
-        except (subprocess.SubprocessError, ValueError, OSError):
-            pass
-
+    try:
+        storage_free_gib = shutil.disk_usage(Path.cwd()).free / 1024**3
+    except OSError:
+        storage_free_gib = 0.
+    nvidia = _nvidia_adapters()
+    active = nvidia[0] if nvidia else {}
+    total = active.get("vram_total_mib")
     return HardwareSnapshot(
-        ram_gib=round(ram_gib, 2),
-        vram_gib=round(vram_gib, 2) if vram_gib is not None else None,
-        cpu_count=os.cpu_count() or 1,
-        gpu_name=gpu_name,
-        storage_free_gib=round(storage_free_gib, 2),
+        round(ram_gib, 2), round(total / 1024, 2) if total is not None else None,
+        os.cpu_count() or 1, active.get("name"), round(storage_free_gib, 2),
+        _cpu_name(), available, cpu_utilization, process_rss,
+        _windows_devices("Display") if os.name == "nt" else (),
+        _windows_devices("ComputeAccelerator") if os.name == "nt" else (), nvidia,
     )
 
 
@@ -176,6 +227,29 @@ def adaptive_plan_dict(plan):
 
 def benchmark_dict(result):
     return asdict(result)
+
+
+def configure_cuda_worker(torch, device, *, budget_gib=None, reserve_gib=None):
+    """Limit only PyTorch's caching allocator in the current worker."""
+    if budget_gib is None:
+        configured = os.environ.get("AETHRYX_CUDA_BUDGET_GIB")
+        if configured is None:
+            return None
+        budget_gib = float(configured)
+    if reserve_gib is None:
+        reserve_gib = float(os.environ.get("AETHRYX_CUDA_RESERVE_GIB", "1"))
+    if not 0 < budget_gib <= 256 or not 0 <= reserve_gib < 256:
+        raise ValueError("Presupuesto CUDA o reserva fuera de rango.")
+    if str(device) == "cuda":
+        device = torch.cuda.current_device()
+    free, total = torch.cuda.mem_get_info(device)
+    requested = int(budget_gib * 1024**3)
+    ceiling = min(requested, free - int(reserve_gib * 1024**3), total)
+    if ceiling < 256 * 1024**2:
+        raise ValueError("No queda memoria CUDA suficiente después de la reserva configurada.")
+    torch.cuda.set_per_process_memory_fraction(ceiling / total, device)
+    return {"requested_mib": requested // 1024**2, "allocator_ceiling_mib": ceiling // 1024**2,
+            "free_at_start_mib": free // 1024**2, "reserve_mib": round(reserve_gib * 1024)}
 
 
 def clear_cuda_memory():
