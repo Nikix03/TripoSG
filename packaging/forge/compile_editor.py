@@ -58,7 +58,8 @@ def main():
     runtime.mkdir()
     with ZipFile(args.python_package) as package:
         for entry in package.infolist():
-            if entry.filename.startswith("tools/") and not entry.is_dir():
+            if (entry.filename.startswith("tools/") and not entry.is_dir()
+                    and not entry.filename.startswith("tools/Lib/site-packages/")):
                 target = runtime / entry.filename.removeprefix("tools/")
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(package.read(entry))

@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -148,6 +149,14 @@ def _is_valid_external_python(candidate):
         return False
     if is_frozen() and path == Path(sys.executable).resolve():
         return False
+    config = path.parent.parent / "pyvenv.cfg"
+    if path.parent.name.lower() == "scripts" and config.exists():
+        try:
+            home = next((value.strip() for line in config.read_text(encoding="utf-8").splitlines()
+                         for key, _, value in [line.partition("=")] if key.strip() == "home"), "")
+            return bool(home and Path(home).is_absolute() and (Path(home) / "python.exe").is_file())
+        except (OSError, ValueError):
+            return False
     return True
 
 
@@ -383,11 +392,28 @@ def plan_optional_backend_install(kind, target_dir=None, base_python=None):
     }
 
 
-def install_optional_backend(kind, *, target_dir=None, base_python=None, on_line=None, cancelled=None):
+def install_optional_backend(kind, *, target_dir=None, base_python=None, on_line=None, cancelled=None,
+                             requirements_lock=None, wheelhouse=None):
     """Create an isolated runtime venv and install an optional backend after explicit user consent."""
     plan = plan_optional_backend_install(kind, target_dir=target_dir, base_python=base_python)
     if not plan["base_python"]:
         raise ValueError("No se encontró el Python de workers incluido ni un intérprete externo.")
+    if (requirements_lock is None) != (wheelhouse is None):
+        raise ValueError("El bloqueo y el directorio de wheels deben indicarse juntos.")
+    locked = []
+    if requirements_lock is not None:
+        wheelhouse = Path(wheelhouse).resolve(strict=True)
+        if not wheelhouse.is_dir():
+            raise ValueError("La ruta de wheels debe ser un directorio.")
+        lines = Path(requirements_lock).read_text(encoding="utf-8").splitlines()
+        for line in lines:
+            match = re.fullmatch(r"([a-z0-9]+(?:-[a-z0-9]+)*==[A-Za-z0-9][A-Za-z0-9.!+_-]*) "
+                                 r"--hash=sha256:[0-9a-f]{64}", line)
+            if not match:
+                raise ValueError("Se requiere un bloqueo de wheels con versiones y SHA-256.")
+            locked.append(line)
+        if not locked:
+            raise ValueError("El bloqueo de wheels está vacío.")
     dest = Path(plan["target_dir"])
     if cancelled is not None and cancelled.is_set():
         return None
@@ -402,13 +428,17 @@ def install_optional_backend(kind, *, target_dir=None, base_python=None, on_line
     pip = [str(target_py), "-I", "-m", "pip", "--disable-pip-version-check"]
     install = [*pip, "install", "--no-input", "--only-binary=:all:"]
     commands = []
-    if plan["cuda_packages"]:
-        commands.append([*install, "--no-deps", "--index-url", "https://download.pytorch.org/whl/cu128",
-                         *plan["cuda_packages"]])
-    commands.extend([
-        [*install, "--index-url", plan["index_url"], *plan["packages"], *plan["cuda_packages"]],
-        [*pip, "check"],
-    ])
+    if locked:
+        staged_lock = environment / "requirements.lock"
+        staged_lock.write_text("\n".join(locked) + "\n", encoding="utf-8")
+        commands.append([*install, "--no-index", "--no-deps", "--find-links", str(wheelhouse),
+                         "--require-hashes", "-r", str(staged_lock)])
+    else:
+        if plan["cuda_packages"]:
+            commands.append([*install, "--no-deps", "--index-url", "https://download.pytorch.org/whl/cu128",
+                             *plan["cuda_packages"]])
+        commands.append([*install, "--index-url", plan["index_url"], *plan["packages"], *plan["cuda_packages"]])
+    commands.append([*pip, "check"])
     if kind == "generation-cuda":
         commands.append([str(target_py), "-I", "-c",
                          "import trimesh; trimesh.creation.box().export(file_type='glb')"])

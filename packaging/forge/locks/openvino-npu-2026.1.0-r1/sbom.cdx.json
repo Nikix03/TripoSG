@@ -1,0 +1,79 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "application",
+      "name": "openvino-npu-2026.1.0-r1",
+      "version": "3.13.17"
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "name": "numpy",
+      "version": "2.2.6",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b0544343a702fa80c95ad5d3d608ea3599dd54d4632df855e4c8d24eb6ecfa1c"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://files.pythonhosted.org/packages/cb/3b/d58c12eafcb298d4e6d0d40216866ab15f59e55d148a5658bb3132311fcf/numpy-2.2.6-cp313-cp313-win_amd64.whl"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "openvino",
+      "version": "2026.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b413b92fa9340c4fee586b9272b3a7a7dc06324c0fb4885ea7c24f258348d433"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://files.pythonhosted.org/packages/ab/09/32b2b6a394bb0347b66497eb521ad6cc516b11aecdcb18755b7e886b6efd/openvino-2026.1.0-21367-cp313-cp313-win_amd64.whl"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "openvino-telemetry",
+      "version": "2026.5.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "0ab3dcd8de32652cd909c0ce42ae0a9d2cf946deaf72e2f56b3d38e7f25f7507"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://files.pythonhosted.org/packages/19/83/9dd7c8921db98a542d70cbb47dd85c3111773bc5f6866e66005b76534e35/openvino_telemetry-2026.5.0-py3-none-any.whl"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "OSI Approved :: Apache Software License"
+          }
+        }
+      ]
+    }
+  ]
+}

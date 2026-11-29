@@ -112,6 +112,22 @@ class RuntimeResolutionTests(unittest.TestCase):
             self.assertEqual(rt.worker_cwd(), str(source))
             self.assertEqual(rt.find_script("scripts/inference_triposg.py"), script.resolve())
 
+    def test_runtime_with_missing_python_base_is_rejected_without_modifying_it(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            executable = root / "env" / "Scripts" / "python.exe"
+            executable.parent.mkdir(parents=True)
+            executable.touch()
+            config = executable.parent.parent / "pyvenv.cfg"
+            original = f"home = {root / 'old install'}\n"
+            config.write_text(original, encoding="utf-8")
+            self.assertFalse(rt._is_valid_external_python(executable))
+            self.assertEqual(config.read_text(encoding="utf-8"), original)
+            base = root / "old install"
+            base.mkdir()
+            (base / "python.exe").touch()
+            self.assertTrue(rt._is_valid_external_python(executable))
+
     def test_failed_install_does_not_replace_existing_runtime(self):
         with TemporaryDirectory() as folder:
             root = Path(folder)

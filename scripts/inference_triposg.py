@@ -132,7 +132,9 @@ if __name__ == "__main__":
         rmbg_net.eval()
 
     # init tripoSG pipeline
-    pipe: TripoSGPipeline = TripoSGPipeline.from_pretrained(triposg_weights_dir).to(device, dtype)
+    pipe: TripoSGPipeline = TripoSGPipeline.from_pretrained(
+        triposg_weights_dir, local_files_only=True, use_safetensors=True,
+    ).to(device, dtype)
     if (
         adaptive
         and adaptive.profile.sequential_loading
