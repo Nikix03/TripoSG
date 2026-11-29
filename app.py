@@ -34,6 +34,7 @@ from kiria_dialog import KiriaDialog
 from aethryx_jobs import ComponentJobs
 from aethryx_blender import export_with_blender, find_blender
 from aethryx_reference import named_reference_views
+from aethryx_feedback import CATEGORIES, FINDINGS, LocalFeedback, classify_worker_error
 from aethryx_delivery import DELIVERY_STAGES, DeliveryCancelled, build_reviewed_delivery
 from aethryx_generation import ENGINES, TRIPOSR_FILES, choose_engine, generation_command, save_engine_settings
 from jobs_dialog import JobsDialog
@@ -392,6 +393,8 @@ class AethryxStudio(tk.Tk):
 
         help_menu = tk.Menu(self.main_menu, **menu_colors)
         help_menu.add_command(label="Manual del proyecto", command=self.open_manual)
+        help_menu.add_command(label="Registrar informe local…", command=self.record_feedback)
+        help_menu.add_command(label="Revisar informes locales…", command=self.review_feedback)
         help_menu.add_command(label="Diagnostico...", command=self.show_diagnostics)
         help_menu.add_command(label="Creditos y licencias", command=self.show_credits)
         help_menu.add_command(label=f"Acerca de {PRODUCT_NAME}", command=self.show_about)
@@ -1790,6 +1793,63 @@ class AethryxStudio(tk.Tk):
             "Esta interfaz no implica afiliacion con Unity o VRChat.",
         )
 
+    def _feedback_store(self):
+        return LocalFeedback(generation_recovery_directory().with_name("Feedback") / "reports.sqlite3")
+
+    def record_feedback(self):
+        category = simpledialog.askstring("Informe local", "Escribe error, compatibilidad, rendimiento o sugerencia.",
+                                          parent=self)
+        if category is None:
+            return
+        category = category.strip().casefold()
+        if category not in CATEGORIES:
+            messagebox.showerror("Informe local", "Tipo de informe desconocido.", parent=self)
+            return
+        description = simpledialog.askstring("Informe local", "Describe lo ocurrido. El texto queda en este equipo.",
+                                             parent=self)
+        if description is None:
+            return
+        finding = getattr(self, "last_worker_finding", "unclassified") if category == "error" else "unclassified"
+        if not messagebox.askyesno("Guardar informe en este equipo", FINDINGS[finding], parent=self):
+            return
+        try:
+            identifier = self._feedback_store().record(
+                category, "generacion" if finding != "unclassified" else "general",
+                finding, description, consent=True)
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            messagebox.showerror("Informe local", str(exc), parent=self)
+            return
+        self.status.set(f"Informe guardado localmente {identifier}.")
+
+    def review_feedback(self):
+        try:
+            store = self._feedback_store()
+            rows = store.entries()
+            if not rows:
+                messagebox.showinfo("Informes locales", "La cola está vacía.", parent=self)
+                return
+            summary = "\n".join(f"{row['id']}  {row['category']}  {row['state']}  ({row['occurrences']})"
+                                for row in rows[:12])
+            identifier = simpledialog.askstring("Informes locales",
+                                                 summary + "\n\nEscribe un identificador.", parent=self)
+            if not identifier:
+                return
+            row = next(row for row in rows if row["id"] == identifier.strip())
+            action = simpledialog.askstring("Revisar informe",
+                                            row["description"] + "\n\nEscribe exportar o borrar.", parent=self)
+            if action == "borrar" and messagebox.askyesno("Borrar informe local", row["id"], parent=self):
+                store.forget(row["id"])
+            elif action == "exportar":
+                payload = json.dumps(store.export_summary(row["id"]), indent=2, ensure_ascii=False)
+                if messagebox.askyesno("Revisar el contenido exportado", payload, parent=self):
+                    path = filedialog.asksaveasfilename(parent=self, defaultextension=".json",
+                                                        filetypes=[("JSON", "*.json")])
+                    if path:
+                        with open(path, "x", encoding="utf-8") as stream:
+                            stream.write(payload)
+        except (OSError, sqlite3.Error, ValueError, StopIteration):
+            messagebox.showerror("Informes locales", "No se pudo abrir el informe o guardar la copia.", parent=self)
+
     def open_manual(self):
         if os.path.isfile(README_PATH):
             os.startfile(README_PATH)
@@ -2517,6 +2577,7 @@ class AethryxStudio(tk.Tk):
         self.append_log(detail or "Generación cancelada. El archivo temporal se descartó.")
 
     def _generation_failed(self, error):
+        self.last_worker_finding = classify_worker_error(error)
         self._finish_generation_record("failed")
         self._finish_component_job("failed", error=error)
         self.generation_active = False
