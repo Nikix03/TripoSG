@@ -139,6 +139,7 @@ def save_project(
     avatar_nodes=None,
     hidden_components=(),
     anatomy_setup=None,
+    overwrite=True,
 ):
     validate_settings(steps, faces, seed, guidance)
     path = Path(path).resolve()
@@ -159,7 +160,12 @@ def save_project(
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as handle:
             temp = handle.name
             json.dump(data, handle, indent=2, ensure_ascii=False, allow_nan=False)
-        os.replace(temp, path)
+        if overwrite:
+            os.replace(temp, path)
+        elif os.name == "nt":
+            os.rename(temp, path)
+        else:
+            os.link(temp, path)
     finally:
         if temp and os.path.exists(temp):
             os.unlink(temp)

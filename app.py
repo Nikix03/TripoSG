@@ -2868,6 +2868,9 @@ def main():
         return
     if sys.argv[1:] == ["--open-diagnostics"]:
         app.after(200, app.show_diagnostics)
+    if len(sys.argv) == 3 and sys.argv[1] == "--project":
+        project = os.path.abspath(sys.argv[2])
+        app.after(200, lambda: app.open_project(project))
     app.mainloop()
 
 
