@@ -141,6 +141,12 @@ The required model weights will be automatically downloaded:
 
 La revisión artística, la importación con licencia activa en Unity, la validación oficial de VRChat y la física de PhysBones permanecen abiertas. Usa referencias propias o autorizadas. El repositorio excluye pesos externos y ejemplos privados.
 
+### Varias vistas y editores externos
+
+Selecciona hasta tres archivos en **Crear desde una imagen**. Incluye frontal en el nombre de la vista frontal y usa lateral y posterior para las otras. Confirma la correspondencia y revisa las propuestas por vista. Para tres cuartos y recortes de ropa, rostro o accesorios, usa el editor de hoja de personaje. Esas referencias ayudan a revisar y preparar componentes. La reconstrucción calibrada actual usa frontal, lateral y posterior.
+
+En Windows, descarga Blender 4.x o 5.x desde el sitio oficial. Puedes usar el instalador o extraer la versión portable en una carpeta local. En **Profesional → Conversiones con Blender**, selecciona blender.exe si Studio no lo detecta. El proceso usa una copia de la malla y conserva el original. [Descargas oficiales de Blender](https://www.blender.org/download/)
+
 ## Product scope and limitations
 
 Studio keeps a native local workflow and can use Blender as an optional automated backend. Unity can prepare and export avatars with an authorized installation. The automatic workflow is designed for users without modeling experience, and professional workflows retain editable geometry and external formats.
@@ -152,7 +158,7 @@ Raw TripoSG meshes still require rigging and validation. Genesis can export an a
 On Windows 10 with Python 3.10.11 and an NVIDIA RTX 5070 (CUDA 12.8):
 
 - `python -m pip check` — passed with no broken requirements.
-- `python -m unittest discover -s tests` — 9 project-manifest, GLB-validation, and reference-crop tests passed.
+- `python -m unittest discover -s tests` — verifica proyectos, motores, reconstrucción, rigging y entrega. Consulta AETHRYX_STATUS.md para el recuento actual.
 - `python -m py_compile app.py character_sheet.py character_sheet_dialog.py studio_project.py studio_metadata.py AETHRYXStudio.py` — passed.
 - Generated and opened a GLB from the repository's sample image on the GPU; the face-limited test mesh loaded as 2,506 vertices and 5,000 faces.
 - Loaded that GLB into the desktop 3D viewer and confirmed it rendered.
@@ -162,7 +168,7 @@ On Windows 10 with Python 3.10.11 and an NVIDIA RTX 5070 (CUDA 12.8):
 - Tested a translated GLB scene: viewer transforms were respected, source geometry stayed unchanged, and selection, visibility, camera, wireframe, and solid controls worked.
 - Confirmed the Python GUI worker's output can be captured without opening a console window; built and launched the no-console executable launcher.
 
-There is not yet an automated test suite for the desktop UI, CPU inference, other GPU types, full material fidelity, or Unity/VRChat avatar compatibility.
+The unit suite covers core workflows. Desktop acceptance uses the real Tkinter UI and its persistent queue. Other GPU types, full material fidelity and official Unity/VRChat compatibility remain open.
 
 ## 💻 System Requirements
 

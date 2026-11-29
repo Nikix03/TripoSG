@@ -345,6 +345,25 @@ class AnatomyDialog(tk.Toplevel):
         self._invalidate_comparison()
         self._change_view()
 
+    def begin_from_views(self, chosen):
+        self._load_views(chosen)
+        self.reconcile_pose.set(True)
+        self.export_hybrid.set(True)
+        self.export_rig.set(True)
+        self.after_idle(lambda: self._auto_align(use_isnet=True))
+
+    def _load_views(self, chosen):
+        previews = {}
+        for name, path in chosen.items():
+            with Image.open(path) as image:
+                previews[name] = image.convert("RGBA")
+        for name, path in chosen.items():
+            self.views[name] = {"image": path, "points": {}}
+        self.images.update(previews)
+        self._invalidate_comparison()
+        self.view_label.set(VIEW_LABELS[next(name for name in VIEWS if name in chosen)])
+        self._change_view()
+
     def _load_reference_set(self):
         if self.busy:
             return
@@ -354,23 +373,12 @@ class AnatomyDialog(tk.Toplevel):
             return
         try:
             chosen = named_reference_views(paths)
-            previews = {}
-            for name, path in chosen.items():
-                with Image.open(path) as image:
-                    previews[name] = image.convert("RGBA")
+            assignments = "\n".join(f"{VIEW_LABELS[name]} · {Path(path).name}" for name, path in chosen.items())
+            if messagebox.askyesno("Confirmar perspectivas",
+                                   assignments + "\n\n¿Cargar estas vistas y reiniciar sus ajustes?", parent=self):
+                self._load_views(chosen)
         except (OSError, ValueError) as exc:
             self._error(exc)
-            return
-        assignments = "\n".join(f"{VIEW_LABELS[name]} · {Path(path).name}" for name, path in chosen.items())
-        if not messagebox.askyesno("Confirmar perspectivas", assignments + "\n\n¿Cargar estas vistas y reiniciar sus ajustes?",
-                                   parent=self):
-            return
-        for name, path in chosen.items():
-            self.views[name] = {"image": path, "points": {}}
-        self.images.update(previews)
-        self._invalidate_comparison()
-        self.view_label.set(VIEW_LABELS[next(name for name in VIEWS if name in chosen)])
-        self._change_view()
 
     def _import_confirmed_panels(self):
         if self.busy:

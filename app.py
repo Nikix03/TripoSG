@@ -33,6 +33,7 @@ from modular_dialog import ComponentDialog
 from kiria_dialog import KiriaDialog
 from aethryx_jobs import ComponentJobs
 from aethryx_blender import export_with_blender, find_blender
+from aethryx_reference import named_reference_views
 from aethryx_delivery import DELIVERY_STAGES, DeliveryCancelled, build_reviewed_delivery
 from aethryx_generation import ENGINES, TRIPOSR_FILES, choose_engine, generation_command, save_engine_settings
 from jobs_dialog import JobsDialog
@@ -761,14 +762,35 @@ class AethryxStudio(tk.Tk):
     def create_avatar_from_image(self):
         if not self._workspace_available():
             return
-        image = filedialog.askopenfilename(
-            parent=self, title="Selecciona una imagen frontal del personaje",
+        paths = filedialog.askopenfilenames(
+            parent=self, title="Elige una imagen frontal o hasta tres vistas nombradas",
             filetypes=[("Imágenes", "*.png *.jpg *.jpeg *.webp *.bmp")],
         )
-        if not image:
+        if not paths:
+            return
+        try:
+            views = {"front": paths[0]} if len(paths) == 1 else named_reference_views(paths)
+            if "front" not in views:
+                raise ValueError("Incluye una imagen con frontal en el nombre.")
+            if len(views) > 1:
+                descriptions = {"front": "Frontal", "side": "Lateral", "back": "Posterior"}
+                assignments = "\n".join(f"{descriptions[view]} · {Path(path).name}" for view, path in views.items())
+                if not messagebox.askyesno("Confirmar perspectivas", assignments, parent=self):
+                    return
+            image = views["front"]
+        except ValueError as exc:
+            messagebox.showerror("Referencias", str(exc), parent=self)
             return
         dialog = AnatomyDialog(self)
-        dialog.begin_from_image(image)
+        if len(views) == 1:
+            dialog.begin_from_image(image)
+        else:
+            try:
+                dialog.begin_from_views(views)
+            except (OSError, ValueError) as exc:
+                dialog.destroy()
+                messagebox.showerror("Referencias", str(exc), parent=self)
+                return
         self.wait_window(dialog)
         if dialog.result is None:
             return
@@ -1244,6 +1266,7 @@ class AethryxStudio(tk.Tk):
         if not indices:
             self.status.set("Selecciona uno o mas objetos de la escena.")
             return
+        self.checkpoint_scene_change()
         for index in indices:
             artist = self.mesh_artists[index]
             visible = not artist.get_visible()
@@ -1258,6 +1281,9 @@ class AethryxStudio(tk.Tk):
         if not selected:
             self.status.set("Selecciona los objetos que quieras aislar.")
             return
+        if all(artist.get_visible() == (index in selected) for index, artist in enumerate(self.mesh_artists)):
+            return
+        self.checkpoint_scene_change()
         for index, artist in enumerate(self.mesh_artists):
             visible = index in selected
             artist.set_visible(visible)
@@ -1266,6 +1292,9 @@ class AethryxStudio(tk.Tk):
         self.model_canvas.draw_idle()
 
     def show_all_objects(self):
+        if all(artist.get_visible() for artist in self.mesh_artists):
+            return
+        self.checkpoint_scene_change()
         for index, artist in enumerate(self.mesh_artists):
             artist.set_visible(True)
             self.scene_tree.item(
