@@ -525,3 +525,8 @@ Guardian parte de `d147ece` en `antigravity/overdrive`. Se comprobó que el HEAD
 - ISNet empaquetado en NPU Intel AI Boost usó el mismo ONNX local y tensor sintético FP32 de forma 1 × 3 × 1024 × 1024. Compilación fría 18,384 s e inferencia inicial 0,225 s. La siguiente ejecución reportó caché activa, compilación 0,069 s e inferencia inicial 0,872 s. Las repeticiones en el mismo proceso dieron 0,156 y 0,154 s. Las salidas 1 × 1 × 1024 × 1024 fueron finitas e idénticas. No se midió memoria NPU atribuible.
 - Phoenix verificó RSA con una clave efímera y un documento alterado. Los ensayos sintéticos cubrieron staging, corrupción, interrupción, espacio insuficiente, incompatibilidad, intento de downgrade, fallo de smoke test y rollback. Hub abrió en Tk sin cargar PyTorch y mostró la RTX 5070, Intel AI Boost enumerado y la memoria del equipo mediante las sondas de Adaptive Engine.
 - La suite completa aprobó 182 pruebas, incluidas las 173 de Awakening y nueve regresiones. La rama conserva el checkpoint anterior, los nuevos commits de código y la documentación de continuidad. Sentinel/Connect, KIRIA local y la calidad artística de Genesis permanecen pendientes en Guardian.
+## 29 de noviembre de 2026 · Guardian X3 Resurrection
+
+La validación manual recuperada de `f92637a` ejecutó 187 pruebas en 75,131 s con el entorno de desarrollo. Pasaron las 187. La evidencia física de los motores CUDA se detalla en `AETHRYX_GUARDIAN_SECURITY.md`.
+
+La repetición local completa pasó las 187 pruebas en 186,803 s.

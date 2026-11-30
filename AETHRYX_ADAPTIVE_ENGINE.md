@@ -109,3 +109,6 @@ La caché opcional de OpenVINO se guarda en `AETHRYXStudio/Cache/OpenVINO` bajo 
 Awakening registró un pico de 5.714,6 MiB asignados por PyTorch para una ejecución real de TripoSG empaquetado en RTX 5070 con 5 pasos y 4 hilos. Esta medición por proceso se añade a los ensayos de allocator existentes. La matriz TripoSG bajo los seis presupuestos y la coexistencia con otra carga gráfica quedan pendientes.
 
 Guardian volvió a medir 5.714,6 MiB asignados de pico para TripoSG y 2.360,5 MiB para See-through, en el mismo hardware con una imagen sintética. El Hub reutiliza la detección local sin cargar PyTorch. Windows enumeró Intel AI Boost y OpenVINO confirmó ejecución NPU en el ensayo independiente de ISNet. El inventario de Hardware del Hub es una lectura puntual. Siguen pendientes la monitorización durante generación, FPS, concurrencia y pausa segura.
+## 29 de noviembre de 2026 · Guardian X3 Resurrection
+
+Se recuperó evidencia física de TripoSR a 4, 6 y 8 GiB en una RTX 5070 de 12 GiB. Las tres ejecuciones alcanzaron 1.858,4 MiB asignados y 2.028 MiB reservados según el asignador. Falta validar el muestreo de recursos en ejecución, los presupuestos restantes y la coexistencia con una carga gráfica controlada.

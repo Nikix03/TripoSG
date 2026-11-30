@@ -431,3 +431,6 @@ La caché opcional de OpenVINO se guarda en `AETHRYXStudio/Cache/OpenVINO` bajo 
 Awakening validó TripoSG empaquetado con 8.008 vértices y 16.000 caras sobre una imagen sintética, y ejecutó ISNet en Intel AI Boost. El ciclo de instalación final pasó en ruta corta. Las pruebas empaquetadas hasta ese checkpoint solo verificaron imports de TripoSR y See-through. La validación física anterior de esos motores se conserva como evidencia del entorno de desarrollo.
 
 Guardian completó la primera inferencia de See-through en el worker empaquetado con el runtime CUDA de Awakening. Generó 19 máscaras booleanas de 256 × 256 a partir de la imagen sintética de Forge. Esta evidencia verifica el recorrido de ejecución y la estructura de salida. La evaluación anatómica sobre un avatar profesional sigue pendiente.
+## 29 de noviembre de 2026 · Guardian X3 Resurrection
+
+Se recuperaron las 187 pruebas de desarrollo aprobadas por el propietario en 75,131 s y las salidas físicas del candidato CUDA. Los GLB y las máscaras permanecen locales. La auditoría visual, la comparación de máscaras contra los candidatos anteriores y la aceptación de Pre-Alpha.3 siguen pendientes.

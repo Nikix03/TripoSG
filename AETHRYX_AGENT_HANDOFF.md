@@ -158,3 +158,8 @@ La auditoría por identificador está en `AETHRYX_GUARDIAN_SECURITY.md`. El lock
 ## Guardian X2
 
 La orden X2 autorizó los wheels y las dos configuraciones. Se verificó que el fork partía de `9b574ae`. El candidato está en `external/guardian-runtime/cuda-2.15-cu132` y los pines del YAML y JSON están en `external/guardian-runtime/triposr-configs.json`. Usa los checkpoints existentes y las rutas offline. Los ejecutables onedir y los logs siguen bajo `external`. El estado de aceptación de Pre-Alpha.3, el checkpoint y las mediciones están en `AETHRYX_STATUS.md`.
+## 29 de noviembre de 2026 · Guardian X3 Resurrection
+
+Se continúa en `antigravity/overdrive` por la orden X3 del propietario. El worktree arrancó limpio en `f92637a`. GitHub confirmó que la rama del fork seguía en `7673464` al inicio. La validación manual de desarrollo recuperada fue 187/187 en 75,131 s. Los registros físicos recuperados están bajo `external/guardian-runtime` y se resumen en el registro Guardian. Git por HTTPS falló al verificar la cadena de certificados. Antes de avanzar con Forge, verificar Hub/Phoenix y las dependencias congeladas.
+
+El push normal falló con la misma cadena TLS incompleta. El conector de GitHub confirmó que el fork seguía en la base y no pudo resolver el SHA local. La repetición de desarrollo pasó 187/187 en 186,803 s. Los binarios congelados existentes de Hub y Studio pasaron sus pruebas de arranque fuera del árbol de desarrollo con PATH de Windows. Las siete pruebas dirigidas de Phoenix pasaron.

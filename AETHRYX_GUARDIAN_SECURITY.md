@@ -119,3 +119,15 @@ Inventario del runtime CUDA de Awakening, recuperado el 29 de noviembre de 2026.
 | transformers 4.57.6 | [GHSA-xrqw-3rrv-vx5w](https://github.com/advisories/GHSA-xrqw-3rrv-vx5w) / CVE-2026-9856 | 5.10.0 | Escritura fuera del destino al guardar plantillas de chat. Studio no guarda modelos Transformers. |
 | transformers 4.57.6 | [PYSEC-2026-3929](https://osv.dev/vulnerability/PYSEC-2026-3929) / CVE-2026-9856 | 5.10.0 | Escritura fuera del destino al guardar plantillas de chat. Studio no guarda modelos Transformers. |
 | transformers 4.57.6 | [PYSEC-2026-4174](https://osv.dev/vulnerability/PYSEC-2026-4174) / CVE-2026-80047 | sin dato | Descarga de código de generación antes del consentimiento. Los workers de geometría no llaman a generate de Transformers. |
+## 29 de noviembre de 2026 · Guardian X3 Resurrection
+
+La validación manual de desarrollo recuperada pasó 187 pruebas en 75,131 s. Para el candidato CUDA, CPython 3.13.17 y las 94 versiones del lock coincidieron con los metadatos instalados. El inventario también contiene pip 26.2.2 como herramienta del entorno. `pip check` pasó. Esta comparación verifica versiones, mientras que los hashes de wheels y los binarios congelados requieren su propia revisión.
+
+| Motor | Evidencia física recuperada y comprobación de salida |
+| --- | --- |
+| TripoSG CUDA | Referencia sintética RGBA 256 × 256, semilla 42, 5 pasos, guidance 7, 4 hilos, 16.000 caras y sin quitar el fondo según los parámetros de continuidad. `triposg-x2-v3` terminó en 225,730 s. GLB reabierto con 8.006 vértices, 16.000 caras, coordenadas finitas y volumen cerrado. Pico asignado de 5.614,8 MiB y reserva final de 5.970 MiB. Frente a la referencia previa: −2 vértices, mismas caras, −3,607 s, −99,8 MiB de pico y −46 MiB de reserva. Comparación de superficies y calidad visual pendientes. |
+| TripoSR CUDA | Presupuestos de 4, 6 y 8 GiB, resolución 96, semilla 42, FP32, proporción de primer plano 0,85 y bloques de 8.192. Los tres GLB reabrieron con 6.216 vértices, 12.428 caras y volumen cerrado. Pico asignado de 1.858,4 MiB y pico reservado de 2.028 MiB. Predicción de 2,607 / 0,724 / 0,688 s. Los SHA-256 de las dos configuraciones locales coinciden con los pines. |
+| See-through CUDA | El arreglo recuperado contiene 19 máscaras booleanas de 256 × 256, con 3 clases no vacías. Carga de 10,219 s, inferencia de 2,255 s sin calentamiento, pico asignado de 2.351,4 MiB y pico reservado de 2.670 MiB. Comparación visual y por clase pendiente. |
+| ISNet | Se recuperó la comparación ONNX CPU con inferencias de 0,822 / 0,399 / 0,334 s y MAE registrado de 0,00002637. La regresión del empaquetado OpenVINO con NPU física sigue pendiente. |
+
+El runtime OpenVINO independiente pasó la sonda física y repitió ISNet con el modelo y el tensor existentes. El dispositivo efectivo fue NPU. Compilación desde caché de 0,182 s, primera inferencia de 1,367 s y repetición de 0,161 s. La salida fue float32 finita con forma 1 × 1 × 1024 × 1024. La instalación del runtime desde el paquete sigue pendiente.
