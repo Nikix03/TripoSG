@@ -131,3 +131,23 @@ La validación manual de desarrollo recuperada pasó 187 pruebas en 75,131 s. Pa
 | ISNet | Se recuperó la comparación ONNX CPU con inferencias de 0,822 / 0,399 / 0,334 s y MAE registrado de 0,00002637. La regresión del empaquetado OpenVINO con NPU física sigue pendiente. |
 
 El runtime OpenVINO independiente pasó la sonda física y repitió ISNet con el modelo y el tensor existentes. El dispositivo efectivo fue NPU. Compilación desde caché de 0,182 s, primera inferencia de 1,367 s y repetición de 0,161 s. La salida fue float32 finita con forma 1 × 1 × 1024 × 1024. La instalación del runtime desde el paquete sigue pendiente.
+
+La comparación del GLB Guardian con el GLB CUDA X2 recuperado conservó el volumen cerrado. El área aumentó un 0,23 % y el volumen un 0,10 %. La diferencia máxima en los límites fue de 0,00122 unidades GLB. La malla pasó de cuatro a tres componentes, con más del 99,5 % de las caras en la pieza principal en ambas salidas. El percentil 95 de distancia de vértice a vértice más cercano fue 0,02703 y 0,02636 unidades en ambos sentidos. Esta métrica depende de la teselación.
+
+Entre Guardian y CUDA X2, See-through conservó las 19 clases y las tres clases activas. Los IoU fueron 0,99721, 0,99400 y 0,99046 para los índices 11, 12 y 13. Hubo 114 celdas distintas entre todas las máscaras. La inferencia registrada pasó de 3,954 a 2,255 s y el pico asignado de 2.360,5 a 2.351,4 MiB. El pico reservado pasó de 2.660 a 2.670 MiB.
+
+Los tres GLB recuperados de TripoSR CUDA X2 tienen el mismo SHA-256. Frente al GLB de Awakening a 4 GiB, la diferencia máxima en los límites fue de 0,0000381 unidades GLB y la variación de volumen fue de −0,0048 %. En la evidencia visual local `triposg-comparison-x2.png`, las tres vistas de TripoSG conservan la silueta general del objeto sintético con diferencias locales en la superficie.
+
+La inspección del archivo PYZ dentro del editor congelado Guardian X2 confirmó Pillow 10.1.0. El editor incluye extensiones nativas de Pillow para CPython 3.10. El candidato CUDA tiene Pillow 13.0.0 y Diffusers 0.43.0. El aviso revisado de Diffusers indica corrección desde 0.38.0. Las notas oficiales de Pillow confirman correcciones de seguridad de formatos en 13.0.0 y el fin de su soporte para Python 3.10. La migración y validación del entorno de compilación del editor siguen pendientes. [Aviso de Diffusers](https://github.com/advisories/GHSA-7wx4-6vff-v64p) · [Notas de Pillow 13.0.0](https://pillow.readthedocs.io/en/stable/releasenotes/13.0.0.html)
+
+La repetición física X3 ejecutó TripoSG del checkpoint `f92637a` en RTX 5070 con CPython 3.13.17 y PyTorch 2.15.0+cu132. Entrada RGBA 256 × 256 con SHA-256 `517b37c5586fe68a18db272b274c30f7a51e0ab7e278753cadfa036f38738f9e`. Se usaron semilla 42, 5 pasos, guidance 7, 4 hilos, 16.000 caras, canal alfa y modo offline. Terminó en 395,434 s, 166,097 s más que Guardian y 169,703 s más que X2. El denoising duró unos 2,9 s. El pico asignado fue de 5.614,8 MiB y la reserva final de 5.970 MiB. El GLB X3 tiene el mismo SHA-256 que X2 (`47fddad31fe044a2f1cb55cf9c2d364dec89fe4624c11557c173f2a4f6f65a43`). El aumento de tiempo se observó en una corrida y su causa queda por aislar.
+
+See-through X3 usó el worker de la copia empaquetada local, su checkpoint V2 existente y la misma referencia sintética. Sin calentamiento, cargó en 10,856 s e infirió en 18,205 s frente a 2,255 s de X2. El asignador repitió los picos de 2.351,4 MiB asignados y 2.670 MiB reservados. Las 19 máscaras coinciden byte por byte con X2 (SHA-256 `4e5a4264697cf014a5f08ab692de8f91ae8eca95be4f16760aee43c3288420ba`). El tiempo de una ejecución en frío varió en el PC de desarrollo.
+
+TripoSR X3 ejecutó el worker de la copia empaquetada local con los mismos archivos de configuración, checkpoint y referencia. Se conservó la carga estricta de PyTorch con `weights_only=True`. Los GLB a 4, 6 y 8 GiB repitieron el SHA-256 X2 (`1c33054b681591f30a9357f8c8951dfc713c458a8ddcd8a6fd169a01482cccd9`), 6.216 vértices y 12.428 caras. Los picos fueron iguales a X2 en los tres presupuestos. Los tiempos se midieron por etapa.
+
+| Presupuesto | Carga | Predicción | Extracción y escritura |
+| --- | ---: | ---: | ---: |
+| 4 GiB | 16,862 s | 12,041 s | 0,622 s |
+| 6 GiB | 3,291 s | 10,177 s | 0,289 s |
+| 8 GiB | 3,120 s | 10,842 s | 0,232 s |

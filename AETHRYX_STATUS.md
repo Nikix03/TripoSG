@@ -530,3 +530,7 @@ Guardian parte de `d147ece` en `antigravity/overdrive`. Se comprobó que el HEAD
 La validación manual recuperada de `f92637a` ejecutó 187 pruebas en 75,131 s con el entorno de desarrollo. Pasaron las 187. La evidencia física de los motores CUDA se detalla en `AETHRYX_GUARDIAN_SECURITY.md`.
 
 La repetición local completa pasó las 187 pruebas en 186,803 s.
+
+Se repitieron TripoSG y See-through en la RTX 5070 con el candidato CUDA 13.2. Sus salidas coincidieron byte por byte con los artefactos X2. En esta corrida ambos tardaron más. Se conserva el detalle de parámetros, tiempos y memoria en el registro Guardian.
+
+TripoSR también repitió sus salidas X2 a 4, 6 y 8 GiB. El runtime OpenVINO independiente repitió ISNet en NPU. Hub y Studio congelados pasaron sus pruebas de arranque en el PC de desarrollo y ambos figuran sin firma Authenticode. La publicación de los checkpoints está bloqueada por TLS y la validación integrada de Phoenix y Forge sigue pendiente.
