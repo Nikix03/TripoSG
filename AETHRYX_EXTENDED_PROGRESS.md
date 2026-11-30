@@ -439,3 +439,14 @@ El 30 de noviembre se auditaron los tres worktrees y se verificaron por hash los
 ## 30 de noviembre de 2026 · Genesis Renaissance
 
 Genesis acepta hasta cuatro referencias nombradas y permite previsualizar las vistas de revisión. Perfiles laterales explícitos, tres cuartos, detalles, vestuario y accesorios se conservan como evidencia de revisión con rutas portables. El registro de calidad conserva las observaciones de las puntas afinadas y la aprobación pendiente.
+
+KIRIA incorpora **Consultar en Studio** para preguntas escritas sobre piezas, referencias, cola, hardware, modelos, runtimes y el último fallo. Usa herramientas delegadas de solo lectura con argumentos fijos y muestra por separado el diagnóstico y la recomendación. La ruta local pasó un ensayo Tk sin Ollama. La pregunta por VRAM devuelve una lectura global del dispositivo. La causa raíz y los datos por proceso requieren evidencias propias.
+
+### Propuesta de modelo local
+
+| Candidato | Licencia y español | Tamaño y ejecución previstos |
+| --- | --- | --- |
+| Qwen2.5-0.5B-Instruct | Apache-2.0. La ficha incluye español de forma explícita. | 0,49 B parámetros. Estimación teórica de pesos de 245 MB a 4 bits y 490 MB a 8 bits antes de metadatos y tensores en mayor precisión. Baseline CPU con una variante verificada por revisión. [Ficha Qwen](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct) |
+| Qwen3-0.6B | Apache-2.0. Candidato multilingüe. La calidad de respuestas de Studio en español requiere ensayo. | 0,6 B parámetros. OpenVINO publica una exportación INT4 de 455 MB. Para INT8, el mínimo teórico de pesos ronda 600 MB. [Ficha Qwen](https://huggingface.co/Qwen/Qwen3-0.6B) · [Archivos OpenVINO](https://huggingface.co/OpenVINO/Qwen3-0.6B-int4-ov/tree/main) |
+
+Apache-2.0 permite uso comercial y redistribución sujeta a sus términos. La aprobación de distribución de AETHRYX exige revisar también el runtime, el tokenizer y los avisos correspondientes. Para el primer piloto, se propone fijar una revisión y hashes de la exportación Qwen3 INT4, instalar OpenVINO GenAI y Tokenizers en un runtime separado y comenzar por CPU. Comparar con Qwen2.5 a contexto y límite de salida iguales y medir calidad de respuestas en español, latencia hasta el primer token, generación sostenida, RAM pico y tiempo total en frío y caliente. RTX exige su propia ruta de inferencia y medición de VRAM. Intel AI Boost requiere verificar el formato y la compilación NPU por separado. Ambas variantes se mantienen como propuestas hasta autorizar pesos. [Guía OpenVINO GenAI](https://docs.openvino.ai/2026/openvino-workflow-generative/inference-with-genai.html) · [Guía NPU](https://docs.openvino.ai/2025/openvino-workflow-generative/inference-with-genai/inference-with-genai-on-npu.html)

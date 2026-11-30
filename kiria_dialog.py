@@ -17,7 +17,7 @@ from aethryx_modular import (BODY, EYES, ModularAvatar, apply_material, clear_ha
                             fit_garment_with_clearance, fit_sleeves, recolor_iris, write_new_glb)
 from aethryx_ollama import LOCAL_ACTIONS, OllamaProvider
 from aethryx_rig import PosePreview, hair_clearance_bodies
-from aethryx_tools import execute_tool, tool_catalog
+from aethryx_tools import answer_local_question, execute_tool, tool_catalog
 
 
 @dataclass(frozen=True)
@@ -204,7 +204,8 @@ class KiriaDialog(tk.Toplevel):
         self.prompt = tk.StringVar()
         entry = ttk.Entry(chat, textvariable=self.prompt)
         entry.pack(side="left", fill="x", expand=True, padx=(0, 8))
-        entry.bind("<Return>", self.send_chat)
+        entry.bind("<Return>", self.ask_local)
+        ttk.Button(chat, text="Consultar en Studio", command=self.ask_local).pack(side="left", padx=(0, 8))
         ttk.Button(chat, text="Enviar a Ollama local", command=self.send_chat).pack(side="right")
         log = ttk.Frame(self, padding=8)
         log.pack(fill="both", expand=True)
@@ -304,6 +305,23 @@ class KiriaDialog(tk.Toplevel):
                 self.prepare()
 
         self._submit(lambda: self.provider.chat(model, prompt, self.selection, previous), receive)
+
+    def ask_local(self, _event=None):
+        if self.busy or not (question := self.prompt.get().strip()):
+            return
+        self.prompt.set("")
+        self._log("Consulta local", question)
+
+        def receive(result):
+            title = "Diagnóstico" if "confirmed_root_cause" in result else "Información comprobada"
+            if result.get("status") != "available":
+                title = "Consulta no disponible"
+            recommendation = result.pop("action", None)
+            self._log(title, json.dumps(result, indent=2, ensure_ascii=False))
+            if recommendation:
+                self._log("Recomendación", recommendation)
+
+        self._submit(lambda: answer_local_question(question, self.context), receive)
 
     def request_jobs(self):
         if not self.busy:

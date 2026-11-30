@@ -545,3 +545,5 @@ TripoSR también repitió sus salidas X2 a 4, 6 y 8 GiB. El runtime OpenVINO ind
 GitHub confirmó la publicación de Guardian X3 en `106760b1790397cf740ef9e5150fb1c869e11377`. Renaissance habilita hasta cuatro referencias nombradas para revisión, con guardado en `.aeth`. El ajuste mantiene las tres proyecciones calibradas existentes. Pasó el ensayo Tk con tres proyecciones y una vista de tres cuartos, sin ejecutar inferencia.
 
 La suite completa pasó 190 pruebas en 79,194 s, con tres regresiones nuevas frente a Guardian X3.
+
+KIRIA habilitó consultas escritas de solo lectura sin modelo de lenguaje. El ensayo Tk mostró un diagnóstico de ejemplo y la sonda consultó el inventario real de hardware, modelos y runtimes. La suite completa pasó 193 pruebas en 77,623 s, con cero fallidas y cero omitidas.

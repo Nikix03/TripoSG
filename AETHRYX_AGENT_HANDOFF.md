@@ -197,3 +197,5 @@ La suite de desarrollo repitió 187/187 en 230,974 s, con cero fallidas y cero o
 ## 30 de noviembre de 2026 · Genesis Renaissance
 
 GitHub confirmó que el propietario publicó los cuatro commits recuperados hasta `106760b`. El Git ejecutado desde Codex aún devuelve `unable to get local issuer certificate (20)` con OpenSSL y verificación activa. El primer bloque Renaissance añade importación de vistas nombradas, previsualización y persistencia. La calibración corporal continúa en frontal, lateral y posterior. Consultar `AETHRYX_GENESIS_QUALITY.md` para la evidencia artística y los criterios pendientes.
+
+El checkpoint de referencias `9c06ecb` pasó 190 pruebas y el push falló por TLS. KIRIA añadió una consulta local explícita con un conjunto cerrado de diagnósticos y el piloto de lenguaje quedó propuesto para CPU con pesos sujetos a autorización. La suite de este bloque pasó 193 pruebas. Forge conserva una propuesta de migración separada en el registro Guardian.

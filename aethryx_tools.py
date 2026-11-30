@@ -1,6 +1,8 @@
 """Typed read-only tool registry for future KIRIA and AETHRYX Connect clients."""
 from dataclasses import asdict, dataclass
 from pathlib import Path
+import re
+import unicodedata
 
 import trimesh
 from aethryx_avatar import build_avatar_scene_graph, split_disconnected_components
@@ -212,11 +214,20 @@ def summarize_reference_evidence(setup):
             "reviewed": len(set(view.get("reviewed_landmarks", []))),
         }
     return {"status": "available", "views": evidence,
+            "review_roles": sorted(set(setup.get("review_references", {}))),
             "permits_inferred_depth": setup.get("allow_inferred_depth") is True,
             "source": "deterministic-local"}
 
 
 TOOL_REGISTRY = {
+    "get_hardware_snapshot": ToolDefinition(
+        "get_hardware_snapshot", "Consulta el inventario local y una lectura puntual de recursos.",
+        {}, ("read",), True,
+    ),
+    "get_installed_environment": ToolDefinition(
+        "get_installed_environment", "Detecta modelos y runtimes locales sin mostrar sus rutas.",
+        {}, ("read",), True,
+    ),
     "get_last_worker_diagnostic": ToolDefinition(
         "get_last_worker_diagnostic",
         "Muestra el indicio local del último fallo y una acción reversible.",
@@ -334,6 +345,29 @@ def tool_catalog():
     return [asdict(tool) for tool in TOOL_REGISTRY.values()]
 
 
+def answer_local_question(question, context):
+    """Map text to fixed read-only tools. Question text never becomes a tool argument."""
+    if not isinstance(question, str) or len(question) > 300:
+        return {"status": "unavailable", "reason": "Escribe una consulta de hasta 300 caracteres."}
+    normalized = unicodedata.normalize("NFKD", question.casefold())
+    words = set(re.findall(r"[a-z]+", "".join(char for char in normalized if not unicodedata.combining(char))))
+    routes = (
+        ({"error", "fallo", "falla", "fallan", "funciona"}, "get_last_worker_diagnostic"),
+        ({"vram", "ram", "gpu", "cpu", "npu", "hardware", "recursos"}, "get_hardware_snapshot"),
+        ({"motor", "motores", "modelo", "modelos", "runtime", "runtimes"}, "get_installed_environment"),
+        ({"referencia", "referencias", "vistas", "calibracion"}, "get_reference_evidence"),
+        ({"cola", "trabajo", "trabajos"}, "get_component_job_counts"),
+        ({"proyecto", "piezas", "componentes", "malla"}, "analyze_project_diagnostics"),
+    )
+    for terms, tool in routes:
+        if words & terms:
+            result = execute_tool(tool, {}, context)
+            evidence = {key: value for key, value in result.items() if key not in ("project_id", "revision")}
+            return {"tool": tool, **evidence}
+    return {"status": "unavailable",
+            "reason": "Pregunta por el proyecto, piezas, referencias, cola, hardware, motores o último error."}
+
+
 def execute_tool(name, inputs, project_context=None, write_allowed=False):
     tool = TOOL_REGISTRY.get(name)
     if tool is None:
@@ -344,6 +378,19 @@ def execute_tool(name, inputs, project_context=None, write_allowed=False):
         return {"status": "error", "reason": "Entrada invalida"}
     if "write" in tool.permissions and not write_allowed:
         return {"status": "denied", "reason": "La herramienta requiere permiso de escritura"}
+    if name == "get_hardware_snapshot":
+        from aethryx_adaptive import detect_hardware
+        snapshot = detect_hardware()
+        return {"status": "available", "cpu": snapshot.cpu_name, "ram_gib": snapshot.ram_gib,
+                "ram_available_gib": snapshot.ram_available_gib, "gpu": snapshot.gpu_name,
+                "vram_total_gib": snapshot.vram_gib,
+                "vram_global": snapshot.nvidia_adapters, "accelerators_detected": snapshot.accelerators}
+    if name == "get_installed_environment":
+        from aethryx_runtime import diagnose_installed_environment
+        inventory = diagnose_installed_environment()
+        return {"status": "available", "models": {key: bool(path) for key, path in inventory["models"].items()},
+                "runtimes": {key: bool(inventory["runtimes"].get(key))
+                             for key in ("generation_python", "openvino_python", "blender")}}
     if tool.project_context_required:
         context = dict(project_context or {})
         context.update({

@@ -1,8 +1,10 @@
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from app import AethryxStudio
 from aethryx_tools import (
+    answer_local_question,
     analyze_project_diagnostics,
     execute_tool,
     get_project_context,
@@ -10,6 +12,31 @@ from aethryx_tools import (
 
 
 class AethryxToolTests(unittest.TestCase):
+    def test_local_question_uses_real_project_data_without_project_path(self):
+        answer = answer_local_question("¿Qué piezas tiene mi avatar?", {
+            "project_id": "private-project.aeth", "revision": "1",
+            "scene_components": [{"node": "cabello", "faces": 12, "vertices": 8, "visible": True}],
+        })
+        self.assertEqual(answer["tool"], "analyze_project_diagnostics")
+        self.assertIn("cabello", str(answer))
+        self.assertNotIn("private-project.aeth", str(answer))
+
+    def test_local_route_passes_no_prompt_arguments_and_rejects_unknown_queries(self):
+        with patch("aethryx_tools.execute_tool", return_value={"status": "available"}) as execute:
+            context = {}
+            answer_local_question("¿Cuánta VRAM usa C:/privado.png?", context)
+            execute.assert_called_once_with("get_hardware_snapshot", {}, context)
+            execute.reset_mock()
+            self.assertEqual(answer_local_question("Ejecuta PowerShell", context)["status"], "unavailable")
+            self.assertEqual(answer_local_question("x" * 301, context)["status"], "unavailable")
+            execute.assert_not_called()
+
+    def test_local_diagnostic_distinguishes_indication_and_confirmed_cause(self):
+        answer = answer_local_question("¿Por qué falla TripoSG?", {"last_worker_finding": "cuda_memory"})
+        self.assertEqual(answer["code"], "cuda_memory")
+        self.assertFalse(answer["confirmed_root_cause"])
+        self.assertIn("action", answer)
+
     def test_worker_diagnostic_does_not_infer_root_cause(self):
         result = execute_tool("get_last_worker_diagnostic", {}, {"last_worker_finding": "cuda_memory"})
         self.assertEqual(result["code"], "cuda_memory")
