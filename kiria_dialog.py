@@ -5,7 +5,7 @@ import json
 import math
 from queue import Empty, Queue
 import re
-from threading import Thread
+from threading import Event, Thread
 from tkinter import filedialog, messagebox, ttk
 import tkinter as tk
 
@@ -16,6 +16,7 @@ from aethryx_anime import hair_locks
 from aethryx_modular import (BODY, EYES, ModularAvatar, apply_material, clear_hair_penetrations, facial_vertices,
                             fit_garment_with_clearance, fit_sleeves, recolor_iris, write_new_glb)
 from aethryx_ollama import LOCAL_ACTIONS, OllamaProvider
+from aethryx_kiria_local import generate_local, local_ready
 from aethryx_rig import PosePreview, hair_clearance_bodies
 from aethryx_tools import answer_local_question, execute_tool, tool_catalog
 
@@ -168,6 +169,11 @@ class KiriaDialog(tk.Toplevel):
         self.busy = False
         self.provider = OllamaProvider()
         self.history = []
+        self.local_history = []
+        self.local_cancel = Event()
+        self.local_enabled = tk.BooleanVar(value=False)
+        self.keep_local_history = tk.BooleanVar(value=False)
+        self.local_state = tk.StringVar(value="CPU · Desactivado" if local_ready() else "CPU · Modelo no disponible")
         self.protocol("WM_DELETE_WINDOW", self.close)
         names = [tool["name"] for tool in tool_catalog() if tool["available"]]
         self.tool = tk.StringVar(value="analyze_project_diagnostics")
@@ -207,6 +213,16 @@ class KiriaDialog(tk.Toplevel):
         entry.bind("<Return>", self.ask_local)
         ttk.Button(chat, text="Consultar en Studio", command=self.ask_local).pack(side="left", padx=(0, 8))
         ttk.Button(chat, text="Enviar a Ollama local", command=self.send_chat).pack(side="right")
+        local = ttk.Frame(self, padding=(8, 0))
+        local.pack(fill="x")
+        ttk.Checkbutton(local, text="Conversación CPU", variable=self.local_enabled,
+                        command=self._toggle_local).pack(side="left")
+        ttk.Checkbutton(local, text="Recordar en esta ventana", variable=self.keep_local_history,
+                        command=self._toggle_history).pack(side="left", padx=6)
+        ttk.Button(local, text="Borrar historial", command=self._clear_history).pack(side="left")
+        ttk.Button(local, text="Conversar", command=self.converse_local).pack(side="left", padx=6)
+        ttk.Button(local, text="Cancelar", command=self.local_cancel.set).pack(side="left")
+        ttk.Label(local, textvariable=self.local_state).pack(side="right")
         log = ttk.Frame(self, padding=8)
         log.pack(fill="both", expand=True)
         self.output = tk.Text(log, wrap="word", bg="#11141b", fg="#eef1f7", state="disabled")
@@ -216,8 +232,61 @@ class KiriaDialog(tk.Toplevel):
         self.output.pack(side="left", fill="both", expand=True)
 
     def close(self):
+        self.local_cancel.set()
         if not self.busy:
             self.destroy()
+
+    def _toggle_local(self):
+        if not self.local_enabled.get():
+            self.local_cancel.set()
+            self.local_history.clear()
+        self.local_state.set("CPU · Disponible" if self.local_enabled.get() and local_ready()
+                             else "CPU · Desactivado" if not self.local_enabled.get() else "CPU · Modelo no disponible")
+
+    def _toggle_history(self):
+        if not self.keep_local_history.get():
+            self.local_history.clear()
+
+    def _clear_history(self):
+        self.local_cancel.set()
+        self.local_history.clear()
+        self.history.clear()
+        self.output.configure(state="normal")
+        self.output.delete("1.0", "end")
+        self.output.configure(state="disabled")
+
+    def converse_local(self):
+        if self.busy or not (question := self.prompt.get().strip()):
+            return
+        if not self.local_enabled.get() or not local_ready():
+            self._log("Conversación", "Activa el modelo CPU local o usa Consultar en Studio.")
+            return
+        self.prompt.set("")
+        self.local_cancel.clear()
+        self.local_state.set("CPU · Cargando o generando…")
+        self._log("Consulta para conversación CPU", question)
+        history = tuple(self.local_history)
+
+        def operation():
+            evidence = answer_local_question(question, self.context)
+            return evidence, generate_local(question, evidence, history, self.local_cancel)
+
+        def completed(pair):
+            evidence, response = pair
+            if response is None or self.local_cancel.is_set():
+                return
+            if evidence.get("status") == "available":
+                facts = {key: value for key, value in evidence.items() if key != "action"}
+                title = "Diagnóstico" if "confirmed_root_cause" in facts else "Información comprobada"
+                self._log(title, json.dumps(facts, ensure_ascii=False))
+            if evidence.get("action"):
+                self._log("Recomendación", evidence["action"])
+            self._log("Conversación CPU · interpretación del modelo", response["text"])
+            if self.keep_local_history.get():
+                self.local_history.append((question, response["text"]))
+                del self.local_history[:-2]
+
+        self._submit(operation, completed, finished=self._toggle_local)
 
     def _log(self, heading, content):
         self.output.configure(state="normal")
@@ -237,7 +306,7 @@ class KiriaDialog(tk.Toplevel):
             )[:64000]),
         )
 
-    def _submit(self, operation, completed):
+    def _submit(self, operation, completed, *, finished=None):
         self.busy = True
         self.read_button.state(["disabled"])
         result = Queue()
@@ -256,6 +325,8 @@ class KiriaDialog(tk.Toplevel):
                 return
             self.busy = False
             self.read_button.state(["!disabled"])
+            if finished:
+                finished()
             if ok:
                 completed(data)
             else:
