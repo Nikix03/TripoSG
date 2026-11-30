@@ -146,3 +146,6 @@ La validación manual recuperada (187/187 en 75,131 s) pertenece a `.venv`. El c
 El arranque de prueba de Hub y Studio onedir devolvió código 0 desde el directorio temporal con PATH limitado a Windows. Studio figura como `NotSigned` en Authenticode. Este ensayo se realizó en el PC de desarrollo.
 
 El 30 de noviembre se verificó el registro de compilación del Hub onedir y se repitió su arranque fuera de desarrollo con código 0 y estado `NotSigned`. Se encontraron instaladores Pre-Alpha.1 y .2. En el área de Forge revisada no se encontró evidencia de Pre-Alpha.3. La aprobación de distribución y los ensayos de instalación limpia, migración y dos versiones firmadas con Phoenix siguen pendientes.
+## 30 de noviembre de 2026 · Genesis Renaissance
+
+La rama `antigravity/overdrive` quedó confirmada en `106760b` para Guardian X3. Existe respaldo previo verificable. La configuración TLS usa OpenSSL con verificación activa. La sesión de Codex aún recibe un error de cadena de certificados. La aprobación de distribución sigue pendiente.

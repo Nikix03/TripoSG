@@ -5,6 +5,20 @@ from tempfile import mkdtemp
 
 from PIL import Image
 
+REVIEW_REFERENCE_LABELS = {
+    "left_profile": "Perfil izquierdo", "right_profile": "Perfil derecho",
+    "three_quarter": "Tres cuartos", "face_detail": "Detalle facial",
+    "accessory": "Accesorio", "clothing": "Vestuario", "auxiliary": "Auxiliar",
+}
+
+
+def validate_review_references(references):
+    if (not isinstance(references, dict) or len(references) > 3
+            or set(references) - REVIEW_REFERENCE_LABELS.keys()
+            or any(not isinstance(path, str) or not path for path in references.values())):
+        raise ValueError("Las vistas de revisión no son válidas.")
+    return references
+
 
 REFERENCE_VIEW_LABELS = {
     "front": "Frontal",

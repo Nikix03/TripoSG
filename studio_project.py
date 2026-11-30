@@ -7,7 +7,7 @@ import tempfile
 from uuid import uuid4
 from copy import deepcopy
 
-from character_sheet import validate_reference_regions
+from character_sheet import validate_reference_regions, validate_review_references
 
 
 def validate_settings(steps, faces, seed, guidance):
@@ -122,6 +122,10 @@ def _modular_data(hidden, anatomy, parent, *, saving):
         for key in ("image", "mask", "body_mask"):
             if key in view:
                 view[key] = resource(view[key])
+    if "review_references" in anatomy:
+        anatomy["review_references"] = {
+            role: resource(path) for role, path in validate_review_references(anatomy["review_references"]).items()
+        }
     return list(hidden), anatomy
 
 

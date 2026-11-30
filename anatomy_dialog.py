@@ -21,13 +21,13 @@ from aethryx_engines import suggest_anatomical_points
 from aethryx_profiles import BODY_PROFILES, BUNDLED_BODY, POSE_VERTICES
 from aethryx_reference import (
     AnimeSilhouette, analyze_view_alignment, build_auto_front_setup, SEE_THROUGH_COLORS, SEMANTIC_COLORS, compare_silhouette, import_see_through_v2, profile_opposite,
-    foreground_crop_diagnostics, named_reference_views, reference_silhouette, refine_visible_mask,
+    classify_reference_set, foreground_crop_diagnostics, reference_silhouette, refine_visible_mask,
     pose_points_for_view, segment_anime_reference, vertical_pose_disagreements,
     segment_see_through_v2, semantic_reference_regions,
 )
 from proportion_dialog import ProportionDialog
 from mask_dialog import MaskDialog
-from character_sheet import export_confirmed_panels
+from character_sheet import REVIEW_REFERENCE_LABELS, export_confirmed_panels, validate_review_references
 
 
 VIEW_LABELS = dict(zip(VIEWS, ("Frontal", "Lateral", "Posterior")))
@@ -66,6 +66,7 @@ class AnatomyDialog(tk.Toplevel):
         self.indices = []
         self.pose_links = {}
         self.views = {name: {"points": {}} for name in VIEWS}
+        self.review_references = {}
         self.palette = {}
         self.images = {}
         self.comparisons = {}
@@ -110,6 +111,7 @@ class AnatomyDialog(tk.Toplevel):
             ("Guardar ajuste…", self._save_setup),
             ("Cargar imagen…", self._load_image),
             ("Cargar conjunto…", self._load_reference_set),
+            ("Vistas de revisión…", self._show_review_references),
             ("Usar paneles confirmados…", self._import_confirmed_panels),
         ):
             ttk.Button(toolbar, text=label, command=command).pack(side="left", padx=3)
@@ -345,14 +347,14 @@ class AnatomyDialog(tk.Toplevel):
         self._invalidate_comparison()
         self._change_view()
 
-    def begin_from_views(self, chosen):
-        self._load_views(chosen)
+    def begin_from_views(self, chosen, review=None):
+        self._load_views(chosen, review)
         self.reconcile_pose.set(True)
         self.export_hybrid.set(True)
         self.export_rig.set(True)
         self.after_idle(lambda: self._auto_align(use_isnet=True))
 
-    def _load_views(self, chosen):
+    def _load_views(self, chosen, review=None):
         previews = {}
         for name, path in chosen.items():
             with Image.open(path) as image:
@@ -360,6 +362,7 @@ class AnatomyDialog(tk.Toplevel):
         for name, path in chosen.items():
             self.views[name] = {"image": path, "points": {}}
         self.images.update(previews)
+        self.review_references = dict(review or {})
         self._invalidate_comparison()
         self.view_label.set(VIEW_LABELS[next(name for name in VIEWS if name in chosen)])
         self._change_view()
@@ -368,17 +371,38 @@ class AnatomyDialog(tk.Toplevel):
         if self.busy:
             return
         paths = filedialog.askopenfilenames(parent=self, filetypes=IMAGE_FILES,
-                                            title="Referencias con nombre frontal, lateral o posterior")
+                                            title="Elige hasta cuatro referencias con nombres de vista")
         if not paths:
             return
         try:
-            chosen = named_reference_views(paths)
-            assignments = "\n".join(f"{VIEW_LABELS[name]} · {Path(path).name}" for name, path in chosen.items())
+            chosen, review = classify_reference_set(paths)
+            labels = {**VIEW_LABELS, **REVIEW_REFERENCE_LABELS}
+            assignments = "\n".join(f"{labels[name]} · {Path(path).name}" for name, path in (chosen | review).items())
             if messagebox.askyesno("Confirmar perspectivas",
                                    assignments + "\n\n¿Cargar estas vistas y reiniciar sus ajustes?", parent=self):
-                self._load_views(chosen)
+                self._load_views(chosen, review)
         except (OSError, ValueError) as exc:
             self._error(exc)
+
+    def _show_review_references(self):
+        if not self.review_references:
+            self.status.set("Carga un conjunto con vistas de revisión.")
+            return
+        window = tk.Toplevel(self)
+        window.title("Vistas de revisión")
+        for column, (role, path) in enumerate(self.review_references.items()):
+            panel = ttk.Frame(window, padding=8)
+            panel.grid(row=0, column=column, sticky="n")
+            ttk.Label(panel, text=REVIEW_REFERENCE_LABELS[role]).pack()
+            try:
+                with Image.open(path) as source:
+                    source.thumbnail((280, 420))
+                    photo = ImageTk.PhotoImage(source.convert("RGBA"), master=window)
+                preview = ttk.Label(panel, image=photo)
+                preview.image = photo
+                preview.pack()
+            except (OSError, ValueError):
+                ttk.Label(panel, text="Imagen no disponible").pack()
 
     def _import_confirmed_panels(self):
         if self.busy:
@@ -1054,6 +1078,7 @@ class AnatomyDialog(tk.Toplevel):
         return {
             **self.auto_fit_options,
             "template": self.template_path, "vertex_indices": indices, "views": views,
+            "review_references": dict(self.review_references),
             "palette": deepcopy(self.palette), "pose_links": self.pose_links.copy(),
             "side_opposite": self.side.get(),
             "side_manual": self.side_manual,
@@ -1142,8 +1167,10 @@ class AnatomyDialog(tk.Toplevel):
                 orthographic_projection(name, center, center[1], crown, template.bounds)
             views[name] = view
         pose_links = {int(vertex): joint for vertex, joint in data.get("pose_links", {}).items()}
+        review = validate_review_references(data.get("review_references", {}))
         self.template_path, self.template = template_path, template
         self.indices, self.views, self.images = list(indices), views, images
+        self.review_references = {role: str((root / path).resolve()) for role, path in review.items()}
         self.auto_fit_options = {key: deepcopy(data[key]) for key in
                                  ("use_sculpted_body", "pre_pose", "pre_proportions", "appearance",
                                   "auto_generated", "repair_hair_in_poses", "smoothing", "profile_selection") if key in data}

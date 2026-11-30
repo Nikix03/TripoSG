@@ -21,6 +21,7 @@ from matplotlib.figure import Figure
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 
 from character_sheet import (
+    REVIEW_REFERENCE_LABELS,
     REFERENCE_VIEW_LABELS,
     crop_reference,
     generation_reference,
@@ -33,7 +34,7 @@ from modular_dialog import ComponentDialog
 from kiria_dialog import KiriaDialog
 from aethryx_jobs import ComponentJobs
 from aethryx_blender import export_with_blender, find_blender
-from aethryx_reference import named_reference_views
+from aethryx_reference import classify_reference_set
 from aethryx_workers import terminate_worker
 from aethryx_sentinel import set_capture_enabled, sentinel_directory
 from aethryx_feedback import CATEGORIES, FINDINGS, LocalFeedback, classify_worker_error
@@ -820,18 +821,18 @@ class AethryxStudio(tk.Tk):
         if not self._workspace_available():
             return
         paths = filedialog.askopenfilenames(
-            parent=self, title="Elige una imagen frontal o hasta tres vistas nombradas",
+            parent=self, title="Elige una imagen frontal o hasta cuatro referencias nombradas",
             filetypes=[("Imágenes", "*.png *.jpg *.jpeg *.webp *.bmp")],
         )
         if not paths:
             return
         try:
-            views = {"front": paths[0]} if len(paths) == 1 else named_reference_views(paths)
+            views, review = ({"front": paths[0]}, {}) if len(paths) == 1 else classify_reference_set(paths)
             if "front" not in views:
                 raise ValueError("Incluye una imagen con frontal en el nombre.")
-            if len(views) > 1:
-                descriptions = {"front": "Frontal", "side": "Lateral", "back": "Posterior"}
-                assignments = "\n".join(f"{descriptions[view]} · {Path(path).name}" for view, path in views.items())
+            if len(paths) > 1:
+                descriptions = {"front": "Frontal", "side": "Lateral", "back": "Posterior", **REVIEW_REFERENCE_LABELS}
+                assignments = "\n".join(f"{descriptions[view]} · {Path(path).name}" for view, path in (views | review).items())
                 if not messagebox.askyesno("Confirmar perspectivas", assignments, parent=self):
                     return
             image = views["front"]
@@ -841,9 +842,10 @@ class AethryxStudio(tk.Tk):
         dialog = AnatomyDialog(self)
         if len(views) == 1:
             dialog.begin_from_image(image)
+            dialog.review_references = review
         else:
             try:
-                dialog.begin_from_views(views)
+                dialog.begin_from_views(views, review)
             except (OSError, ValueError) as exc:
                 dialog.destroy()
                 messagebox.showerror("Referencias", str(exc), parent=self)

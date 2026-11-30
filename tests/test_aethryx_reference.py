@@ -1,17 +1,36 @@
 from pathlib import Path
 import tempfile
 import unittest
-
 import numpy as np
 from PIL import Image, ImageDraw
 import trimesh
 
 from aethryx_reference import (
-    SEMANTIC_COLORS, compare_silhouette, decode_semantic_scores, import_see_through_v2,
+    SEMANTIC_COLORS, classify_reference_set, compare_silhouette, decode_semantic_scores, import_see_through_v2,
     foreground_crop_diagnostics, pose_points_for_view, reference_silhouette, retain_mask_polygon,
     silhouette_calibration, vertical_pose_disagreements,
 )
 
+
+class ReferenceSetTests(unittest.TestCase):
+    def test_four_named_references_preserve_calibrated_views(self):
+        views, review = classify_reference_set(
+            ("avatar-frontal.png", "avatar-lateral.png", "avatar-espalda.png", "avatar-tres-cuartos.png")
+        )
+        self.assertEqual(set(views), {"front", "side", "back"})
+        self.assertEqual(review, {"three_quarter": "avatar-tres-cuartos.png"})
+
+    def test_side_labels_are_kept_as_review_without_assuming_projection(self):
+        views, review = classify_reference_set(
+            ("frente.png", "perfil-izquierdo.png", "lateral-derecho.png", "rostro.png")
+        )
+        self.assertEqual(views, {"front": "frente.png"})
+        self.assertEqual(set(review), {"left_profile", "right_profile", "face_detail"})
+
+    def test_rejects_conflicting_or_duplicate_view_labels(self):
+        for images in (("front-back.png",), ("frente.png", "front.png"), ("vestuario.png",)):
+            with self.subTest(images=images), self.assertRaises(ValueError):
+                classify_reference_set(images)
 
 class ReferenceTests(unittest.TestCase):
     def test_reviewed_polygon_preserves_labels_and_source(self):

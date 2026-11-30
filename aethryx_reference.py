@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 import cv2
 import numpy as np
 from PIL import Image, ImageDraw
+from character_sheet import REVIEW_REFERENCE_LABELS
 
 
 SEMANTIC_COLORS = {
@@ -18,6 +19,42 @@ SEMANTIC_COLORS = {
 
 ISNET_MODEL = Path(__file__).resolve().parent / "models" / "anime" / "isnetis.onnx"
 SEE_THROUGH_COLORS = {**SEMANTIC_COLORS, "eyes": (244, 219, 85)}
+
+
+def classify_reference_set(paths):
+    """Return calibrated view slots and filename-labelled review references."""
+    if not 1 <= len(paths) <= 4:
+        raise ValueError("Selecciona de una a cuatro imágenes.")
+    aliases = {
+        "front": {"frente", "front", "frontal"}, "side": {"side", "perfil", "lateral"},
+        "back": {"back", "rear", "posterior", "espalda"},
+        "left_profile": {"left", "izquierdo", "izquierda"},
+        "right_profile": {"right", "derecho", "derecha"},
+        "face_detail": {"face", "facial", "rostro", "cara"},
+        "accessory": {"accesorio", "accessory"},
+        "clothing": {"vestuario", "ropa", "clothing"},
+        "auxiliary": {"aux", "auxiliar", "auxiliary"},
+        "three_quarter": {"3q", "34", "threequarters"},
+    }
+    calibrated, review = {}, {}
+    for path in paths:
+        words = set(re.findall(r"[a-z0-9]+", Path(path).stem.lower()))
+        matches = {role for role, labels in aliases.items() if words & labels}
+        if {"tres", "cuartos"} <= words or {"three", "quarter"} <= words:
+            matches.add("three_quarter")
+        directional = matches & {"left_profile", "right_profile"}
+        if directional and "side" in matches:
+            matches.remove("side")
+        if len(matches) != 1:
+            raise ValueError(f"No se pudo asignar una vista única a {Path(path).name}.")
+        (role,) = matches
+        target = review if role in REVIEW_REFERENCE_LABELS else calibrated
+        if role in target:
+            raise ValueError(f"Hay dos referencias con el mismo papel: {Path(path).name}.")
+        target[role] = path
+    if not calibrated:
+        raise ValueError("Incluye al menos una vista frontal, lateral o posterior para el ajuste.")
+    return calibrated, review
 
 
 def named_reference_views(paths):

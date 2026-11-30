@@ -37,16 +37,19 @@ class ProjectTests(unittest.TestCase):
                                            for kind in ("image", "mask", "body_mask")}}}
             anatomy["views"]["front"] = {kind: str(Path(path).resolve())
                                              for kind, path in anatomy["views"]["front"].items()}
+            anatomy["review_references"] = {"three_quarter": str((root / "angle.png").resolve())}
             save_project(project, image="", model=scene, output="", steps=50, faces=-1, seed=42,
                          guidance=7, hidden_components=["cabello"], anatomy_setup=anatomy)
             stored = json.loads(project.read_text(encoding="utf-8"))
             self.assertEqual(stored["version"], 3)
             self.assertEqual(stored["anatomy_setup"]["template"], "")
             self.assertEqual(stored["anatomy_setup"]["views"]["front"]["body_mask"], "body_mask.png")
+            self.assertEqual(stored["anatomy_setup"]["review_references"], {"three_quarter": "angle.png"})
             reopened = load_project(project)
             self.assertEqual(reopened["hidden_components"], ["cabello"])
             self.assertEqual(reopened["anatomy_setup"]["proportions"], {"head": 1.18})
             self.assertEqual(reopened["anatomy_setup"]["views"], anatomy["views"])
+            self.assertEqual(reopened["anatomy_setup"]["review_references"], anatomy["review_references"])
             stored.update(version=2)
             del stored["hidden_components"], stored["anatomy_setup"]
             project.write_text(json.dumps(stored), encoding="utf-8")

@@ -540,3 +540,8 @@ TripoSR también repitió sus salidas X2 a 4, 6 y 8 GiB. El runtime OpenVINO ind
 - `.\.venv\Scripts\python.exe -m unittest discover -s tests` ejecutó 187 pruebas en 230,974 s. Pasaron 187, fallaron cero y se omitieron cero. Coincide el resultado con las 187 aprobadas en 75,131 s por el propietario y las 187 aprobadas en 186,803 s durante Resurrection.
 - Se verificaron el bundle, los SHA-256, las cuatro mallas CUDA, las 19 máscaras y la salida de ISNet sin repetir inferencias. El candidato volvió a pasar `pip check` y coincidieron las 94 versiones fijadas de CPython 3.13.17 según los metadatos instalados, con pip 26.2.2 adicional.
 - El Hub compilado volvió a pasar el arranque. Pre-Alpha.3 carece de evidencia de compilación en Forge. GitHub confirmó la referencia remota `7673464` y Git HTTPS reportó una cadena TLS incompleta. El inventario y los criterios de aceptación por objetivo están en `AETHRYX_AGENT_HANDOFF.md`.
+## 30 de noviembre de 2026 · Genesis Renaissance
+
+GitHub confirmó la publicación de Guardian X3 en `106760b1790397cf740ef9e5150fb1c869e11377`. Renaissance habilita hasta cuatro referencias nombradas para revisión, con guardado en `.aeth`. El ajuste mantiene las tres proyecciones calibradas existentes. Pasó el ensayo Tk con tres proyecciones y una vista de tres cuartos, sin ejecutar inferencia.
+
+La suite completa pasó 190 pruebas en 79,194 s, con tres regresiones nuevas frente a Guardian X3.

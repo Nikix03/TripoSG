@@ -114,3 +114,6 @@ Guardian volvió a medir 5.714,6 MiB asignados de pico para TripoSG y 2.360,5 Mi
 Se recuperó evidencia física de TripoSR a 4, 6 y 8 GiB en una RTX 5070 de 12 GiB. Las tres ejecuciones alcanzaron 1.858,4 MiB asignados y 2.028 MiB reservados según el asignador. Falta validar el muestreo de recursos en ejecución, los presupuestos restantes y la coexistencia con una carga gráfica controlada.
 
 X3 repitió las tres pruebas en el candidato CUDA y confirmó por SHA-256 los tres GLB. Se midieron 11.035 MiB libres al comenzar y se mantuvo una reserva de 1.024 MiB en el cálculo de los techos del asignador. Los tiempos por etapa están en el registro Guardian.
+## 30 de noviembre de 2026 · Genesis Renaissance
+
+La comparación X2/X3 de rendimiento sigue abierta. El bloque de importación de referencias se verificó con imágenes sintéticas en Tk sin inferencia pesada. Para atribuir la variación de tiempos quedan pendientes las mediciones comparables por etapa en frío y caliente.
