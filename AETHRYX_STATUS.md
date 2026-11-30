@@ -547,3 +547,7 @@ GitHub confirmó la publicación de Guardian X3 en `106760b1790397cf740ef9e5150f
 La suite completa pasó 190 pruebas en 79,194 s, con tres regresiones nuevas frente a Guardian X3.
 
 KIRIA habilitó consultas escritas de solo lectura sin modelo de lenguaje. El ensayo Tk mostró un diagnóstico de ejemplo y la sonda consultó el inventario real de hardware, modelos y runtimes. La suite completa pasó 193 pruebas en 77,623 s, con cero fallidas y cero omitidas.
+
+El afinado de cabello conserva ahora ambas coordenadas UV, verificado en seis cuerpos históricos y 126 piezas cerradas. El candidato sigue experimental por el aumento de vértices interiores en tres casos. See-through reprodujo su SHA-256 X3. La primera inferencia nueva tardó 12,177 s y las precalentadas rondaron 0,200 s. Para los parámetros y límites de la comparación, consultar el registro Adaptive Engine.
+
+El ensayo de evolución pasó 23 pruebas. Después de la corrección UV, la suite completa pasó 193 pruebas en 77,250 s, con cero fallidas y cero omitidas. Unity 2022.3.22f1 aparece instalado. Blender no se detectó en PATH ni en su directorio habitual. Unity, licencia y SDK de VRChat quedan sin validación física en esta operación.

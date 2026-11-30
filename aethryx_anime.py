@@ -297,15 +297,18 @@ def layered_hair(body, *, ribbons=True, length=.60, root=None, tips=None, follow
             displacement = root_guide.data[vertex] - curve[0]
             influence = np.clip(1 - t / .25, 0, 1) ** 2
             curve += influence[:, None] * displacement
-        if tip_width != 1:
-            tail = np.clip((t - .75) / .25, 0, 1)
-            scale = 1 - (1 - tip_width) * tail**2 * (3 - 2 * tail)
-            radii = radii * (scale[:, None] if radii.ndim == 2 else scale)
         mesh = _sweep(curve, radii, sides=sides)
         mesh = apply_material(mesh, "#ffffff", projection="cylindrical",
                               roughness=.66, image=color_gradient(root, tip))
         v = np.r_[np.repeat(1 - t, sides), 1., 0.]
         mesh.visual.uv[:, 1] = v
+        if tip_width != 1:
+            tail = np.clip((t - .75) / .25, 0, 1)
+            scale = 1 - (1 - tip_width) * tail**2 * (3 - 2 * tail)
+            # Deform the existing rings so the original texture coordinates stay attached.
+            count = len(curve) * sides
+            rings = mesh.vertices[:count].reshape(len(curve), sides, 3)
+            mesh.vertices[:count] = (curve[:, None] + (rings - curve[:, None]) * scale[:, None, None]).reshape(-1, 3)
         zone = "flequillo" if front else "largo"
         parts[f"cabello-{zone}-{index + 1:02}"] = mesh
     return parts

@@ -123,7 +123,7 @@ class NikixEvolutionTests(unittest.TestCase):
         new = layered_hair(body, tip_width=.55)
         for name, mesh in old.items():
             np.testing.assert_array_equal(mesh.faces, new[name].faces)
-            np.testing.assert_array_equal(mesh.visual.uv[:, 1], new[name].visual.uv[:, 1])
+            np.testing.assert_array_equal(mesh.visual.uv, new[name].visual.uv)
             np.testing.assert_array_equal(mesh.vertices[:14], new[name].vertices[:14])
             self.assertTrue(new[name].is_volume)
         self.assertLess(new["cabello-largo-01"].volume, old["cabello-largo-01"].volume)
