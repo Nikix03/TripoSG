@@ -7,6 +7,25 @@ from aethryx_feedback import LocalFeedback, classify_worker_error
 
 
 class LocalFeedbackTests(unittest.TestCase):
+    def test_resolution_history_persists_and_is_deleted_with_report(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "feedback.db"
+            store = LocalFeedback(path)
+            item = store.record("error", "generacion", "cuda_memory", consent=True)
+            store.update_resolution(item, "en revisión", "alta", "token=secret")
+            store.update_resolution(item, "reproducido", "normal", "Confirmado")
+            reopened = LocalFeedback(path)
+            self.assertEqual(reopened.entries()[0]["state"], "reproducido")
+            self.assertEqual(reopened.entries()[0]["priority"], "normal")
+            history = reopened.resolution_history(item)
+            self.assertEqual([event["previous_state"] for event in history], ["recibido", "en revisión"])
+            self.assertEqual(history[0]["comment"], "[contenido omitido]")
+            with self.assertRaises(ValueError):
+                reopened.update_resolution(item, "estado externo", "normal")
+            self.assertEqual(reopened.resolution_history(item), history)
+            self.assertTrue(reopened.forget(item))
+            self.assertEqual(reopened.resolution_history(item), [])
+
     def test_declining_consent_does_not_create_a_report(self):
         with TemporaryDirectory() as folder:
             store = LocalFeedback(Path(folder) / "feedback.db")
@@ -47,6 +66,8 @@ class LocalFeedbackTests(unittest.TestCase):
         with TemporaryDirectory() as folder:
             store = LocalFeedback(Path(folder) / "feedback.db")
             with patch("aethryx_feedback.time", return_value=1):
-                store.record("sugerencia", "general", "unclassified", "Expired", consent=True)
+                item = store.record("sugerencia", "general", "unclassified", "Expired", consent=True)
+                store.update_resolution(item, "en revisión", "baja")
             with patch("aethryx_feedback.time", return_value=31 * 86400):
                 self.assertEqual(store.entries(), [])
+                self.assertEqual(store.resolution_history(item), [])

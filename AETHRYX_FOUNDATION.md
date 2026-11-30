@@ -149,3 +149,5 @@ El 30 de noviembre se verificó el registro de compilación del Hub onedir y se 
 ## 30 de noviembre de 2026 · Genesis Renaissance
 
 La rama `antigravity/overdrive` quedó confirmada en `106760b` para Guardian X3. Existe respaldo previo verificable. La configuración TLS usa OpenSSL con verificación activa. La sesión de Codex aún recibe un error de cadena de certificados. La aprobación de distribución sigue pendiente.
+
+Connect añadió clasificación de resolución y prioridad desde Ayuda y un historial SQLite transaccional que elimina sus entradas al borrar o expirar un informe. Los comentarios de clasificación se filtran antes de guardarlos. Las pruebas utilizaron informes sintéticos. La API loopback autenticada y el panel administrativo dedicado siguen pendientes.

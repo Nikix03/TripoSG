@@ -37,7 +37,8 @@ from aethryx_blender import export_with_blender, find_blender
 from aethryx_reference import classify_reference_set
 from aethryx_workers import terminate_worker
 from aethryx_sentinel import set_capture_enabled, sentinel_directory
-from aethryx_feedback import CATEGORIES, FINDINGS, LocalFeedback, classify_worker_error
+from aethryx_feedback import (CATEGORIES, FINDINGS, REPORT_PRIORITIES, RESOLUTION_STATES, LocalFeedback,
+                             classify_worker_error)
 from aethryx_delivery import DELIVERY_STAGES, DeliveryCancelled, build_reviewed_delivery
 from aethryx_generation import ENGINES, TRIPOSR_FILES, choose_engine, generation_command, save_engine_settings
 from jobs_dialog import JobsDialog
@@ -2071,7 +2072,7 @@ class AethryxStudio(tk.Tk):
             if not rows:
                 messagebox.showinfo("Informes locales", "La cola está vacía.", parent=self)
                 return
-            summary = "\n".join(f"{row['id']}  {row['category']}  {row['state']}  ({row['occurrences']})"
+            summary = "\n".join(f"{row['id']}  {row['category']}  {row['state']}  {row['priority']}  ({row['occurrences']})"
                                 for row in rows[:12])
             identifier = simpledialog.askstring("Informes locales",
                                                  summary + "\n\nEscribe un identificador.", parent=self)
@@ -2079,9 +2080,29 @@ class AethryxStudio(tk.Tk):
                 return
             row = next(row for row in rows if row["id"] == identifier.strip())
             action = simpledialog.askstring("Revisar informe",
-                                            row["description"] + "\n\nEscribe exportar o borrar.", parent=self)
+                                            row["description"] + "\n\nEscribe clasificar, historial, exportar o borrar.",
+                                            parent=self)
             if action == "borrar" and messagebox.askyesno("Borrar informe local", row["id"], parent=self):
                 store.forget(row["id"])
+            elif action == "historial":
+                history = store.resolution_history(row["id"])
+                changes = "\n".join(
+                    f"{item['previous_state']} → {item['state']} ({item['priority']})\n{item['comment']}"
+                    for item in history[-12:]
+                )
+                messagebox.showinfo("Historial local", changes or "El informe aún no tiene cambios.", parent=self)
+            elif action == "clasificar":
+                state = simpledialog.askstring("Estado", ", ".join(RESOLUTION_STATES),
+                                               initialvalue=row["state"], parent=self)
+                if state is None:
+                    return
+                priority = simpledialog.askstring("Prioridad", ", ".join(REPORT_PRIORITIES),
+                                                  initialvalue=row["priority"], parent=self)
+                if priority is None:
+                    return
+                comment = simpledialog.askstring("Comentario local", "Comentario opcional para el historial.", parent=self)
+                if comment is not None:
+                    store.update_resolution(row["id"], state.strip().casefold(), priority.strip().casefold(), comment)
             elif action == "exportar":
                 include = messagebox.askyesno("Descripción opcional",
                                                "¿Incluir una copia filtrada de la descripción?", parent=self)

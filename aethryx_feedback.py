@@ -23,6 +23,9 @@ FINDINGS = {
 }
 CATEGORIES = {"error", "compatibilidad", "rendimiento", "sugerencia"}
 STAGES = {"generacion", "general"}
+RESOLUTION_STATES = ("recibido", "en revisión", "reproducido", "en desarrollo",
+                     "corregido", "publicado", "cerrado")
+REPORT_PRIORITIES = ("baja", "normal", "alta")
 
 
 ACTIONS = {
@@ -82,10 +85,18 @@ class LocalFeedback:
                 description TEXT NOT NULL, occurrences INTEGER NOT NULL,
                 state TEXT NOT NULL, last_seen REAL NOT NULL
             )""")
+            db.execute("""CREATE TABLE IF NOT EXISTS feedback_history (
+                sequence INTEGER PRIMARY KEY,
+                report_id TEXT NOT NULL REFERENCES feedback(id) ON DELETE CASCADE,
+                previous_state TEXT NOT NULL, state TEXT NOT NULL,
+                priority TEXT NOT NULL, comment TEXT NOT NULL, changed_at REAL NOT NULL
+            )""")
+            db.execute("CREATE INDEX IF NOT EXISTS feedback_history_report ON feedback_history(report_id, sequence)")
 
     def _connect(self):
         db = sqlite3.connect(self.path)
         db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys = ON")
         return db
 
     def record(self, category, stage, finding, description="", *, consent=False):
@@ -106,7 +117,28 @@ class LocalFeedback:
     def entries(self):
         with closing(self._connect()) as db, db:
             db.execute("DELETE FROM feedback WHERE last_seen < ?", (time() - 30 * 86400,))
-            return [dict(row) for row in db.execute("SELECT * FROM feedback ORDER BY last_seen DESC")]
+            return [dict(row) for row in db.execute("""SELECT feedback.*,
+                COALESCE((SELECT priority FROM feedback_history WHERE report_id = feedback.id
+                          ORDER BY sequence DESC LIMIT 1), 'normal') AS priority
+                FROM feedback ORDER BY last_seen DESC""")]
+
+    def update_resolution(self, identifier, state, priority, comment=""):
+        if state not in RESOLUTION_STATES or priority not in REPORT_PRIORITIES or not isinstance(comment, str):
+            raise ValueError("Revisa el estado, la prioridad y el comentario del informe.")
+        with closing(self._connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            previous = db.execute("SELECT state FROM feedback WHERE id = ?", (identifier,)).fetchone()
+            if previous is None:
+                raise ValueError("El informe local ya no está disponible.")
+            db.execute("UPDATE feedback SET state = ? WHERE id = ?", (state, identifier))
+            db.execute("""INSERT INTO feedback_history
+                (report_id, previous_state, state, priority, comment, changed_at) VALUES (?, ?, ?, ?, ?, ?)""",
+                       (identifier, previous["state"], state, priority, sanitize_description(comment), time()))
+
+    def resolution_history(self, identifier):
+        with closing(self._connect()) as db:
+            return [dict(row) for row in db.execute("""SELECT previous_state, state, priority, comment, changed_at
+                FROM feedback_history WHERE report_id = ? ORDER BY sequence""", (identifier,))]
 
     def forget(self, identifier):
         with closing(self._connect()) as db, db:
