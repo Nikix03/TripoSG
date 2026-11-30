@@ -151,3 +151,9 @@ TripoSR X3 ejecutó el worker de la copia empaquetada local con los mismos archi
 | 4 GiB | 16,862 s | 12,041 s | 0,622 s |
 | 6 GiB | 3,291 s | 10,177 s | 0,289 s |
 | 8 GiB | 3,120 s | 10,842 s | 0,232 s |
+
+## 30 de noviembre de 2026 · Verificación de artefactos
+
+`pip check` volvió a pasar en el candidato. Se reabrieron los GLB y arreglos de X3 y se recalcularon los SHA-256 de las salidas CUDA contra X2. Todos coincidieron. Los registros `triposg-x3.log`, `see-through-x3.log` y `triposr-x3-4gib.log` / `6gib.log` / `8gib.log` se conservan en `external/guardian-runtime`. La salida ISNet conserva forma y valores finitos. Los tiempos OpenVINO de X3 se conservan en el checkpoint anterior. Esta auditoría no volvió a medirlos.
+
+En X3, las mediciones disponibles del asignador fueron 5.614,8 MiB de pico y 5.970 MiB de reserva final en TripoSG, 1.858,4 MiB de pico y 2.028 MiB de pico reservado en TripoSR, y 2.351,4 MiB de pico y 2.670 MiB de pico reservado en See-through. La RAM pico de cada corrida y la VRAM atribuible por WDDM no quedaron registradas. En la auditoría, el host reportó 31,63 GiB de RAM total y 17,04 GiB disponibles en una lectura puntual. NVIDIA reportó 12.227 MiB totales y 1.607 MiB globales en uso en otra lectura puntual. Los valores históricos de 622,50 MiB de RSS en cancelación y 906,36 MiB de RSS de ISNet pertenecen a ensayos anteriores.

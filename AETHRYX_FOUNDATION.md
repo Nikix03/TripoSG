@@ -144,3 +144,5 @@ El Hub consulta releases y aplica o revierte paquetes firmados tras consentimien
 La validación manual recuperada (187/187 en 75,131 s) pertenece a `.venv`. El candidato CUDA tiene evidencia física recuperada y verificación local del inventario instalado. Quedan pendientes el recorrido integrado de Hub y Phoenix, la auditoría de los binarios congelados y la instalación limpia. La aprobación de distribución continúa pendiente.
 
 El arranque de prueba de Hub y Studio onedir devolvió código 0 desde el directorio temporal con PATH limitado a Windows. Studio figura como `NotSigned` en Authenticode. Este ensayo se realizó en el PC de desarrollo.
+
+El 30 de noviembre se verificó el registro de compilación del Hub onedir y se repitió su arranque fuera de desarrollo con código 0 y estado `NotSigned`. Se encontraron instaladores Pre-Alpha.1 y .2. En el área de Forge revisada no se encontró evidencia de Pre-Alpha.3. La aprobación de distribución y los ensayos de instalación limpia, migración y dos versiones firmadas con Phoenix siguen pendientes.

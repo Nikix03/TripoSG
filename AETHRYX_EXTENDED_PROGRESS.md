@@ -434,3 +434,5 @@ Guardian completó la primera inferencia de See-through en el worker empaquetado
 ## 29 de noviembre de 2026 · Guardian X3 Resurrection
 
 Se recuperaron las 187 pruebas de desarrollo aprobadas por el propietario en 75,131 s y las salidas físicas del candidato CUDA. Los GLB y las máscaras permanecen locales. La auditoría visual, la comparación de máscaras contra los candidatos anteriores y la aceptación de Pre-Alpha.3 siguen pendientes.
+
+El 30 de noviembre se auditaron los tres worktrees y se verificaron por hash los artefactos de los tres motores CUDA X3. Se recuperó la comparación local de puntas afinadas, que conserva 21 componentes cerrados y cambia la silueta proyectada. La aprobación artística y la evaluación en poses siguen pendientes. El Hub onedir volvió a arrancar desde el directorio temporal. La bifurcación remota de Guardian seguía en `7673464` y Git HTTPS falló por TLS. El detalle de aceptación está en `AETHRYX_AGENT_HANDOFF.md`.

@@ -534,3 +534,9 @@ La repetición local completa pasó las 187 pruebas en 186,803 s.
 Se repitieron TripoSG y See-through en la RTX 5070 con el candidato CUDA 13.2. Sus salidas coincidieron byte por byte con los artefactos X2. En esta corrida ambos tardaron más. Se conserva el detalle de parámetros, tiempos y memoria en el registro Guardian.
 
 TripoSR también repitió sus salidas X2 a 4, 6 y 8 GiB. El runtime OpenVINO independiente repitió ISNet en NPU. Hub y Studio congelados pasaron sus pruebas de arranque en el PC de desarrollo y ambos figuran sin firma Authenticode. La publicación de los checkpoints está bloqueada por TLS y la validación integrada de Phoenix y Forge sigue pendiente.
+
+## 30 de noviembre de 2026 · Auditoría de Guardian X3
+
+- `.\.venv\Scripts\python.exe -m unittest discover -s tests` ejecutó 187 pruebas en 230,974 s. Pasaron 187, fallaron cero y se omitieron cero. Coincide el resultado con las 187 aprobadas en 75,131 s por el propietario y las 187 aprobadas en 186,803 s durante Resurrection.
+- Se verificaron el bundle, los SHA-256, las cuatro mallas CUDA, las 19 máscaras y la salida de ISNet sin repetir inferencias. El candidato volvió a pasar `pip check` y coincidieron las 94 versiones fijadas de CPython 3.13.17 según los metadatos instalados, con pip 26.2.2 adicional.
+- El Hub compilado volvió a pasar el arranque. Pre-Alpha.3 carece de evidencia de compilación en Forge. GitHub confirmó la referencia remota `7673464` y Git HTTPS reportó una cadena TLS incompleta. El inventario y los criterios de aceptación por objetivo están en `AETHRYX_AGENT_HANDOFF.md`.

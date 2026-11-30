@@ -167,3 +167,30 @@ El push normal falló con la misma cadena TLS incompleta. El conector de GitHub 
 El respaldo incremental `external/guardian-runtime/guardian-x3-recovery.bundle` contiene `f92637a` y `afe02f1`, con base `7673464`. Pasó `git bundle verify`. El archivo permanece fuera del repositorio. El editor congelado auditado incorpora Pillow 10.1.0 sobre CPython 3.10. El registro Guardian documenta las comparaciones de GLB y máscaras.
 
 Las repeticiones físicas X3 de TripoSG, TripoSR y See-through conservaron el SHA-256 de sus salidas X2. Los tiempos observados fueron mayores. OpenVINO repitió ISNet en NPU con su runtime independiente. El siguiente bloque requiere publicar los commits locales y validar Phoenix con dos versiones internas completas y una clave de ensayo.
+
+## 30 de noviembre de 2026 · Auditoría del checkpoint Guardian X3
+
+La auditoría empezó en `3a07575bc298dc084f791a5b760972ed3d80b7ec`. Los tres worktrees registrados estaban limpios. El principal seguía en `copilot/development` (`8cc80fd`, nueve commits detrás de su referencia local del fork), el de precalentamiento en HEAD separado (`fc5c409`) y el de Guardian en `antigravity/overdrive`. No se encontraron stashes. `fork` apunta a `Nikix03/TripoSG` para lectura y escritura. `origin` apunta al repositorio de VAST-AI-Research. GitHub confirmó directamente `7673464e1177277e0c541cbe5e77fdb131a240a3` como cabeza remota de Guardian. Git HTTPS volvió a fallar por la cadena TLS incompleta. La rama local estaba tres commits por delante y cero detrás.
+
+| Commit | Archivos modificados |
+| --- | --- |
+| `f92637a` recuperado de X2 | `AETHRYX_AGENT_HANDOFF.md`, `AETHRYX_FOUNDATION.md`, `AETHRYX_GUARDIAN_SECURITY.md`, `scripts/inference_triposg.py`, `triposg/models/autoencoders/autoencoder_kl_triposg.py`, `triposg/models/transformers/triposg_transformer.py` |
+| `afe02f1` documentación X3 | `AETHRYX_ADAPTIVE_ENGINE.md`, `AETHRYX_AGENT_HANDOFF.md`, `AETHRYX_EXTENDED_PROGRESS.md`, `AETHRYX_FOUNDATION.md`, `AETHRYX_GUARDIAN_SECURITY.md`, `AETHRYX_STATUS.md` |
+| `3a07575` validación X3 | `AETHRYX_ADAPTIVE_ENGINE.md`, `AETHRYX_AGENT_HANDOFF.md`, `AETHRYX_GUARDIAN_SECURITY.md`, `AETHRYX_STATUS.md` |
+
+Se verificó el bundle incremental `external/guardian-runtime/guardian-x3-engines.bundle`, con base `7673464` y cabeza `3a07575`. Los GLB, arreglos NumPy, imágenes de comparación, registros y scripts locales auxiliares permanecen en rutas ignoradas. Para el detalle de inferencia y memoria, consultar el registro Guardian. Se reabrieron las cuatro mallas X3 con coordenadas finitas y volumen cerrado, las 19 máscaras booleanas de 256 × 256 y la salida ISNet float32 finita de 1 × 1 × 1024 × 1024. Los tres motores CUDA repitieron los SHA-256 X2. La atribución física de ISNet a NPU procede de la ejecución X3 registrada. Esta auditoría validó sus artefactos sin relanzar inferencias.
+
+| Objetivo | Estado de aceptación |
+| --- | --- |
+| P0 · Respaldo | Parcial. SHA recuperado y bundle verificables, publicación pendiente por TLS. |
+| P1 · Motores candidatos | Completado para la prueba física de los tres workers CUDA y el OpenVINO independiente. La adopción en un instalador integrado sigue pendiente. |
+| P2 · Hub y Phoenix | Parcial. Se encontró el log de compilación y se repitió el arranque del Hub congelado fuera del árbol, código 0 y Authenticode `NotSigned`. Phoenix tiene pruebas automatizadas, falta el ciclo real con dos versiones firmadas. |
+| P3 · Pre-Alpha.3 | Pendiente. Se encontraron instaladores .1 y .2 en Forge, sin ejecutable .3 ni registro de compilación .3 en el área inspeccionada. Algunos subdirectorios auxiliares devolvieron acceso denegado. |
+| P4 · Calidad artística | Parcial. La evidencia local de las puntas afinadas conserva 21 componentes cerrados y reduce el área proyectada en torno a 3,0 % frontal y 1,7 % lateral. Es un cambio de silueta, con aprobación artística pendiente. La camisa F conserva la evidencia anterior de 12 contactos y cero interiores al elevar brazos. |
+| P5 · Adaptive, KIRIA y Connect | Pendiente como bloque X3. Conservan las capacidades previas descritas abajo. |
+
+Adaptive conserva muestreo de CPU, RAM del proceso y GPU global, cancelación y los techos de asignador probados a 4, 6 y 8 GiB en TripoSR. Quedan pendientes la atribución de VRAM al worker en WDDM, FPS efectivos, pausa/reanudación, concurrencia controlada y el resto de la matriz de presupuestos. KIRIA conserva las herramientas deterministas de proyecto, referencias, cola y diagnóstico local. La conversación contextual con un modelo local y sus pruebas en CPU/GPU/NPU siguen pendientes. Connect conserva SQLite local, agrupación inicial, consentimiento de Sentinel, borrado, retención y exportación sanitizada. Estados de resolución, API autenticada y panel privado siguen pendientes. Hub tiene instalaciones, proyectos, hardware, detección de motores y modelos y el flujo de actualización. Soporte y Configuración aparecen deshabilitados.
+
+La estimación es de un objetivo completado, tres parciales y dos pendientes entre P0 y P5. Los siguientes puntos de aceptación son restablecer TLS y confirmar la publicación, validar Phoenix con dos versiones internas firmadas, migrar el editor congelado desde CPython 3.10/Pillow 10.1.0 y después validar Forge en Windows limpio. Para rendimiento, medir cargas en frío y en caliente con RSS pico y VRAM global y del worker diferenciadas. Para arte, revisar las tres cámaras y poses con las referencias privadas y conservar el candidato anterior si empeoran penetración o silueta.
+
+La suite de desarrollo repitió 187/187 en 230,974 s, con cero fallidas y cero omitidas. Resultado idéntico al manual recuperado (75,131 s) y al de Resurrection (186,803 s). Las duraciones corresponden a ejecuciones distintas y no aíslan efectos del entorno. Las pruebas con dos versiones Phoenix, Windows limpio y la matriz física superior a 8 GiB no se ejecutaron en esta auditoría.
