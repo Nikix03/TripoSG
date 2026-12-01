@@ -8,6 +8,7 @@ import trimesh
 
 from aethryx_avatar import (
     _repair_regression,
+    adaptive_retopologize_mesh,
     analyze_mesh_symmetry,
     build_avatar_scene_graph,
     export_disconnected_components,
@@ -167,6 +168,17 @@ class AvatarSceneGraphTests(unittest.TestCase):
             self.assertTrue(candidate.is_volume)
             self.assertTrue(candidate.is_watertight)
             self.assertEqual(source.read_bytes(), before)
+
+    def test_adaptive_retopology_never_returns_an_open_candidate(self):
+        source = trimesh.creation.icosphere(subdivisions=3)
+        vertices = source.vertices.copy()
+        result, report = adaptive_retopologize_mesh(source, 100)
+        self.assertIn(report["status"], ("available", "preserved"))
+        self.assertTrue(result.is_volume)
+        self.assertTrue(result.is_watertight)
+        np.testing.assert_array_equal(source.vertices, vertices)
+        if report["status"] == "preserved":
+            self.assertEqual(len(result.faces), len(source.faces))
 
     def test_symmetry_analysis_runs_on_a_real_mesh(self):
         with tempfile.TemporaryDirectory() as folder:

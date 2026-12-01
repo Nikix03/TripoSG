@@ -449,3 +449,112 @@ def retopologize_mesh_copy(model_path, output_path, target_faces):
         },
         "maximum_dimension_delta": float(dimension_delta.max()),
     }
+
+
+def adaptive_retopologize_mesh(mesh, target_faces, *, cancelled=None):
+    """Reduce only when the candidate remains a closed, positive-volume body."""
+    import numpy as np
+    import trimesh
+
+    if type(target_faces) is not int or not 100 <= target_faces <= 2000000:
+        raise ValueError("El objetivo adaptativo debe estar entre 100 y 2.000.000 de caras.")
+    source = mesh.copy()
+    before_faces = len(source.faces)
+    if not source.is_volume:
+        return source, {
+            "status": "preserved",
+            "reason": "La fuente no es un volumen cerrado; no se simplificó.",
+            "before_faces": before_faces,
+            "after_faces": before_faces,
+        }
+    if before_faces <= target_faces:
+        return source, {
+            "status": "preserved",
+            "reason": "La malla ya está dentro del objetivo.",
+            "before_faces": before_faces,
+            "after_faces": before_faces,
+        }
+    if (getattr(source.visual, "kind", None) in ("face", "vertex")
+            or getattr(source.visual, "uv", None) is not None
+            or source.metadata.get("aethryx_skeleton_positions") is not None):
+        return source, {
+            "status": "preserved",
+            "reason": "La malla tiene atributos de color, UV o esqueleto que esta retopología no puede remapear.",
+            "before_faces": before_faces,
+            "after_faces": before_faces,
+        }
+
+    targets = np.unique(np.linspace(target_faces, before_faces, 6, dtype=np.int64))
+    failures = []
+    try:
+        import fast_simplification
+    except ImportError as exc:
+        return source, {
+            "status": "preserved",
+            "reason": f"Retopología no disponible: {exc}",
+            "before_faces": before_faces,
+            "after_faces": before_faces,
+        }
+
+    for candidate_target in targets[:-1]:
+        if cancelled is not None and cancelled.is_set():
+            return source, {
+                "status": "cancelled",
+                "reason": "Optimización cancelada; se conserva la geometría fuente.",
+                "before_faces": before_faces,
+                "after_faces": before_faces,
+            }
+        try:
+            vertices, faces = fast_simplification.simplify(
+                np.asarray(source.vertices),
+                np.asarray(source.faces),
+                target_count=int(candidate_target),
+                lossless=False,
+            )
+            candidate = trimesh.Trimesh(vertices=vertices, faces=faces, process=True)
+            if (not len(candidate.faces) or not np.isfinite(candidate.vertices).all()
+                    or not candidate.is_watertight or not candidate.is_volume
+                    or not candidate.is_winding_consistent or np.any(candidate.area_faces <= 1e-12)):
+                failures.append(f"{candidate_target}: perdió cierre, volumen u orientación")
+                continue
+            extent = np.maximum(source.extents, 1e-6)
+            delta = np.abs(candidate.extents - source.extents) / extent
+            if float(delta.max()) > 0.05:
+                failures.append(f"{candidate_target}: cambió dimensiones >5%")
+                continue
+            from scipy.spatial import cKDTree
+            diagonal = max(float(np.linalg.norm(source.extents)), 1e-9)
+            source_samples = source.vertices[np.linspace(0, len(source.vertices) - 1, min(2048, len(source.vertices)), dtype=int)]
+            candidate_samples = candidate.vertices[
+                np.linspace(0, len(candidate.vertices) - 1, min(2048, len(candidate.vertices)), dtype=int)
+            ]
+            deviation = max(
+                float(cKDTree(source.vertices).query(candidate_samples)[0].max()),
+                float(cKDTree(candidate.vertices).query(source_samples)[0].max()),
+            )
+            if deviation > diagonal * 0.02:
+                failures.append(f"{candidate_target}: desviación geométrica >2% de la diagonal")
+                continue
+            candidate.visual = source.visual.copy()
+            candidate.metadata.update(source.metadata)
+            return candidate, {
+                "status": "available",
+                "reason": None,
+                "before_faces": before_faces,
+                "after_faces": int(len(candidate.faces)),
+                "maximum_dimension_delta": float(delta.max()),
+                "maximum_sampled_deviation": deviation,
+                "attempted_targets": [int(value) for value in targets[:-1]],
+                "rejected_candidates": failures,
+            }
+        except Exception as exc:
+            failures.append(f"{candidate_target}: {exc}")
+
+    return source, {
+        "status": "preserved",
+        "reason": "Ninguna reducción superó los controles topológicos; se conserva el original.",
+        "before_faces": before_faces,
+        "after_faces": before_faces,
+        "attempted_targets": [int(value) for value in targets[:-1]],
+        "rejected_candidates": failures,
+    }

@@ -7,6 +7,7 @@ from PIL import Image
 import trimesh
 from trimesh.visual.material import PBRMaterial
 from trimesh.visual.texture import TextureVisuals
+from trimesh.visual.color import ColorVisuals
 
 
 CHANNELS = {
@@ -167,3 +168,188 @@ def save_pbr_maps(mesh, folder):
         with (folder / f"{key}.png").open("xb") as output:
             image.save(output, format="PNG")
     return len(images)
+
+
+def orthographic_reference_projection(bounds, image_path, view):
+    """Fit one cropped character view to a shared three-dimensional body bound."""
+    if view not in ("front", "side", "back"):
+        raise ValueError("La vista requiere frontal, lateral o posterior.")
+    with Image.open(image_path) as image:
+        rgb = np.asarray(image.convert("RGB"), dtype=np.uint8)
+        alpha = np.asarray(image.getchannel("A")) if "A" in image.getbands() else None
+    lower, upper = np.asarray(bounds, dtype=np.float64)
+    extent = np.maximum(upper - lower, 1e-9)
+    height, width = rgb.shape[:2]
+    foreground = alpha > 8 if alpha is not None and alpha.min() < 255 else None
+    if foreground is None:
+        corners = np.asarray([rgb[0, 0], rgb[0, -1], rgb[-1, 0], rgb[-1, -1]], dtype=float)
+        background = np.median(corners, axis=0)
+        foreground = np.max(np.abs(rgb.astype(float) - background), axis=2) > 24
+    ys, xs = np.nonzero(foreground)
+    if len(xs) >= 32 and .01 <= len(xs) / foreground.size <= .98:
+        x0, y0, x1, y1 = float(xs.min()), float(ys.min()), float(xs.max() + 1), float(ys.max() + 1)
+    else:
+        x0, y0, x1, y1 = 0., 0., float(width), float(height)
+    axis, sign = (0, 1) if view == "front" else ((0, -1) if view == "back" else (2, -1))
+    scale_x = (x1 - x0) / extent[axis]
+    scale_y = (y1 - y0) / extent[1]
+    matrix = np.zeros((2, 4), dtype=np.float64)
+    matrix[0, axis] = sign * scale_x
+    matrix[0, 3] = x0 - matrix[0, axis] * (lower[axis] if sign > 0 else upper[axis])
+    matrix[1, 1] = -scale_y
+    matrix[1, 3] = y0 + scale_y * upper[1]
+    return matrix
+
+
+def bake_reference_basecolor(mesh, views, *, projections=None, resolution=1024, cancelled=None):
+    """Bake calibrated reference colors into a packed UV atlas.
+
+    Faces not visible in any supplied view retain source colors or receive a
+    sampled reference median and are marked as estimated in the report.
+    """
+    from PIL import ImageDraw
+    from trimesh.visual.color import vertex_to_face_color
+    from trimesh.visual.material import PBRMaterial
+
+    if type(resolution) is not int or resolution < 64 or resolution > 4096:
+        raise ValueError("La resolución de textura debe estar entre 64 y 4096.")
+    if not isinstance(views, dict) or set(views) - {"front", "side", "back"}:
+        raise ValueError("Las referencias de textura deben ser frontal, lateral o posterior.")
+    source = mesh.copy()
+    visual = source.visual
+    material = getattr(visual, "material", None)
+    existing = getattr(material, "baseColorTexture", None)
+    uv = getattr(visual, "uv", None)
+    if existing is not None and uv is not None and np.shape(uv) == (len(source.vertices), 2):
+        return source, {
+            "status": "preserved",
+            "base_color": "existing",
+            "reference_views": [],
+            "estimated_face_fraction": 0.0,
+            "texture_resolution": list(existing.size),
+        }
+
+    face_colors = None
+    if getattr(visual, "kind", None) == "face" and len(getattr(visual, "face_colors", ())):
+        face_colors = np.asarray(visual.face_colors, dtype=np.uint8).copy()
+    elif getattr(visual, "kind", None) == "vertex" and len(getattr(visual, "vertex_colors", ())):
+        face_colors = vertex_to_face_color(visual.vertex_colors, source.faces)
+
+    if uv is not None and np.shape(uv) == (len(source.vertices), 2) and np.isfinite(uv).all():
+        atlas_mesh = source
+        atlas_uv = np.asarray(uv, dtype=np.float64).copy()
+    else:
+        maps = ("baseColorTexture", "normalTexture", "metallicRoughnessTexture", "occlusionTexture",
+                "emissiveTexture", "image")
+        if any(getattr(material, name, None) is not None for name in maps):
+            raise ValueError("Genera UV antes de proyectar; los mapas existentes requieren un atlas compatible.")
+        atlas_input = source.copy()
+        atlas_input.visual = ColorVisuals(mesh=atlas_input)
+        atlas_mesh = unwrap_uv(atlas_input)
+        atlas_uv = np.asarray(atlas_mesh.visual.uv, dtype=np.float64).copy()
+    face_colors = face_colors if face_colors is not None else np.zeros((len(source.faces), 4), dtype=np.uint8)
+    if face_colors.shape != (len(source.faces), 4):
+        raise ValueError("Los colores fuente no corresponden a las caras.")
+
+    reference_data = {}
+    for name, value in views.items():
+        record = value if isinstance(value, dict) else {"image": value}
+        image_path = record.get("image")
+        if not image_path:
+            raise ValueError(f"La vista {name} no contiene una imagen.")
+        with Image.open(image_path) as image:
+            rgb_image = image.convert("RGB")
+            rgb = np.asarray(rgb_image, dtype=np.uint8)
+            alpha = np.asarray(image.getchannel("A")) if "A" in image.getbands() else None
+        bounds = np.asarray(source.bounds, dtype=np.float64)
+        projection = record.get("projection")
+        if projection is None and projections is not None:
+            projection = projections.get(name)
+        if projection is None:
+            projection = orthographic_reference_projection(bounds, image_path, name)
+        projection = np.asarray(projection, dtype=np.float64)
+        if projection.shape != (2, 4) or not np.isfinite(projection).all():
+            raise ValueError(f"La proyección de {name} debe ser una matriz finita 2×4.")
+        direction = -np.cross(projection[0, :3], projection[1, :3])
+        length = np.linalg.norm(direction)
+        if length <= 1e-10:
+            raise ValueError(f"La vista {name} no define una dirección de cámara.")
+        reference_data[name] = (rgb, alpha, projection, direction / length)
+
+    face_count = len(source.faces)
+    centers = np.asarray(source.triangles_center)
+    normals = np.asarray(source.face_normals)
+    colors = face_colors.copy()
+    observed = np.zeros(face_count, dtype=bool)
+    visible_colors = []
+    if reference_data:
+        names = list(reference_data)
+        directions = np.asarray([reference_data[name][3] for name in names])
+        facing = normals @ directions.T
+        selected_views = np.argmax(facing, axis=1)
+        best_facing = np.max(facing, axis=1)
+        for index, name in enumerate(names):
+            if cancelled is not None and cancelled.is_set():
+                raise InterruptedError("Texturizado cancelado; la escena de origen permanece intacta.")
+            rgb, alpha, projection, _ = reference_data[name]
+            selected = (selected_views == index) & (best_facing > 1e-6)
+            face_indices = np.flatnonzero(selected)
+            if not len(face_indices):
+                continue
+            pixels = np.rint(centers[face_indices] @ projection[:, :3].T + projection[:, 3]).astype(int)
+            x, y = pixels.T
+            height, width = rgb.shape[:2]
+            inside = (x >= 0) & (y >= 0) & (x < width) & (y < height)
+            if alpha is not None:
+                valid_indices = np.flatnonzero(inside)
+                inside[valid_indices] &= alpha[y[valid_indices], x[valid_indices]] > 8
+            valid = face_indices[inside]
+            if len(valid):
+                sample_pixels = pixels[inside]
+                sampled = rgb[sample_pixels[:, 1], sample_pixels[:, 0]]
+                colors[valid, :3] = sampled
+                colors[valid, 3] = 255
+                observed[valid] = True
+                visible_colors.append(sampled)
+
+    estimated = ~observed
+    if estimated.any():
+        if np.any(colors[estimated, :3]):
+            colors[estimated, 3] = 255
+        elif visible_colors:
+            colors[estimated, :3] = np.rint(np.median(np.concatenate(visible_colors), axis=0)).astype(np.uint8)
+            colors[estimated, 3] = 255
+        elif isinstance(material, PBRMaterial):
+            factor = np.asarray(material.baseColorFactor, dtype=np.uint8)
+            colors[estimated] = factor
+        else:
+            raise ValueError("No hay color fuente ni superficies visibles en las referencias.")
+
+    canvas = Image.new("RGBA", (resolution, resolution), (128, 128, 128, 255))
+    draw = ImageDraw.Draw(canvas)
+    uv_faces = atlas_uv[atlas_mesh.faces]
+    for index, (triangle, color) in enumerate(zip(uv_faces, colors)):
+        if index % 20000 == 0 and cancelled is not None and cancelled.is_set():
+            raise InterruptedError("Texturizado cancelado; la escena de origen permanece intacta.")
+        points = [
+            (int(np.clip(round(float(point[0]) * (resolution - 1)), 0, resolution - 1)),
+             int(np.clip(round((1. - float(point[1])) * (resolution - 1)), 0, resolution - 1)))
+            for point in triangle
+        ]
+        draw.polygon(points, fill=tuple(int(channel) for channel in color))
+    pbr = material.copy() if isinstance(material, PBRMaterial) else PBRMaterial()
+    pbr.name = pbr.name or "AETHRYX Base Color"
+    pbr.baseColorFactor = [255, 255, 255, 255]
+    pbr.baseColorTexture = canvas.convert("RGB")
+    pbr.metallicFactor = 0.0
+    pbr.roughnessFactor = 0.72 if pbr.roughnessFactor is None else pbr.roughnessFactor
+    atlas_mesh.visual = TextureVisuals(uv=atlas_uv, material=pbr)
+    atlas_mesh.metadata["aethryx_uv_projection"] = "xatlas"
+    atlas_mesh.metadata["aethryx_texture_estimated_fraction"] = float(estimated.mean())
+    return atlas_mesh, {
+        "status": "available",
+        "base_color": "reference projection" if reference_data else "source vertex/face colors",
+        "reference_views": list(reference_data),
+        "estimated_face_fraction": float(estimated.mean()),
+        "texture_resolution": [resolution, resolution],
+    }

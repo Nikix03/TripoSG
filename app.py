@@ -9,6 +9,7 @@ import tempfile
 import threading
 import tkinter as tk
 import traceback
+from uuid import uuid4
 from collections import deque
 from queue import Empty, Queue
 from tkinter import filedialog, messagebox, simpledialog, ttk
@@ -39,7 +40,7 @@ from aethryx_workers import terminate_worker
 from aethryx_sentinel import set_capture_enabled, sentinel_directory
 from aethryx_feedback import (CATEGORIES, FINDINGS, REPORT_PRIORITIES, RESOLUTION_STATES, LocalFeedback,
                              classify_worker_error)
-from aethryx_delivery import DELIVERY_STAGES, DeliveryCancelled, build_reviewed_delivery
+from aethryx_delivery import DELIVERY_PROFILES, DELIVERY_STAGES, DeliveryCancelled, build_reviewed_delivery
 from aethryx_generation import ENGINES, TRIPOSR_FILES, choose_engine, generation_command, save_engine_settings
 from jobs_dialog import JobsDialog
 from studio_project import (
@@ -62,6 +63,7 @@ from aethryx_avatar import (
     split_disconnected_components,
     transform_scene_object,
 )
+from aethryx_oneclick import OneClickCancelled, create_mesh_project
 from aethryx_rig import PosePreview, demo_rotations, export_rigged_avatar
 from aethryx_bridge import inspect_avatar_glb
 
@@ -130,6 +132,7 @@ class AethryxStudio(tk.Tk):
         self.faces = tk.IntVar(value=-1)
         self.seed = tk.IntVar(value=42)
         self.guidance = tk.DoubleVar(value=7.0)
+        self.oneclick_profile = tk.StringVar(value="Studio Quality")
         self.project_path = None
         self._unsaved_recovery = unsaved_recovery_path()
         self._recovery_signature = None
@@ -233,6 +236,14 @@ class AethryxStudio(tk.Tk):
             padding=(12, 8),
         )
         style.map("Accent.TButton", background=[("active", "#ff5aa9"), ("disabled", "#55515b")])
+        style.configure(
+            "Hero.TButton",
+            background=ACCENT,
+            foreground="#11141b",
+            font=("Segoe UI", 14, "bold"),
+            padding=(18, 14),
+        )
+        style.map("Hero.TButton", background=[("active", "#ff5aa9"), ("disabled", "#55515b")])
         style.configure("TButton", background="#293140", foreground=TEXT, padding=(8, 6))
         style.map("TButton", background=[("active", "#3a4659")])
         style.configure("TEntry", fieldbackground="#202633", foreground=TEXT, insertcolor=TEXT)
@@ -274,6 +285,7 @@ class AethryxStudio(tk.Tk):
         file_menu.add_command(label="Cola de componentes…", command=self.open_component_jobs)
         file_menu.add_command(label="Preparar exportación con Blender…", command=self.queue_blender_export)
         file_menu.add_command(label="Crear avatar desde imagen…", command=self.create_avatar_from_image)
+        file_menu.add_command(label="GENERAR AVATAR PARA UNITY", command=self.generate_avatar_unity)
         file_menu.add_command(label="Preparar avatar desde proyecto revisado…", command=self.build_avatar_delivery)
         file_menu.add_command(label="Configurar TripoSR…", command=self.configure_triposr)
         file_menu.add_command(label="Carpeta de recursos pesados…", command=self.configure_heavy_resources)
@@ -489,6 +501,24 @@ class AethryxStudio(tk.Tk):
         brand_block.pack(side="left")
         ttk.Label(brand_block, text=PRODUCT_NAME, style="Title.TLabel").pack(anchor="w")
         ttk.Label(brand_block, text=TAGLINE, foreground=CYAN).pack(anchor="w")
+
+        oneclick = ttk.Frame(self, padding=(14, 4))
+        oneclick.pack(fill="x")
+        self.oneclick_button = ttk.Button(
+            oneclick,
+            text="GENERAR AVATAR PARA UNITY",
+            style="Hero.TButton",
+            command=self.generate_avatar_unity,
+        )
+        self.oneclick_button.pack(side="left", fill="x", expand=True, padx=(0, 10))
+        ttk.Label(oneclick, text="Perfil de salida", foreground=MUTED).pack(side="left", padx=(0, 6))
+        ttk.Combobox(
+            oneclick,
+            textvariable=self.oneclick_profile,
+            values=tuple(DELIVERY_PROFILES),
+            state="readonly",
+            width=18,
+        ).pack(side="left")
 
         quickbar = ttk.Frame(self, padding=(14, 4))
         quickbar.pack(fill="x")
@@ -837,6 +867,34 @@ class AethryxStudio(tk.Tk):
             self._load_reference_preview()
             self.status.set(f"Imagen cargada: {os.path.basename(path)}")
 
+    def _save_genesis_reference_crop(self, path, region):
+        root = user_data_root() / "GenesisReferences"
+        root.mkdir(parents=True, exist_ok=True)
+        destination = root / f"{region['view']}-{uuid4().hex}.png"
+        crop_reference(path, region["bbox"]).save(destination, format="PNG")
+        return str(destination)
+
+    def _review_character_sheet(self, path):
+        existing = [
+            region for region in self.reference_regions
+            if os.path.normcase(os.path.realpath(region["path"])) ==
+            os.path.normcase(os.path.realpath(path))
+        ]
+        dialog = CharacterSheetDialog(self, path, existing)
+        self.wait_window(dialog)
+        if dialog.result is None:
+            return None
+        regions = dialog.result
+        primary = next((region for region in regions if region.get("primary")), None)
+        if not primary or primary.get("view") != "front" or not primary.get("confirmed"):
+            messagebox.showerror(
+                "Recorte frontal",
+                "Confirma un recorte frontal y márcalo como vista principal.",
+                parent=self,
+            )
+            return None
+        return regions
+
     def create_avatar_from_image(self):
         if not self._workspace_available():
             return
@@ -855,6 +913,32 @@ class AethryxStudio(tk.Tk):
                 assignments = "\n".join(f"{descriptions[view]} · {Path(path).name}" for view, path in (views | review).items())
                 if not messagebox.askyesno("Confirmar perspectivas", assignments, parent=self):
                     return
+            front_source = views["front"]
+            sheet_regions = self._review_character_sheet(front_source)
+            if sheet_regions is None:
+                return
+            saved_regions = list(sheet_regions)
+            for region in sheet_regions:
+                role = region["view"]
+                if role in ("front", "side", "back") and region.get("confirmed"):
+                    views[role] = self._save_genesis_reference_crop(front_source, region)
+                elif role in REVIEW_REFERENCE_LABELS and region.get("confirmed"):
+                    review[role] = self._save_genesis_reference_crop(front_source, region)
+            for role, path in (views | review).items():
+                if any(region.get("view") == role for region in saved_regions):
+                    continue
+                saved_regions.append({
+                    "id": f"oneclick-{role}-{uuid4().hex[:12]}",
+                    "path": str(Path(path).resolve()),
+                    "view": role,
+                    "bbox": [0, 0, 1, 1],
+                    "primary": False,
+                    "confirmed": True,
+                    "origin": "manual",
+                })
+            if len(review) > 3:
+                raise ValueError("El diálogo actual conserva hasta tres referencias auxiliares de revisión.")
+            self.reference_regions = saved_regions
             image = views["front"]
         except ValueError as exc:
             messagebox.showerror("Referencias", str(exc), parent=self)
@@ -878,13 +962,242 @@ class AethryxStudio(tk.Tk):
         model = folder / "avatar-modular.glb"
         try:
             setup = json.loads((folder / "referencias.json").read_text(encoding="utf-8"))
+            setup["profile_selection"] = self.oneclick_profile.get()
+            setup["multiview_reconstruction"] = len(setup.get("views", {})) > 1
+            setup["reference_processing"] = (
+                "reconstruction_from_calibrated_views" if setup["multiview_reconstruction"]
+                else "single_front_crop"
+            )
             save_project(project, image=image, model=model, output=folder / "avatar-articulado.glb",
                          steps=self.steps.get(), faces=self.faces.get(), seed=self.seed.get(), guidance=self.guidance.get(),
-                         anatomy_setup=setup)
+                         references=self.reference_regions, anatomy_setup=setup)
         except (OSError, ValueError, KeyError) as exc:
             messagebox.showerror("Guardar avatar", str(exc), parent=self)
             return
-        self._queue_avatar_delivery(project, folder)
+        self._queue_avatar_delivery(project, folder, profile=self.oneclick_profile.get())
+
+    def generate_avatar_unity(self):
+        if not self._workspace_available():
+            return
+        references = messagebox.askyesnocancel(
+            "AETHRYX Genesis OneClick",
+            "¿Generar desde una imagen/hoja o referencias frontal, lateral y posterior?\n\n"
+            "Sí: calibrar referencias con Genesis y generar el paquete Unity.\n"
+            "No: preparar una malla 3D existente y sus componentes.",
+            parent=self,
+        )
+        if references is None:
+            return
+        if references:
+            self.create_avatar_from_image()
+        else:
+            self._oneclick_mesh_avatar()
+
+    def _choose_autorig_component(self, components):
+        dialog = tk.Toplevel(self)
+        dialog.title("Revisar candidato del cuerpo")
+        dialog.geometry("760x560")
+        dialog.transient(self)
+        dialog.grab_set()
+        ttk.Label(
+            dialog,
+            text="Elige el cuerpo principal. El resto de los componentes se conservará como geometría adjunta.",
+            wraplength=720,
+        ).pack(anchor="w", padx=12, pady=10)
+        columns = ("source", "vertices", "faces", "bounds")
+        tree = ttk.Treeview(dialog, columns=columns, show="headings", selectmode="browse")
+        for key, title, width in (
+            ("source", "Componente", 300), ("vertices", "Vértices", 100),
+            ("faces", "Triángulos", 110), ("bounds", "Límites", 180),
+        ):
+            tree.heading(key, text=title)
+            tree.column(key, width=width, stretch=key in ("source", "bounds"))
+        tree.pack(fill="both", expand=True, padx=12)
+        scrollbar = ttk.Scrollbar(dialog, orient="vertical", command=tree.yview)
+        scrollbar.place(relx=.98, rely=.15, relheight=.69, anchor="ne")
+        tree.configure(yscrollcommand=scrollbar.set)
+        ordered = sorted(enumerate(components), key=lambda pair: pair[1]["faces"], reverse=True)
+        for index, component in ordered:
+            dimensions = np.asarray(component["bounds"][1]) - np.asarray(component["bounds"][0])
+            tree.insert(
+                "", "end", iid=str(index),
+                values=(
+                    component["name"],
+                    f"{component['vertices']:,}",
+                    f"{component['faces']:,}",
+                    " × ".join(f"{value:.4g}" for value in dimensions),
+                ),
+            )
+        result = []
+        buttons = ttk.Frame(dialog, padding=12)
+        buttons.pack(fill="x")
+        ttk.Button(buttons, text="Cancelar", command=dialog.destroy).pack(side="right")
+
+        def accept():
+            selected = tree.selection()
+            if not selected:
+                messagebox.showinfo("Candidato del cuerpo", "Selecciona un componente para continuar.", parent=dialog)
+                return
+            result.append(components[int(selected[0])]["id"])
+            dialog.destroy()
+
+        ttk.Button(buttons, text="Usar componente seleccionado", command=accept).pack(side="right", padx=8)
+        self.wait_window(dialog)
+        return result[0] if result else None
+
+    def _oneclick_mesh_avatar(self):
+        source = None
+        if self.current_model_path and os.path.isfile(self.current_model_path):
+            use_current = messagebox.askyesno(
+                "Malla de entrada",
+                f"¿Usar la malla actualmente cargada?\n{self.current_model_path}",
+                parent=self,
+            )
+            if use_current:
+                source = self.current_model_path
+        if source is None:
+            source = filedialog.askopenfilename(
+                title="Seleccionar malla 3D existente",
+                filetypes=[("Mallas 3D", "*.glb *.gltf *.obj *.stl *.ply")],
+                parent=self,
+            )
+        if not source:
+            return
+        analysis = split_disconnected_components(source)
+        if analysis["status"] != "available":
+            messagebox.showerror("AutoRig", analysis.get("reason", "No se pudo analizar la malla."), parent=self)
+            return
+        component_id = self._choose_autorig_component(analysis["components"])
+        if component_id is None:
+            return
+
+        paths = filedialog.askopenfilenames(
+            title="Seleccionar una referencia frontal y, opcionalmente, lateral/posterior",
+            filetypes=[("Imágenes", "*.png *.jpg *.jpeg *.webp *.bmp")],
+            parent=self,
+        )
+        if not paths:
+            return
+        try:
+            if len(paths) == 1:
+                views, review = {"front": paths[0]}, {}
+            else:
+                views, review = classify_reference_set(paths)
+            if "front" not in views:
+                raise ValueError("Nombra o selecciona una referencia frontal antes de generar.")
+            if len(paths) > 1:
+                labels = {"front": "Frontal", "side": "Lateral", "back": "Posterior", **REVIEW_REFERENCE_LABELS}
+                mapping = "\n".join(
+                    f"{labels.get(name, name)}: {path}" for name, path in (views | review).items()
+                )
+                if not messagebox.askyesno("Confirmar referencias", mapping, parent=self):
+                    return
+            front_source = views["front"]
+            sheet_regions = self._review_character_sheet(front_source)
+            if sheet_regions is None:
+                return
+            reference_records = list(sheet_regions)
+            for region in sheet_regions:
+                role = region["view"]
+                if not region.get("confirmed"):
+                    continue
+                cropped = self._save_genesis_reference_crop(front_source, region)
+                if role in ("front", "side", "back"):
+                    views[role] = cropped
+                elif role in REVIEW_REFERENCE_LABELS:
+                    review[role] = cropped
+            for role, path in (views | review).items():
+                if any(record.get("view") == role and
+                       os.path.normcase(os.path.realpath(record["path"])) ==
+                       os.path.normcase(os.path.realpath(path)) for record in reference_records):
+                    continue
+                reference_records.append({
+                    "id": f"oneclick-{role}-{uuid4().hex[:12]}",
+                    "path": str(Path(path).resolve()),
+                    "view": role,
+                    "bbox": [0, 0, 1, 1],
+                    "primary": False,
+                    "confirmed": True,
+                })
+            if len(review) > 3:
+                raise ValueError("El flujo actual conserva hasta tres referencias auxiliares de revisión.")
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Referencias", str(exc), parent=self)
+            return
+        folder = filedialog.askdirectory(title="Carpeta para el paquete de avatar", parent=self)
+        if not folder:
+            return
+        workdir = Path(tempfile.mkdtemp(prefix="AETHRYX-OneClick-", dir=folder))
+        try:
+            settings = {
+                "steps": self.steps.get(),
+                "faces": self.faces.get(),
+                "seed": self.seed.get(),
+                "guidance": self.guidance.get(),
+            }
+            validate_settings(**settings)
+        except (ValueError, tk.TclError) as exc:
+            messagebox.showerror("Parámetros", str(exc), parent=self)
+            return
+        self._run_oneclick_mesh_project(source, workdir, component_id, views,
+                                        self.oneclick_profile.get(), settings, reference_records)
+
+    def _run_oneclick_mesh_project(self, source, folder, component_id, views, profile, settings,
+                                   reference_records):
+        self.cancel_event = cancelled = threading.Event()
+        self.generation_active = True
+        self.generate_button.state(["disabled"])
+        self.oneclick_button.state(["disabled"])
+        self.cancel_button.state(["!disabled"])
+        self.progress.configure(mode="determinate", maximum=100, value=0)
+        events = Queue()
+
+        def work():
+            try:
+                result = create_mesh_project(
+                    source, folder, component_id, views, profile,
+                    cancelled=cancelled,
+                    on_stage=lambda index, label: events.put(("stage", (index, label))),
+                    reference_records=reference_records,
+                    **settings,
+                )
+            except OneClickCancelled:
+                events.put(("cancelled", None))
+            except Exception as exc:
+                events.put(("failed", str(exc)))
+            else:
+                events.put(("complete", result))
+
+        def poll():
+            while True:
+                try:
+                    status, value = events.get_nowait()
+                except Empty:
+                    self.after(100, poll)
+                    return
+                if status == "stage":
+                    index, label = value
+                    self.progress.configure(value=100 * (index + 1) / 4)
+                    if not cancelled.is_set():
+                        self.status.set(f"{index + 1}/4 · {label}")
+                    continue
+                if status == "cancelled" or cancelled.is_set():
+                    self._generation_cancelled(detail=f"Cancelado. Los archivos parciales se conservaron en {folder}.")
+                elif status == "failed":
+                    self._generation_failed(value)
+                else:
+                    self.generation_active = False
+                    self.cancel_button.state(["disabled"])
+                    self.append_log(
+                        f"OneClick: {value['components_preserved']} componentes preservados; "
+                        f"vista(s) para color={', '.join(value['reference_views'])}; "
+                        "reconstrucción multivista=False."
+                    )
+                    self._queue_avatar_delivery(value["project"], folder, profile=profile)
+                return
+
+        threading.Thread(target=work, daemon=True).start()
+        self.after(100, poll)
 
     def reconstruct_anatomy(self):
         if not self._workspace_available():
@@ -2516,16 +2829,20 @@ class AethryxStudio(tk.Tk):
         folder = filedialog.askdirectory(title="Carpeta para la entrega del avatar")
         if not folder:
             return
-        self._queue_avatar_delivery(source, folder)
+        self._queue_avatar_delivery(source, folder, profile=self.oneclick_profile.get())
 
-    def _queue_avatar_delivery(self, source, folder):
-        data = {"engine": "delivery", "source": str(source), "output": str(folder)}
+    def _queue_avatar_delivery(self, source, folder, *, profile="Studio Quality"):
+        data = {"engine": "delivery", "source": str(source), "output": str(folder), "profile": profile}
         try:
             if self.component_jobs is None:
                 self.component_jobs = ComponentJobs(generation_recovery_directory() / "components.sqlite3")
             identifier = self.component_jobs.add("Entrega de avatar", data)
             self._run_delivery_job(identifier, data)
         except (OSError, ValueError, sqlite3.Error) as exc:
+            self.generation_active = False
+            self.generate_button.state(["!disabled"])
+            self.oneclick_button.state(["!disabled"])
+            self.cancel_button.state(["disabled"])
             messagebox.showerror("Preparar avatar", str(exc), parent=self)
 
     def _run_delivery_job(self, identifier, data):
@@ -2534,6 +2851,7 @@ class AethryxStudio(tk.Tk):
         self.cancel_event = cancelled = threading.Event()
         self.generation_active = True
         self.generate_button.state(["disabled"])
+        self.oneclick_button.state(["disabled"])
         self.cancel_button.state(["!disabled"])
         self.progress.configure(mode="determinate", value=0)
         events = Queue()
@@ -2543,6 +2861,7 @@ class AethryxStudio(tk.Tk):
             try:
                 output = build_reviewed_delivery(
                     data["source"], data["output"], cancelled=cancelled,
+                    profile=data.get("profile", "Studio Quality"),
                     on_stage=lambda index, label: events.put(("stage", (index, label))),
                     expected_inputs=data.get("input_hashes"),
                     on_inputs=lambda inputs: self.component_jobs.record_delivery_inputs(identifier, attempt, inputs),
@@ -3015,6 +3334,7 @@ class AethryxStudio(tk.Tk):
         self.progress.stop()
         self.progress.configure(mode="determinate", value=100)
         self.generate_button.state(["!disabled"])
+        self.oneclick_button.state(["!disabled"])
         self.cancel_button.state(["disabled"])
         self.status.set(f"Generacion completada: {output}")
         self.append_log(f"Modelo guardado: {output}")
@@ -3028,6 +3348,7 @@ class AethryxStudio(tk.Tk):
         self.progress.stop()
         self.progress.configure(mode="determinate", value=0)
         self.generate_button.state(["!disabled"])
+        self.oneclick_button.state(["!disabled"])
         self.cancel_button.state(["disabled"])
         self.status.set(detail or "Generación cancelada. Se conservó cualquier salida anterior.")
         self.append_log(detail or "Generación cancelada. El archivo temporal se descartó.")
@@ -3041,6 +3362,7 @@ class AethryxStudio(tk.Tk):
         self.progress.stop()
         self.progress.configure(mode="determinate", value=0)
         self.generate_button.state(["!disabled"])
+        self.oneclick_button.state(["!disabled"])
         self.cancel_button.state(["disabled"])
         self.status.set("Error durante la generacion")
         self.append_log(error)

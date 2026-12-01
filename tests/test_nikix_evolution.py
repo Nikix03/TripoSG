@@ -8,7 +8,7 @@ import trimesh
 
 from aethryx_anime import fitted_eye_details, layered_hair, nikix_preset, sculpted_body
 from aethryx_anatomy import load_body_template, semantic_visual_hull
-from aethryx_materials import unwrap_uv, uv_quality
+from aethryx_materials import bake_reference_basecolor, unwrap_uv, uv_quality
 from aethryx_modular import (BODY, EYES, _repair_hair_seams, avatar_eye, body_contacts, clear_hair_penetrations, fit_component_to_patch,
                            fit_fingerless_gloves, fit_trousers,
                            fitted_eyelids, generated_hair_passes_review, refine_component_fit,
@@ -282,6 +282,32 @@ class NikixEvolutionTests(unittest.TestCase):
         metrics = uv_quality(packed)
         self.assertEqual(metrics["outside_vertices"], 0)
         self.assertEqual(metrics["overlap_fraction"], 0.)
+
+    def test_reference_texture_bakes_visible_colors_and_marks_unseen_faces(self):
+        from PIL import Image, ImageDraw
+        mesh = trimesh.creation.icosphere(subdivisions=2)
+        image = Image.new("RGB", (64, 96), "black")
+        draw = ImageDraw.Draw(image)
+        draw.rectangle((18, 8, 46, 88), fill="#e9b08c")
+        draw.rectangle((18, 50, 46, 88), fill="#47598d")
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "front.png"
+            image.save(path)
+            original = mesh.vertices.copy()
+            textured, report = bake_reference_basecolor(
+                mesh, {"front": {"image": str(path)}}, resolution=128,
+            )
+        material = textured.visual.material
+        self.assertIsNotNone(material.baseColorTexture)
+        self.assertEqual(report["reference_views"], ["front"])
+        self.assertGreater(report["estimated_face_fraction"], 0.)
+        self.assertLess(report["estimated_face_fraction"], 1.)
+        self.assertEqual(len(textured.faces), len(mesh.faces))
+        np.testing.assert_array_equal(mesh.vertices, original)
+        metrics = uv_quality(textured, samples=64)
+        self.assertEqual(metrics["outside_vertices"], 0)
+        colors = np.unique(np.asarray(material.baseColorTexture).reshape(-1, 3), axis=0)
+        self.assertGreaterEqual(len(colors), 2)
 
     def test_refinement_does_not_damage_a_clear_component(self):
         body = trimesh.creation.icosphere()

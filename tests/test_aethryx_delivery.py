@@ -19,7 +19,7 @@ from aethryx_modular import _remove_disconnected_vertex_fans
 from aethryx_anime import sculpted_body, sculpted_face_parts
 from aethryx_profiles import BUNDLED_BODY, POSE_VERTICES, resolve_pose_vertices
 from aethryx_reference import analyze_view_alignment, build_auto_front_setup, select_body_profile
-from studio_project import load_project, save_project
+from studio_project import load_project, save_project, validate_glb
 
 
 class PortableDeliveryTests(unittest.TestCase):
@@ -29,7 +29,10 @@ class PortableDeliveryTests(unittest.TestCase):
             with TemporaryDirectory() as source:
                 root = Path(source)
                 image, model = root / "reference.png", root / "editable.glb"
-                Image.new("RGB", (16, 16)).save(image)
+                reference = Image.new("RGB", (64, 96), "#f3efe8")
+                ImageDraw.Draw(reference).rectangle((18, 6, 46, 90), fill="#e4b391")
+                ImageDraw.Draw(reference).rectangle((18, 48, 46, 90), fill="#5b6d9d")
+                reference.save(image)
                 body = load_body_template(BUNDLED_BODY)
                 trimesh.Scene({"cuerpo-base": body, "borrador": trimesh.creation.box()}).export(model)
                 project = root / "source.aeth"
@@ -80,6 +83,9 @@ class PortableDeliveryTests(unittest.TestCase):
                 self.assertTrue(audit["valid_native_glb"])
                 self.assertEqual(audit["skinned_nodes"], 1)
                 self.assertEqual(audit["skinned_material_slots"], 1)
+                self.assertGreater(audit["base_color_materials"], 0)
+                self.assertGreater(audit["images"], 0)
+                self.assertGreater(audit["uv_primitives"], 0)
                 self.assertTrue(all(audit["pc_geometry_targets"].values()))
             with ZipFile(relocated / "Unity-AETHRYX.zip") as archive:
                 self.assertIsNone(archive.testzip())
@@ -92,6 +98,12 @@ class PortableDeliveryTests(unittest.TestCase):
                 self.assertIn(manifest["recommended_pc_avatar"], archive.read("IMPORTAR.txt").decode("utf-8"))
                 self.assertFalse(manifest["sdk_validated"])
                 self.assertFalse(any(name.endswith(".png") for name in archive.namelist()))
+            textures = list((relocated / "texturas").glob("*.png"))
+            self.assertTrue(textures)
+            doc = validate_glb(relocated / "avatar-articulado.glb")
+            self.assertTrue(doc["images"])
+            self.assertTrue(any("baseColorTexture" in material.get("pbrMetallicRoughness", {})
+                                for material in doc["materials"]))
 
             (relocated / "procedencia.json").write_text("{}")
             with self.assertRaisesRegex(ValueError, "archivos faltantes o modificados"):

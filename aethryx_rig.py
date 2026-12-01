@@ -184,6 +184,15 @@ def _limit_mobile_textures(parts):
         parts[name] = copied
 
 
+def _closed_volume_for_rigging(mesh):
+    if mesh.is_volume:
+        return True
+    # UV atlases split seam vertices; validate the geometric surface with UVs ignored.
+    welded = mesh.copy()
+    welded.merge_vertices(merge_tex=True, digits_vertex=8)
+    return welded.is_volume
+
+
 def _atlas_hair_gradients(parts):
     """Pack compatible opaque base-color maps without combining long locks."""
     from PIL import Image
@@ -741,7 +750,7 @@ def export_rigged_avatar(scene, path, influences=4, *, profile="Studio Original"
     originals = {node: avatar.get(node, world=True) for node in avatar.nodes}
     parts = profile_parts(originals, profile)
     body = parts[BODY]
-    if not body.is_volume:
+    if not _closed_volume_for_rigging(body):
         raise ValueError("La exportación articulada requiere un cuerpo cerrado y orientado.")
     skeleton = humanoid_skeleton(body, parts, scene.metadata.get("aethryx_joint_offsets"))
     names, parents, bind = skeleton

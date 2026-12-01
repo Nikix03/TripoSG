@@ -86,6 +86,7 @@ def inspect_avatar_glb(path):
         if bind.get("type") != "MAT4" or bind.get("count") != len(joints):
             errors.append("Las matrices inversas no corresponden al esqueleto.")
     triangles, skinned, material_slots = 0, 0, 0
+    uv_primitives = 0
     face_targets = set()
     for node in nodes:
         if "mesh" not in node:
@@ -100,6 +101,17 @@ def inspect_avatar_glb(path):
         for primitive in mesh["primitives"]:
             attributes = primitive["attributes"]
             count = doc["accessors"][attributes["POSITION"]]["count"]
+            if "TEXCOORD_0" in attributes:
+                uv = doc["accessors"][attributes["TEXCOORD_0"]]
+                if uv.get("type") != "VEC2" or uv.get("count") != count:
+                    errors.append(f"UV inválidas en {name}.")
+                else:
+                    uv_primitives += 1
+            material_index = primitive.get("material")
+            if material_index is not None and 0 <= material_index < len(doc.get("materials", [])):
+                pbr = doc["materials"][material_index].get("pbrMetallicRoughness", {})
+                if pbr.get("baseColorTexture") and "TEXCOORD_0" not in attributes:
+                    errors.append(f"El mapa Base Color de {name} no tiene coordenadas UV.")
             if primitive.get("mode", 4) == 4:
                 triangles += doc["accessors"][primitive["indices"]]["count"] // 3 if "indices" in primitive else count // 3
             for channel, dtype, component in (("JOINTS_0", "<u2", 5123), ("WEIGHTS_0", "<f4", 5126)):
@@ -130,6 +142,12 @@ def inspect_avatar_glb(path):
         "valid_native_glb": not errors and bool(skinned), "errors": errors,
         "joints": len(joints), "skinned_nodes": skinned, "triangles": triangles,
         "skinned_material_slots": material_slots,
+        "base_color_materials": sum(
+            bool(material.get("pbrMetallicRoughness", {}).get("baseColorTexture"))
+            for material in doc.get("materials", [])
+        ),
+        "images": len(doc.get("images", [])),
+        "uv_primitives": uv_primitives,
         "pc_geometry_targets": {"triangles": triangles <= 70000, "skinned_nodes": skinned <= 8,
                                 "material_slots": material_slots <= 16},
         "materials": len(doc.get("materials", [])), "animations": len(doc.get("animations", [])),

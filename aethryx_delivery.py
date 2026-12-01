@@ -12,7 +12,9 @@ from zipfile import ZIP_DEFLATED, ZipFile
 import trimesh
 
 from aethryx_anatomy import export_studio_reconstruction, reconstruct_data
+from aethryx_avatar import adaptive_retopologize_mesh
 from aethryx_bridge import inspect_avatar_glb
+from aethryx_materials import bake_reference_basecolor, pbr_map_images
 from aethryx_modular import BODY, ModularAvatar
 from aethryx_rig import export_rigged_avatar
 from studio_project import load_project, save_project
@@ -107,9 +109,82 @@ class DeliveryCancelled(Exception):
 
 
 DELIVERY_STAGES = (
-    "Comprobar proyecto", "Preparar geometría", "Articular avatar",
-    "Optimizar variantes", "Empaquetar para Unity", "Guardar proyecto editable",
+    "Validar proyecto", "Preparar geometría", "Optimizar geometría con validación",
+    "Proyectar referencias y crear Base Color", "Generar rig y variantes",
+    "Empaquetar para Unity", "Guardar proyecto y auditoría",
 )
+
+DELIVERY_PROFILES = {
+    "Studio Quality": ("Studio Original", 0, 2048),
+    "VRChat PC": ("VRChat PC Preserve Shape", 70000, 1024),
+    "Low Resources": ("VRChat Mobile", 35000, 512),
+}
+
+
+def _texture_scene(scene, anatomy, root, resolution, cancelled):
+    views = {}
+    for name, record in anatomy.get("views", {}).items():
+        if name not in ("front", "side", "back") or not record.get("image"):
+            continue
+        image = Path(record["image"])
+        if not image.is_absolute():
+            image = root / image
+        views[name] = {"image": str(image), "projection": record.get("projection")}
+
+    reports = []
+    seen = set()
+    for node in scene.graph.nodes_geometry:
+        if cancelled is not None and cancelled.is_set():
+            raise DeliveryCancelled()
+        transform, geometry_name = scene.graph[node]
+        if geometry_name in seen:
+            continue
+        seen.add(geometry_name)
+        mesh = scene.geometry[geometry_name]
+        material = getattr(mesh.visual, "material", None)
+        if getattr(material, "baseColorTexture", None) is not None and getattr(mesh.visual, "uv", None) is not None:
+            reports.append({
+                "geometry": str(geometry_name),
+                "status": "preserved",
+                "base_color": "existing",
+                "reference_views": [],
+                "estimated_face_fraction": 0.0,
+            })
+            continue
+        if views or getattr(mesh.visual, "kind", None) in ("face", "vertex"):
+            textured, report = bake_reference_basecolor(
+                mesh, views, resolution=resolution, cancelled=cancelled,
+            )
+            scene.geometry[geometry_name] = textured
+            reports.append({"geometry": str(geometry_name), **report})
+            continue
+        raise ValueError(
+            f"La geometría {geometry_name} no tiene textura, colores fuente ni referencia calibrada."
+        )
+    if not reports or not any(
+        getattr(getattr(scene.geometry[name].visual, "material", None), "baseColorTexture", None) is not None
+        for name in seen
+    ):
+        raise ValueError("La entrega no contiene ninguna textura Base Color exportable.")
+    return reports
+
+
+def _save_texture_files(scene, folder):
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    exported = []
+    for node in scene.graph.nodes_geometry:
+        _, geometry_name = scene.graph[node]
+        mesh = scene.geometry[geometry_name]
+        for channel, image in pbr_map_images(mesh).items():
+            name = "".join(character if character.isalnum() or character in "-_" else "-"
+                           for character in str(node)).strip("-") or "material"
+            path = folder / f"{name}-{channel}.png"
+            if not path.exists():
+                with path.open("xb") as stream:
+                    image.save(stream, format="PNG")
+            exported.append({"node": str(node), "channel": channel, "path": str(path)})
+    return exported
 
 
 def _hash_file(path):
@@ -145,8 +220,12 @@ def verify_delivery(folder):
     return manifest
 
 
-def build_reviewed_delivery(project, folder, *, on_stage=None, cancelled=None, expected_inputs=None, on_inputs=None, on_output=None):
+def build_reviewed_delivery(project, folder, *, profile="Studio Quality", on_stage=None, cancelled=None,
+                            expected_inputs=None, on_inputs=None, on_output=None):
     started = perf_counter()
+    if profile not in DELIVERY_PROFILES:
+        raise ValueError("El perfil de entrega no es válido.")
+    rig_profile, face_target, texture_resolution = DELIVERY_PROFILES[profile]
 
     def check_cancelled():
         if cancelled is not None and cancelled.is_set():
@@ -200,16 +279,35 @@ def build_reviewed_delivery(project, folder, *, on_stage=None, cancelled=None, e
         visible.metadata.update(scene.metadata)
         scene = visible
     stage(2)
-    if not articulated.is_file():
-        export_rigged_avatar(scene, articulated)
+    if face_target and BODY in scene.graph.nodes_geometry:
+        _, geometry_name = scene.graph[BODY]
+        body, optimization = adaptive_retopologize_mesh(
+            scene.geometry[geometry_name], face_target, cancelled=cancelled,
+        )
+        if optimization["status"] == "cancelled":
+            raise DeliveryCancelled()
+        if optimization["status"] == "available":
+            scene.geometry[geometry_name] = body
+    else:
+        optimization = {
+            "status": "preserved",
+            "reason": "Studio Quality conserva la geometría fuente." if not face_target
+            else "No se encontró un nodo cuerpo-base para optimización adaptativa.",
+        }
     stage(3)
+    texture_reports = _texture_scene(scene, data, Path(project).resolve().parent,
+                                     texture_resolution, cancelled)
+    texture_files = _save_texture_files(scene, output / "texturas")
+    stage(4)
+    if not articulated.is_file():
+        export_rigged_avatar(scene, articulated, profile=rig_profile)
+    stage(5)
     pc = output / "avatar-pc.glb"
     export_rigged_avatar(scene, pc, profile="VRChat PC Preserve Shape")
     chain_variant = output / "avatar-cadenas-capilares.glb"
     export_rigged_avatar(scene, chain_variant, profile="VRChat PC Adaptive Hair Chains")
-    stage(4)
-    package_for_unity(pc, output / "Unity-AETHRYX.zip", hair_chains=chain_variant)
-    stage(5)
+    stage(6)
+    package_for_unity(articulated, output / "Unity-AETHRYX.zip", hair_chains=chain_variant)
     image, references, data = _portable_references(source, data, output)
     save_project(output / "Avatar.aeth", image=image, model=modular, output=articulated,
                  **source["settings"], references=references, anatomy_setup=data,
@@ -225,6 +323,10 @@ def build_reviewed_delivery(project, folder, *, on_stage=None, cancelled=None, e
         "profile": data.get("profile"),
         "profile_selection": data.get("profile_selection"),
         "rigging": "native_genesis",
+        "generation_profile": profile,
+        "geometry_optimization": optimization,
+        "textures": texture_reports,
+        "texture_files": texture_files,
         "hair_chain_variant_profile": "VRChat PC Adaptive Hair Chains",
         "variants": ["editable", "articulated", "pc", "hair_chains"],
     }, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -234,6 +336,8 @@ def build_reviewed_delivery(project, folder, *, on_stage=None, cancelled=None, e
     audits = {path.name: inspect_avatar_glb(path) for path in (articulated, pc, chain_variant)}
     if any(not audit["valid_native_glb"] for audit in audits.values()):
         raise ValueError("Una variante articulada no superó la auditoría GLB.")
+    if not any(audit.get("base_color_materials", 0) for audit in audits.values()):
+        raise ValueError("El avatar exportado no tiene materiales Base Color.")
     with ZipFile(output / "Unity-AETHRYX.zip") as archive:
         if archive.testzip() is not None:
             raise ValueError("Falló la verificación del ZIP de Unity.")
