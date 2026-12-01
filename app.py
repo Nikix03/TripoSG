@@ -56,10 +56,14 @@ from aethryx_avatar import (
     analyze_mesh_symmetry,
     build_avatar_scene_graph,
     export_disconnected_components,
+    prepare_autorig_candidate,
     repair_mesh_copy,
     retopologize_mesh_copy,
+    split_disconnected_components,
     transform_scene_object,
 )
+from aethryx_rig import PosePreview, demo_rotations, export_rigged_avatar
+from aethryx_bridge import inspect_avatar_glb
 
 from aethryx_runtime import (
     diagnose_installed_environment,
@@ -410,7 +414,11 @@ class AethryxStudio(tk.Tk):
             label="Retopología conservadora...",
             command=self.retopologize_loaded_mesh,
         )
-        for label in ("Reparacion - proximo", "Simetria - proximo", "Retopologia - proximo", "Rigging - proximo"):
+        tools_menu.add_command(
+            label="AutoRig Genesis...",
+            command=self.autorig_loaded_mesh,
+        )
+        for label in ("Reparacion - proximo", "Simetria - proximo", "Retopologia - proximo"):
             tools_menu.add_command(label=label, state="disabled")
         self.main_menu.add_cascade(label="Herramientas", menu=tools_menu)
 
@@ -481,11 +489,6 @@ class AethryxStudio(tk.Tk):
         brand_block.pack(side="left")
         ttk.Label(brand_block, text=PRODUCT_NAME, style="Title.TLabel").pack(anchor="w")
         ttk.Label(brand_block, text=TAGLINE, foreground=CYAN).pack(anchor="w")
-        ttk.Label(
-            header,
-            text=f"{WORKING_BRAND}  /  IA LOCAL  /  MOTOR {ENGINE_NAME.upper()}",
-            style="Brand.TLabel",
-        ).pack(side="right", anchor="e", pady=8)
 
         quickbar = ttk.Frame(self, padding=(14, 4))
         quickbar.pack(fill="x")
@@ -544,6 +547,10 @@ class AethryxStudio(tk.Tk):
         ttk.Label(panel, text="REFERENCIA", style="Section.TLabel").pack(anchor="w", pady=(8, 4))
         self.reference_preview = ttk.Label(panel, text="Importa una imagen", style="Muted.TLabel")
         self.reference_preview.pack(fill="x", pady=(0, 6))
+        self.reference_summary = tk.StringVar(value="Sin referencia")
+        ttk.Label(panel, textvariable=self.reference_summary,
+                  foreground=CYAN, wraplength=220).pack(anchor="w")
+
         self.object_summary = tk.StringVar(value="Sin malla cargada")
         ttk.Label(panel, textvariable=self.object_summary, style="Muted.TLabel", wraplength=220).pack(anchor="w")
         self.scene_panel_ref = panel
@@ -627,17 +634,29 @@ class AethryxStudio(tk.Tk):
         return panel
 
     def _load_reference_preview(self):
-        path = self.image_path.get()
+        path, primary = generation_reference(
+            self.reference_regions, self.image_path.get().strip()
+        )
+        self.reference_preview.configure(image="", text="")
         if not os.path.isfile(path):
-            self.reference_preview.configure(text="Importa una imagen", image="")
+            self.reference_summary.set("Sin referencia disponible")
             return
         try:
-            image = Image.open(path).convert("RGB")
+            if primary:
+                image = crop_reference(path, primary["bbox"])
+                name = REFERENCE_VIEW_LABELS[primary["view"]]
+                summary = f"{name} principal | {len(self.reference_regions)} regiones"
+            else:
+                with Image.open(path) as source:
+                    image = source.convert("RGB")
+                summary = "Imagen completa | Sin recorte principal"
             image.thumbnail((220, 180))
             self.preview_image = ImageTk.PhotoImage(image)
-            self.reference_preview.configure(image=self.preview_image, text="")
+            self.reference_preview.configure(image=self.preview_image)
+            self.reference_summary.set(summary)
         except (OSError, ValueError) as exc:
-            self.append_log(f"No se pudo mostrar la imagen: {exc}")
+            self.reference_summary.set("Error de referencia")
+            self.append_log(f"No se pudo mostrar la referencia: {exc}")
 
     def _workspace_available(self):
         if self.generation_active or self.model_loading or getattr(self, "engine_probe_active", False):
@@ -990,11 +1009,10 @@ class AethryxStudio(tk.Tk):
             return
         self.image_path.set(path)
         self._load_reference_preview()
-        self.status.set(f"Hoja analizada: {len(dialog.result)} región(es) etiquetada(s) manualmente.")
-        self.append_log(
-            "Character Sheet Analyzer: "
-            f"{len(dialog.result)} recorte(s); la reconstrucción multivista aún no está disponible."
-        )
+        self.status.set(f"Referencias aplicadas: {len(dialog.result)}")
+        self.append_log(f"Referencias analizadas: {len(dialog.result)}")
+        if dialog.generate_requested:
+            self.generate()
 
     @staticmethod
     def _same_path(first, second):
@@ -1528,6 +1546,122 @@ class AethryxStudio(tk.Tk):
             f"Después: {after['faces']} caras\n"
             f"Variación máxima de dimensiones: {result['maximum_dimension_delta']:.3%}\n"
             f"Watertight: {'sí' if after['watertight'] else 'no'}",
+        )
+
+    def autorig_loaded_mesh(self):
+        if not self._workspace_available():
+            return
+        if not self.current_model_path or not os.path.isfile(self.current_model_path):
+            messagebox.showinfo("AutoRig", "Importa o genera una malla GLB primero.")
+            return
+
+        analysis = split_disconnected_components(self.current_model_path)
+        if analysis["status"] != "available":
+            messagebox.showerror("AutoRig", analysis["reason"])
+            return
+        components = analysis["components"]
+        if not components:
+            messagebox.showerror("AutoRig", "No se encontró geometría candidata.")
+            return
+
+        selected = self._selected_part_indices()
+        component_id = None
+        if len(selected) == 1:
+            selected_node = str(self.model_parts[selected[0]]["node"])
+            candidate = next(
+                (item for item in components if item["id"].startswith(selected_node + "-component-")),
+                None,
+            )
+            if candidate:
+                component_id = candidate["id"]
+        if component_id is None:
+            lines = [
+                f"{index + 1}. {item['name']} | {item['vertices']:,} vértices | {item['faces']:,} caras"
+                for index, item in enumerate(components)
+            ]
+            choice = simpledialog.askinteger(
+                "Candidato del cuerpo",
+                "Selecciona el componente revisado:\n" + "\n".join(lines),
+                initialvalue=1,
+                minvalue=1,
+                maxvalue=len(components),
+                parent=self,
+            )
+            if choice is None:
+                return
+            component_id = components[choice - 1]["id"]
+
+        target = simpledialog.askinteger(
+            "Optimización AutoRig",
+            "Objetivo de triángulos para la copia candidata:",
+            initialvalue=25000,
+            minvalue=100,
+            maxvalue=200000,
+            parent=self,
+        )
+        if target is None:
+            return
+
+        folder = filedialog.askdirectory(title="Guardar archivos preparados de AutoRig")
+        if not folder:
+            return
+        folder = Path(folder)
+        candidate_path = folder / "Niki-Body.glb"
+        prepared = prepare_autorig_candidate(
+            self.current_model_path, component_id, candidate_path, target_faces=target,
+        )
+        if prepared["status"] != "available":
+            messagebox.showerror("AutoRig", prepared.get("reason", "Candidato incompatible"))
+            return
+
+        output = filedialog.asksaveasfilename(
+            title="Exportar GLB articulado",
+            defaultextension=".glb",
+            filetypes=[("GLB", "*.glb")],
+            initialfile="Niki-Rigged.glb",
+        )
+        if not output:
+            return
+        try:
+            candidate_mesh = trimesh.load(prepared["path"], force="mesh", process=False)
+            scene = trimesh.Scene({BODY: candidate_mesh})
+            rig_result = export_rigged_avatar(scene, output, profile="Studio Original")
+        except Exception as exc:
+            messagebox.showerror(
+                "AutoRig",
+                f"El rigging no fue compatible con el candidato.\n{exc}\n"
+                "La malla original y el candidato preparado se conservaron.",
+            )
+            self.append_log(f"AutoRig rechazado: {exc}")
+            return
+
+        report = inspect_avatar_glb(output)
+        if not report["valid_native_glb"]:
+            messagebox.showerror(
+                "Validación del rig",
+                "GLB creado, pero la validación encontró errores:\n" + "\n".join(report["errors"]),
+            )
+        else:
+            preview_scene = trimesh.Scene({BODY: candidate_mesh})
+            preview = PosePreview(preview_scene)
+            posed, joints = preview.evaluate(demo_rotations())
+            displacement = float(np.max(np.abs(
+                np.asarray(posed[BODY]) - np.asarray(candidate_mesh.vertices)
+            )))
+            messagebox.showinfo(
+                "AutoRig Genesis",
+                f"Candidato: {component_id}\n"
+                f"Copia preparada: {prepared['path']}\n"
+                f"Exportado: {output}\n"
+                f"Juntas: {rig_result['joints']}\n"
+                f"Nodos con skin: {rig_result['skinned_nodes']}\n"
+                f"Triángulos: {report['triangles']:,}\n"
+                f"Previsualización de movimiento: desplazamiento máximo {displacement:.4g}\n"
+                "VRChat no se declara validado hasta probarlo en Unity/VRChat SDK.",
+            )
+        self.append_log(
+            f"AutoRig creado: {output}; joints={rig_result['joints']}; "
+            f"valid_native_glb={report['valid_native_glb']}"
         )
 
     def repair_loaded_mesh(self):
@@ -2580,6 +2714,14 @@ class AethryxStudio(tk.Tk):
         if not self._workspace_available():
             return
         image, primary_region = generation_reference(self.reference_regions, self.image_path.get().strip())
+        if primary_region is None and any(
+                self._same_path(r["path"], image) for r in self.reference_regions):
+            messagebox.showerror(
+                "Referencia principal requerida",
+                "Abre Analizar hoja y aprueba una vista principal antes de generar."
+            )
+            return
+        self._load_reference_preview()
         output = self.output_path.get().strip()
         if not os.path.isfile(image):
             messagebox.showerror("Imagen no valida", "Selecciona un archivo de imagen existente.")
@@ -2598,6 +2740,18 @@ class AethryxStudio(tk.Tk):
             )
             return
         try:
+            for label, variable, default in (
+                ("Pasos", self.steps, 50),
+                ("Limite de caras", self.faces, -1),
+                ("Semilla", self.seed, 42),
+                ("Guidance", self.guidance, 7.0),
+            ):
+                if not str(self.getvar(str(variable))).strip():
+                    variable.set(default)
+                try:
+                    variable.get()
+                except tk.TclError:
+                    raise ValueError(f"{label}: introduce un numero valido.") from None
             steps, faces = self.steps.get(), self.faces.get()
             seed, guidance = self.seed.get(), self.guidance.get()
             validate_settings(steps, faces, seed, guidance)
@@ -2642,17 +2796,6 @@ class AethryxStudio(tk.Tk):
                     self.status.set("Generación cancelada; no se descargaron pesos.")
                     return
                 allow_model_download = True
-
-        matching_regions = [
-            region for region in self.reference_regions if self._same_path(region["path"], image)
-        ]
-        if matching_regions and primary_region is None:
-            if not messagebox.askyesno(
-                "Vista principal no definida",
-                "Este motor utiliza una sola imagen. "
-                "No hay un recorte principal aprobado. ¿Continuar usando la hoja completa?",
-            ):
-                return
 
         if queued_job is None and engine == "triposr":
             self.component_jobs = ComponentJobs(generation_recovery_directory() / "components.sqlite3")

@@ -11,6 +11,7 @@ from aethryx_avatar import (
     analyze_mesh_symmetry,
     build_avatar_scene_graph,
     export_disconnected_components,
+    prepare_autorig_candidate,
     repair_mesh_copy,
     retopologize_mesh_copy,
     split_disconnected_components,
@@ -146,6 +147,26 @@ class AvatarSceneGraphTests(unittest.TestCase):
             self.assertIn(result["status"], ("available", "rejected"))
             if result["status"] == "available":
                 self.assertLessEqual(result["after"]["faces"], 100)
+
+    def test_autorig_candidate_is_an_independent_closed_copy(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "source.glb"
+            prepared = Path(folder) / "candidate.glb"
+            scene = trimesh.Scene([
+                trimesh.creation.icosphere(subdivisions=2, radius=.5),
+                trimesh.creation.box(extents=(.1, .1, .1)).apply_translation([3, 0, 0]),
+            ])
+            scene.export(str(source), file_type="glb")
+            analysis = split_disconnected_components(source)
+            component = max(analysis["components"], key=lambda item: item["faces"])
+            before = source.read_bytes()
+            result = prepare_autorig_candidate(source, component["id"], prepared)
+            self.assertEqual(result["status"], "available", result)
+            self.assertTrue(Path(result["path"]).is_file())
+            candidate = trimesh.load(result["path"], force="mesh", process=False)
+            self.assertTrue(candidate.is_volume)
+            self.assertTrue(candidate.is_watertight)
+            self.assertEqual(source.read_bytes(), before)
 
     def test_symmetry_analysis_runs_on_a_real_mesh(self):
         with tempfile.TemporaryDirectory() as folder:

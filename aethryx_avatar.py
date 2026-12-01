@@ -127,6 +127,66 @@ def split_disconnected_components(model_path):
     }
 
 
+def prepare_autorig_candidate(model_path, component_id, output_path, target_faces=None):
+    """Copy one reviewed topological component and optionally retopologize the copy."""
+    from pathlib import Path
+    import numpy as np
+    import trimesh
+
+    path = Path(model_path)
+    output_path = Path(output_path)
+    if not path.is_file():
+        return {"status": "unavailable", "reason": "Malla no encontrada"}
+    if output_path.resolve() == path.resolve():
+        return {"status": "rejected", "reason": "La copia AutoRig no puede sobrescribir la fuente."}
+    try:
+        matched = None
+        for node, index, piece, transform in _mesh_components(path):
+            candidate_id = f"{node}-component-{index}"
+            if candidate_id == component_id:
+                matched = piece.copy()
+                matched.apply_transform(transform)
+                break
+        if matched is None:
+            return {"status": "rejected", "reason": "El componente seleccionado ya no existe."}
+        if not len(matched.faces):
+            return {"status": "rejected", "reason": "El componente seleccionado está vacío."}
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        trimesh.Scene([matched]).export(str(output_path), file_type="glb")
+        prepared = trimesh.load(str(output_path), force="mesh", process=False)
+    except Exception as exc:
+        return {"status": "unavailable", "reason": f"No se pudo preparar el candidato: {exc}"}
+
+    if target_faces is not None:
+        retopology = retopologize_mesh_copy(output_path, output_path.with_name(output_path.stem + "-optimized.glb"), target_faces)
+        if retopology["status"] != "available":
+            return retopology
+        output_path = Path(retopology["path"])
+        prepared = trimesh.load(str(output_path), force="mesh", process=False)
+
+    bounds = np.asarray(prepared.bounds, dtype=np.float64)
+    dimensions = bounds[1] - bounds[0]
+    vertical_axis = int(np.argmax(dimensions))
+    report = {
+        "watertight": bool(prepared.is_watertight),
+        "volume": bool(prepared.is_volume),
+        "y_is_vertical": bool(dimensions[1] >= dimensions[0] * .75 and dimensions[1] >= dimensions[2] * .75),
+        "finite": bool(np.isfinite(prepared.vertices).all()),
+        "bounds": bounds.tolist(),
+        "dimensions": dimensions.tolist(),
+        "faces": int(len(prepared.faces)),
+        "vertices": int(len(prepared.vertices)),
+    }
+    compatible = report["watertight"] and report["volume"] and report["finite"] and report["y_is_vertical"]
+    return {
+        "status": "available" if compatible else "rejected",
+        "reason": None if compatible else "El candidato no cumple todos los controles básicos de volumen, orientación Y o cierre.",
+        "path": str(output_path),
+        "component_id": component_id,
+        "report": report,
+    }
+
+
 def export_disconnected_components(model_path, output_dir):
     from pathlib import Path
     import shutil
