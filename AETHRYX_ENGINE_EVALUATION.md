@@ -16,7 +16,7 @@ La recomendación es **condicional y no autoriza instalación**. Antes de descar
 
 ## Estado de la auditoría
 
-- Solo se consultaron páginas, código y metadatos públicos. No se clonaron repositorios, descargaron pesos, instalaron paquetes ni alteraron configuraciones.
+- Durante la fase de investigación Genesis Evolution I solo se consultaron páginas, código y metadatos públicos. La preparación de Genesis Awakening está registrada abajo.
 - La rama y el checkpoint indicados arriba están activos. Se conservaron los cambios locales preexistentes en `character_sheet_dialog.py` y `.vscode/`.
 - No se generaron resultados sintéticos ni se ejecutaron motores alternativos. No hay evidencia física que demuestre superioridad artística de CharacterGen o Hunyuan sobre TripoSR/TripoSG.
 - La comparación local de TripoSR/TripoSG y la decisión de detener la optimización TripoSG están registradas en [AETHRYX_STATUS.md](./AETHRYX_STATUS.md).
@@ -103,9 +103,19 @@ Diseño propuesto, compatible con proyectos `.aeth` previos:
 - Cerrar solo el worker del ensayo. Mantener GLB, hashes e informes autorizados para revisión.
 - Eliminar únicamente el entorno/checkpoints exactos de la prueba, y solo con autorización; no borrar directorios comunes ni alterar instalaciones del usuario. La reversión no toca OneClick, Unity, la fuente Niki ni cambios preexistentes.
 
+## Preparación física autorizada — 3 de diciembre de 2026
+
+- Se clonó el repositorio oficial en `external/charactergen-experiment/source`, commit `f329a835dbd5003060a5653eafd83d4d8868b043`; se conserva su archivo `LICENSE`. El árbol `external/` está ignorado por Git.
+- Se creó `external/charactergen-experiment/runtime`, un entorno aislado con Python 3.10.11. El README recomienda Python 3.9; se eligió 3.10 para probar una rueda Windows disponible de xFormers. La desviación sigue siendo experimental.
+- Dependencias instaladas solo en ese entorno: PyTorch 2.7.0+cu128, torchvision 0.22.0+cu128, xFormers 0.0.30, Diffusers 0.24.0, Transformers 4.44.2, Hugging Face Hub 0.25.2, Gradio 4.44.1 y `typeguard` 2.13.3 (no listado, requerido al importar la configuración 3D). `pip check` termina sin conflictos.
+- PyTorch reconoce físicamente la RTX 5070 (capacidad 12.0, `sm_120`, CUDA 12.8). Una operación mínima de atención xFormers en FP16 terminó con valores finitos. Medición del smoke test, no de inferencia: proceso 525.5–642.7 MiB RAM; anfitrión 31.63 GiB total y 12.85 GiB disponibles; GPU 12,200 MiB total, 11,035 MiB libres antes y 11,031 después; pico PyTorch 0.13 MiB asignados/2 MiB reservados. xFormers avisa que Triton no está disponible, pero la operación probada sí funcionó.
+- Los imports de modelos 2D y módulos base 3D, y la construcción del componente `gr.Image`, pasan. La primera resolución sin fijar versiones instaló Hugging Face Hub 2.5.0, incompatible con Diffusers 0.24.0 (`hf_cache_home` ausente); se corrigió con las versiones fijadas arriba. La primera importación de Transformers migró su caché compartida con 0 elementos; las verificaciones siguientes apuntaron `HF_HOME` al directorio aislado.
+- `nvdiffrast` sigue sin instalarse: no hay `nvcc` ni `cl` disponibles. El refinador 3D lo importa directamente; no se instaló toolchain de Windows ni se evaluó WSL2. El código de ambas etapas coloca los modelos en CUDA y no expone CPU offloading en sus webuis; no se probó offloading.
+- No se inició ninguna webui: su código descarga pesos automáticamente al arrancar. No se descargaron checkpoints, no se invocó el segmentador con pesos, no se ejecutó inferencia, no se generó GLB y no hubo comparación artística. La carpeta indicada `E:\Descargas\TEST` existe, pero no se encontró `nikifinal.png` en ella.
+
 ## Autorización pendiente
 
-No se ejecutó instalación ni descarga. Antes de cualquier acción se requiere autorización expresa del fundador para el motor y alcance elegidos, y confirmación de Kiria. En particular, CharacterGen no debe usarse con fines comerciales mientras la limitación de nvdiffrast no esté resuelta; Hunyuan requiere revisar la jurisdicción y sus condiciones territoriales. Esta investigación no constituye asesoría legal ni aprobación de distribución.
+La preparación del runtime y sus dependencias fue autorizada; la descarga de pesos solo se autorizó condicionalmente, después de superar el preflight y confirmar la ruta de la referencia. Falta la ruta exacta de `nikifinal.png`. No hay autorización para instalar MSVC/CUDA Toolkit ni modificar Windows; se solicitará por separado con versiones, tamaño y reversión antes de cualquier cambio. CharacterGen no debe usarse comercialmente mientras la limitación de `nvdiffrast` no esté resuelta. Esta investigación no constituye asesoría legal ni aprobación de distribución.
 
 ## Fuentes primarias
 
