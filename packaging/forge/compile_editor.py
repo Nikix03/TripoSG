@@ -13,6 +13,7 @@ WORKER_SOURCE = (
     "aethryx_model_weights.py",
     "aethryx_runtime.py",
     "aethryx_workers.py",
+    "aethryx_kiria_local.py",
     "aethryx_reference.py",
     "aethryx_engines.py",
     "studio_metadata.py",
