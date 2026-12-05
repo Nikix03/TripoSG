@@ -735,3 +735,9 @@ El Studio incorpora el recorrido mínimo Genesis AutoRig: selección manual de c
 - Se amplió la auditoría de jerarquías, matrices de enlace y mapas PBR. El fixture Chroma exportó 28.036 triángulos, 53 articulaciones, 15 visemas y cinco clases de mapa verificadas en GLB. El puente C# compiló para Unity 2022.3.22f1; el editor batch falló en IPC de licencias con código 199 antes de importar.
 - Memoria KIRIA SQLite optativa con selección explícita de contexto, importación/exportación y eliminación individual. Arranque de Studio y diálogo en Tk verificados. La sonda CPU con Qwen y la reapertura y eliminación del turno sintético pasaron. CUDA, ISNet ONNX CPU, ReLU OpenVINO NPU y verificación local SHA-256 de ISNet aprobaron.
 - Suite final: 204 pruebas aprobadas en 104,793 s. Checkpoints funcionales `a8ea485` y `8ae4795`. Se preservó Antigravity separado. [Informe de Overdrive](AETHRYX_OVERNIGHT_REPORT.md) · [Hoja de ruta](AETHRYX_MASTER_ROADMAP.md)
+
+## 5 de diciembre de 2026 · Genesis Unification
+
+- CharacterGen privado está disponible desde OneClick y la cola persistente. Las etapas conservan artefactos y se pueden reintentar por separado. Studio reutilizó First Life en un ensayo Tk sin inferencia nueva y verificó su huella, estado de cola, consulta KIRIA y requisito de aceptación manual.
+- Se añadió resolución externa para el worker KIRIA CPU y se verificó conversación offline en el runtime existente. Phoenix aprobó siete pruebas dirigidas. First Life permanece sin rig. Unity/VRChat, calidad artística y aceptación de distribución continúan abiertas. [Informe](AETHRYX_UNIFICATION_REPORT.md)
+- Forge produjo un EXE privado onedir con el worker KIRIA. Pasó el arranque con PATH mínimo y datos aislados. Suite final 206 aprobadas en 171,082 s. El informe conserva las rutas y los límites del ensayo.

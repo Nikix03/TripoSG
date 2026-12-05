@@ -145,3 +145,11 @@ Referencias del upstream TripoSG confirmadas mediante el conector `origin/main f
 La tabla Git anterior conserva el corte de la auditoría integral. Se añadieron los checkpoints locales `a8ea485` y `8ae4795`, sin mover referencias remotas. En OneClick se corrigió el indicador antes derivado de la cantidad de vistas y se añadió procedencia explícita al proyecto y la entrega. El puente local audita mapas PBR y jerarquías; C# compila con los mapas de superficie y alfa, pendiente de importación física. KIRIA añade memoria CPU optativa con gestión local y el preflight admite inventarios de activos con SHA-256.
 
 Se verificaron 204 pruebas, Studio Tk, fixture Chroma, cómputo CUDA, ISNet CPU y ReLU atribuida a Intel AI Boost. El próximo hito P0 sigue siendo un candidato neuronal apto que llegue a Unity con identidad y deformación revisadas. Unity batch abortó en licencias (199). La validación de VRChat y la aceptación de distribución siguen abiertas. [Informe y artefactos](AETHRYX_OVERNIGHT_REPORT.md)
+
+## Actualización de Genesis Unification · 5 de diciembre
+
+OneClick abre una ruta privada CharacterGen para imagen, hoja, cuatro vistas o reutilización de un GLB. La cola existente recupera etapas y hace visible el resultado a KIRIA. Se ejercitó con First Life en Tk y con un fallo 3D simulado. La aceptación manual de la malla y la preparación del rig están separadas. Los checkpoints `afcdb8a` y `f3d97e8` añaden la integración y la búsqueda del runtime CPU de KIRIA para Forge.
+
+El MVP artístico y de plataforma conserva el mismo criterio de cierre. Hace falta una copia neuronal aprobada anatómicamente y un ensayo Unity/VRChat con esa copia. [Informe de Unification e instrucciones](AETHRYX_UNIFICATION_REPORT.md)
+
+Forge produjo un build onedir privado y este arrancó con PATH mínimo y datos aislados. Las 206 pruebas de la suite final pasaron. El ciclo de distribución y reversión en una máquina limpia conserva su aceptación independiente.
