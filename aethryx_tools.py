@@ -108,7 +108,7 @@ def analyze_project_diagnostics(context):
     full_views = {
         region.get("view")
         for region in references
-        if isinstance(region, dict) and region.get("confirmed")
+        if isinstance(region, dict) and region.get("confirmed") and region.get("origin") != "charactergen-synthetic"
     }
     missing = [
         view for view in ("front", "side", "back", "three_quarter")

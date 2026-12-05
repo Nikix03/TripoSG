@@ -57,7 +57,12 @@ class JobsDialog(tk.Toplevel):
         row = self.selected()
         if (row and row["status"] == "accepted" and row["result"]
                 and row["parameters"].get("engine") == "charactergen" and self.studio._workspace_available()):
-            self.studio._oneclick_mesh_avatar(row["result"], geometry_source="charactergen")
+            data = row["parameters"]
+            front = Path(row["result"]).parent.parent / "views" / "view-03.png"
+            saved_front = None
+            if not data.get("existing_mesh") and front.is_file():
+                saved_front = (str(front), len(data["inputs"]) == 1)
+            self.studio._oneclick_mesh_avatar(row["result"], geometry_source="charactergen", saved_front=saved_front)
 
     def perform(self, operation):
         try:

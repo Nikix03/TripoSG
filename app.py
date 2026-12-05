@@ -1003,13 +1003,24 @@ class AethryxStudio(tk.Tk):
             self._oneclick_mesh_avatar()
 
     def _queue_character_gen(self):
-        mode = simpledialog.askstring(
-            "CharacterGen privado", "Escribe imagen, hoja, cuatro vistas o resultado GLB.", parent=self,
-            initialvalue="imagen",
-        )
-        if mode is None:
+        dialog = tk.Toplevel(self)
+        dialog.title("Entrada para CharacterGen privado")
+        dialog.transient(self)
+        dialog.grab_set()
+        result = []
+
+        def select(mode):
+            result.append(mode)
+            dialog.destroy()
+
+        for label, mode in (("Una imagen", "imagen"), ("Hoja de personaje", "hoja"),
+                            ("Cuatro vistas", "cuatro vistas"), ("GLB existente", "resultado glb")):
+            ttk.Button(dialog, text=label, command=lambda value=mode: select(value)).pack(fill="x", padx=12, pady=4)
+        ttk.Button(dialog, text="Cancelar", command=dialog.destroy).pack(fill="x", padx=12, pady=8)
+        self.wait_window(dialog)
+        if not result:
             return
-        mode = mode.strip().casefold()
+        mode = result[0]
         if mode == "resultado glb":
             path = filedialog.askopenfilename(title="GLB producido por CharacterGen", parent=self,
                                               filetypes=[("GLB", "*.glb")])
@@ -1160,7 +1171,7 @@ class AethryxStudio(tk.Tk):
         self.wait_window(dialog)
         return result[0] if result else None
 
-    def _oneclick_mesh_avatar(self, source=None, *, geometry_source="reviewed_mesh"):
+    def _oneclick_mesh_avatar(self, source=None, *, geometry_source="reviewed_mesh", saved_front=None):
         if source is None and self.current_model_path and os.path.isfile(self.current_model_path):
             use_current = messagebox.askyesno(
                 "Malla de entrada",
@@ -1202,7 +1213,13 @@ class AethryxStudio(tk.Tk):
             if neural_checks is None:
                 return
 
-        paths = filedialog.askopenfilenames(
+        reuse_front = saved_front and messagebox.askyesno(
+            "Referencia frontal del trabajo",
+            "¿Usar la vista frontal sintética conservada en la cola?" if saved_front[1]
+            else "¿Usar la vista frontal proporcionada al registrar este trabajo?",
+            parent=self,
+        )
+        paths = (saved_front[0],) if reuse_front else filedialog.askopenfilenames(
             title="Seleccionar una referencia frontal y, opcionalmente, lateral/posterior",
             filetypes=[("Imágenes", "*.png *.jpg *.jpeg *.webp *.bmp")],
             parent=self,
@@ -1224,7 +1241,7 @@ class AethryxStudio(tk.Tk):
                 if not messagebox.askyesno("Confirmar referencias", mapping, parent=self):
                     return
             front_source = views["front"]
-            sheet_regions = self._review_character_sheet(front_source)
+            sheet_regions = [] if reuse_front else self._review_character_sheet(front_source)
             if sheet_regions is None:
                 return
             reference_records = list(sheet_regions)
@@ -1249,6 +1266,7 @@ class AethryxStudio(tk.Tk):
                     "bbox": [0, 0, 1, 1],
                     "primary": False,
                     "confirmed": True,
+                    "origin": "charactergen-synthetic" if reuse_front and saved_front[1] else "manual",
                 })
             if len(review) > 3:
                 raise ValueError("El flujo actual conserva hasta tres referencias auxiliares de revisión.")

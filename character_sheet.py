@@ -109,6 +109,7 @@ def validate_reference_regions(regions):
             "mediapipe-pose",
             "mediapipe-pose-heuristic",
             "onnx-segmentation",
+            "charactergen-synthetic",
         ):
             raise ValueError("Origen de referencia no compatible.")
         if confidence is not None:
