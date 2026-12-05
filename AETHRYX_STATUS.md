@@ -741,3 +741,9 @@ El Studio incorpora el recorrido mínimo Genesis AutoRig: selección manual de c
 - CharacterGen privado está disponible desde OneClick y la cola persistente. Las etapas conservan artefactos y se pueden reintentar por separado. Studio reutilizó First Life en un ensayo Tk sin inferencia nueva y verificó su huella, estado de cola, consulta KIRIA y requisito de aceptación manual.
 - Se añadió resolución externa para el worker KIRIA CPU y se verificó conversación offline en el runtime existente. Phoenix aprobó siete pruebas dirigidas. First Life permanece sin rig. Unity/VRChat, calidad artística y aceptación de distribución continúan abiertas. [Informe](AETHRYX_UNIFICATION_REPORT.md)
 - Forge produjo un EXE privado onedir con el worker KIRIA. Pasó el arranque con PATH mínimo y datos aislados. Suite final 206 aprobadas en 171,082 s. El informe conserva las rutas y los límites del ensayo.
+
+## 5 de diciembre de 2026 · Continuación de Unification
+
+- Se preservaron las UV durante la clasificación topológica de mallas CharacterGen. La preparación puede orientar la copia a +Z con confirmación y conserva la procedencia. Se inhibieron los morphs faciales de plantilla en el rig de mallas neuronales.
+- El GLB de revisión derivado del OBJ de First Life conserva 201.644 caras, UV y albedo, con 34 componentes y el principal cerrado. El rostro, dedos e identidad no pasan todavía la revisión artística. Niki no se riggeó ni se importó a Unity. [Informe de Unification](AETHRYX_UNIFICATION_REPORT.md)
+- Suite de la continuación: 207 pruebas aprobadas y arranque Tk correcto. Checkpoint de código `deae807`.

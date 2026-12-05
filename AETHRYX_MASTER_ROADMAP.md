@@ -153,3 +153,7 @@ OneClick abre una ruta privada CharacterGen para imagen, hoja, cuatro vistas o r
 El MVP artístico y de plataforma conserva el mismo criterio de cierre. Hace falta una copia neuronal aprobada anatómicamente y un ensayo Unity/VRChat con esa copia. [Informe de Unification e instrucciones](AETHRYX_UNIFICATION_REPORT.md)
 
 Forge produjo un build onedir privado y este arrancó con PATH mínimo y datos aislados. Las 206 pruebas de la suite final pasaron. El ciclo de distribución y reversión en una máquina limpia conserva su aceptación independiente.
+
+### Seguimiento de mallas neuronales
+
+La preparación reconoce costuras UV como continuidad topológica sin eliminar sus coordenadas. CharacterGen puede proporcionar un GLB de revisión sin suavizar. En First Life, el derivado retuvo 201.644 caras y textura y mostró 34 componentes, con el principal cerrado. El componente principal del GLB suavizado permanece abierto. La revisión visual aún impide promover el resultado a un cuerpo confirmado. Las exportaciones de rigs CharacterGen omiten expresiones y visemas estimados, a la espera de evidencia facial específica. [Informe y resultados](AETHRYX_UNIFICATION_REPORT.md)
