@@ -722,3 +722,16 @@ El Studio incorpora el recorrido mínimo Genesis AutoRig: selección manual de c
 - Comparación física en `comparison/engine-review.png`, con frente, lateral y espalda en material neutro y encuadre ortográfico ajustado por malla. Se reutilizaron las capturas de TripoSR y TripoSG de la misma ilustración. CharacterGen separa mejor la silueta de brazos y torso que TripoSR y aporta pose A y albedo UV. TripoSG se acerca más a la pose de la ilustración y conserva más detalle geométrico en accesorios y mechones, con fragmentos y sin albedo UV en la prueba previa. La pose y el encuadre difieren, por lo que esta lámina evalúa forma cualitativa, no precisión métrica.
 - La lámina texturizada `textured-front-side-rear.png` muestra indumentaria y botas reconocibles. El rostro queda deformado y borroso, se perdió la heterocromía, los dedos son rudimentarios y el pelo presenta láminas gruesas y fragmentos. El resultado cumple como primera reconstrucción experimental y queda pendiente como avatar de producción modular y animable.
 - Validación final después del ajuste de cámaras: 202 pruebas aprobadas en 153,366 s. Las capturas de los tres motores y la textura del GLB se revisaron visualmente. Los resultados, referencias, modelos y registros se mantuvieron fuera de Git.
+
+## 5 de diciembre de 2026 · Genesis Final Horizon
+
+- Auditoría consolidada en [AETHRYX_MASTER_ROADMAP.md](AETHRYX_MASTER_ROADMAP.md). Se comprobaron archivos y cinco huellas de First Life, el informe histórico de importación Unity del fixture y las cabezas del fork y del upstream por el conector GitHub. La comparación separa evidencia histórica del SDK, pruebas locales y aceptación pendiente sobre avatares reconstruidos.
+- Suite del worktree: 202 aprobadas en 157,435 s. KIRIA OpenVINO CPU respondió a un prompt offline con Qwen3 0.6B INT4 en 14,27 s. Se inventariaron los seis archivos sin seguimiento del worktree Antigravity Sentinel sin modificarlos ni ejecutarlos.
+- Siguiente hito: cerrar el recorrido de una reconstrucción real a un prefab Humanoid en Unity, con identidad, rig y deformación revisados. La validación oficial de VRChat y la aprobación para distribución se registran por separado.
+
+## 5 de diciembre de 2026 · Genesis Overdrive
+
+- Se conservó First Life y se verificó de nuevo su GLB, sin rig. La entrega distingue el ajuste de plantilla de Genesis, la malla revisada y los resultados neuronales aislados. Los perfiles exponen 4/6/8/12/16/24 GiB como presupuestos configurables.
+- Se amplió la auditoría de jerarquías, matrices de enlace y mapas PBR. El fixture Chroma exportó 28.036 triángulos, 53 articulaciones, 15 visemas y cinco clases de mapa verificadas en GLB. El puente C# compiló para Unity 2022.3.22f1; el editor batch falló en IPC de licencias con código 199 antes de importar.
+- Memoria KIRIA SQLite optativa con selección explícita de contexto, importación/exportación y eliminación individual. Arranque de Studio y diálogo en Tk verificados. La sonda CPU con Qwen y la reapertura y eliminación del turno sintético pasaron. CUDA, ISNet ONNX CPU, ReLU OpenVINO NPU y verificación local SHA-256 de ISNet aprobaron.
+- Suite final: 204 pruebas aprobadas en 104,793 s. Checkpoints funcionales `a8ea485` y `8ae4795`. Se preservó Antigravity separado. [Informe de Overdrive](AETHRYX_OVERNIGHT_REPORT.md) · [Hoja de ruta](AETHRYX_MASTER_ROADMAP.md)

@@ -1,0 +1,44 @@
+﻿# AETHRYX · Informe de Genesis Overdrive
+
+Corte del 5 de diciembre de 2026, Chile. Trabajo local sobre `kiria/genesis-rebirth`, desde `6f3d598`. Se revisaron las cuatro worktrees y la auditoría de continuidad. El diálogo de hojas y `.vscode/` del fundador se conservaron; los seis archivos sin seguimiento de Antigravity Sentinel permanecen en su worktree.
+
+## Resultado por fase
+
+| Fase | Estado | Trabajo y límite |
+|---|---|---|
+| 0 · Continuidad | COMPLETADA | Rama, historial y cambios previos verificados. Se guardaron checkpoints locales con listas explícitas de archivos. |
+| 1 · Awakening | COMPLETADA para la primera reconstrucción | Se reutilizó First Life, ya ejecutado en CUDA en etapas separadas y offline. Se comprobó que el GLB conserva su SHA-256 y 201.644 caras. Los lanzadores aislados están en `external/charactergen-experiment/source/first_life/`. No se relanzó inferencia neuronal ni se reconstruyó con una plantilla como sustituto. La incorporación a Studio sigue pendiente. |
+| 2 · Chroma | PARCIAL | Unity Standard convierte los canales G/B de Metallic/Roughness a smoothness/metallic y conserva factores. El puente prepara máscaras y transparencia por mezcla. El horneado conserva metalizado explícito. La auditoría informa Base Color, Normal, Metallic/Roughness, Emission y Occlusion. El fixture técnico reabrió con cinco clases de mapa. Pendientes Poiyomi, evaluación visual dentro de Unity y fidelidad de los materiales de Niki. |
+| 3 · Life | PARCIAL | La auditoría GLB detecta índices y nombres repetidos o inválidos, ciclos, varios padres y matrices de enlace no finitas. El fixture pasó 53 articulaciones, 15 visemas y deformación numérica de 0,21885 unidades. First Life tiene cero skins y requiere revisión anatómica antes de AutoRig. Expresiones, mandíbula, dedos y cadenas en un avatar neuronal siguen pendientes de aceptación. |
+| 4 · Gateway | BLOQUEADA para la validación Unity/VRChat | El assembly C# compiló con referencias de Unity 2022.3.22f1. Unity batch en proyecto aislado abortó en el canal IPC de licencias (199), antes de importar. La exportación GLB funcionó localmente. FBX, prefab, Poiyomi, descriptor, PhysBones y SDK quedan sin nueva validación física. |
+| 5 · OneClick | PARCIAL | Genesis declara ajuste de plantilla, separado de una malla revisada y de la reconstrucción neuronal. El proyecto y el informe de entrega registran el origen y el procesamiento de referencias. Persisten la integración del candidato neuronal y el recorrido completo sobre una reconstrucción apta. |
+| 6 · Nexus | PARCIAL | Studio expone 6, 16 y 24 GiB además de los perfiles previos de 4, 8 y 12 GiB. Usa el tope efectivo según reserva y memoria disponible. CUDA, ISNet CPU y ReLU NPU pasaron. No se probó hardware dedicado de 16/24 GiB, nuevos escenarios OOM o varios trabajos pesados simultáneos. |
+| 7 · Sentinel | PARCIAL | Se amplió el reconocimiento de mensajes CUDA OOM en Connect y se conservó el supervisor actual. Se revisaron los archivos del prototipo Antigravity sin ejecutarlos, fusionarlos ni copiarlos. Quedan unificación de diagnóstico y revisión aislada de la automatización de código. |
+| 8 · Mnemosyne | PARCIAL | Memoria SQLite local optativa para la conversación CPU, con lectura, selección explícita como contexto, eliminación individual e intercambio JSON. El guardado inicia desactivado y limita la colección a 500 turnos. La sonda real verificó CPU y un ciclo de guardado, reapertura y borrado con datos sintéticos. Pendientes perfil editable, personalidad y recuperación contextual automática. |
+| 9 · Studio | PARCIAL | Se quitó una definición de manejo de excepciones que Python ya ocultaba. Arranque Tk y ventana de memoria verificados con datos aislados. Se mantuvo el editor y su recuperación. Pendiente la revisión de experiencia del flujo neuronal integrado. |
+| 10 · Deployment | PARCIAL | Preflight acepta verificación SHA-256 de activos contra un inventario explícito y distingue ausencia y modificación. Se verificó ISNet contra su huella previamente registrada. Se conservaron los artefactos Forge existentes. Instalación limpia, descargas reanudables, actualización entre versiones y firma siguen pendientes. |
+| 11 · Calidad | COMPLETADA para los cambios de esta jornada | Pruebas dirigidas, suite, smoke Tk, compilación C#, lecturas de artefactos y sondas aisladas. Resultados detallados abajo. |
+
+## Artefactos y pruebas
+
+- **First Life** · [GLB de Niki](external/charactergen-experiment/outputs/first-life-3d-01/output.glb) · [OBJ nativo](external/charactergen-experiment/outputs/first-life-3d-01/model-00.obj) · [Albedo](external/charactergen-experiment/outputs/first-life-3d-01/texture_kd.jpg) · [Vistas](external/charactergen-experiment/outputs/first-life-02/four-view-review.png) · [Comparación](external/charactergen-experiment/outputs/first-life-3d-01/comparison/engine-review.png). Hash del GLB `1c233a7e0c11d3d2b3c00b9ca0712489f087f9045e3e0eca7d0859ac68760511`.
+- **Modelo nuevo de verificación** · [GLB procedural Chroma](external/genesis-overdrive/chroma-fixture/chroma-fixture.glb) · [Auditoría](external/genesis-overdrive/chroma-fixture/audit.json) · [Captura local](external/genesis-overdrive/chroma-fixture/preview.png). Cuerpo y un ojo de prueba, 28.036 triángulos. La captura usa el visor de inspección local con Base Color. Los mapas separados están en `external/genesis-overdrive/chroma-fixture/maps/`. Este fixture comprueba exportación y auditoría, sin representar reconstrucción de Niki ni render Unity.
+- **Incidencias reproducidas** · El fixture Chroma primero solicitó 256 px al editor de canales, cuyo mínimo admitido allí es 512 px. Luego el comando de ensayo omitió crear la carpeta de PNG. Se corrigieron los parámetros y se reabrió el GLB producido para extraer y verificar sus mapas. El lote Unity quedó bloqueado por licencia; la compilación fuera del editor pasó con advertencias de DTO deserializados. [Registro Unity](external/genesis-overdrive/unity-smoke/editor.log) · [Compilación](external/genesis-overdrive/unity-compile.log)
+- **Hardware y tiempos observados** · RTX 5070 con 12.227 MiB, 6.825 MiB libres en la instantánea tomada durante la auditoría. RAM total 31,63 GiB, disponible 12,45 GiB en la última lectura; disco libre 176,89 GiB. La sonda CUDA incluyó importación y arranque y tardó 119,70 s. ISNet ONNX CPU tardó 3,13 s y OpenVINO NPU 4,39 s para una ReLU de prueba atribuida a NPU. KIRIA Qwen CPU respondió en 9,98 s de pared. Estos son tiempos de sonda y lecturas puntuales, sin atribuir máximos de consumo. [Preflight](external/genesis-overdrive/preflight.json) · [Integridad ISNet](external/genesis-overdrive/deployment-preflight.json) · [Métricas KIRIA](external/genesis-overdrive/kiria-test/metrics.json)
+- **Pruebas dirigidas aprobadas** · Genesis Extended (11), OneClick (1), memoria KIRIA (1), manifiesto de modelos (1) y Feedback (5). Studio y el diálogo KIRIA arrancaron con datos de prueba aislados. La primera suite de jornada registró 203 aprobadas en 116,85 s, antes de incorporar la prueba de manifiesto.
+
+## Archivos y checkpoints
+
+- `a8ea485` · `app.py`, `aethryx_adaptive.py`, `aethryx_bridge.py`, `aethryx_delivery.py`, `aethryx_materials.py`, `aethryx_oneclick.py`, `tests/test_genesis_extended.py` y `unity/com.nikix.aethryx/Editor/AethryxImporter.cs`.
+- `8ae4795` · `aethryx_feedback.py`, `aethryx_kiria_memory.py`, `aethryx_model_weights.py`, `aethryx_preflight.py`, `kiria_dialog.py`, pruebas de memoria e integridad y el ajuste de transparencia del importador.
+- Esta entrega actualiza [el estado](AETHRYX_STATUS.md) y [la hoja de ruta](AETHRYX_MASTER_ROADMAP.md). Los artefactos y datos privados quedaron fuera de Git.
+
+## Bloqueos y continuación
+
+**P0 artístico.** Evaluar y reparar una copia de Niki con estructura apta, separar las partes y revisar cara, manos e identidad. Después pasar por rig y OneClick hasta un prefab con criterio de aceptación independiente. Los ensayos actuales no acreditan ese recorrido.
+
+**P0 de plataforma.** La prueba Unity necesita que la licencia oficial esté operativa en una estación autorizada. La siguiente revisión requiere Unity batch con importación del fixture actualizado, después el candidato real, y finalmente SDK/PhysBones y Poiyomi en un proyecto autorizado. La publicación requiere aprobación separada.
+
+**Foundation.** El preflight se puede repetir con `python -m aethryx_preflight --verify-assets ROOT MANIFEST` y un JSON `{"files":{"ruta-relativa":"sha256-de-64-caracteres"}}`. Los pesos adicionales, otro software y un build distribuible permanecen sujetos a autorización y revisión de licencias. No hubo instalaciones, gastos, descarga de pesos, fusiones ni publicaciones.
+
+- Suite final sobre los cambios de Overdrive: **204 aprobadas en 104,793 s**, cero fallidas. La prueba de Feedback se repitió después del ajuste final del clasificador y pasó sus cinco casos.
