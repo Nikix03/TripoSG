@@ -1176,7 +1176,19 @@ class AethryxStudio(tk.Tk):
             )
         if not source:
             return
-        analysis = split_disconnected_components(source)
+        front_axis = 1
+        if geometry_source == "charactergen":
+            faces_back = messagebox.askyesnocancel(
+                "Orientación frontal",
+                "¿El rostro apunta a −Z en la malla original?\n\n"
+                "Sí: girar la copia de trabajo a +Z (orientación original de First Life: −Z).\n"
+                "No: conservar la orientación de una malla que ya mira a +Z.",
+                parent=self,
+            )
+            if faces_back is None:
+                return
+            front_axis = -1 if faces_back else 1
+        analysis = split_disconnected_components(source, weld_uv=geometry_source == "charactergen")
         if analysis["status"] != "available":
             messagebox.showerror("AutoRig", analysis.get("reason", "No se pudo analizar la malla."), parent=self)
             return
@@ -1253,10 +1265,11 @@ class AethryxStudio(tk.Tk):
             messagebox.showerror("Parámetros", str(exc), parent=self)
             return
         self._run_oneclick_mesh_project(source, workdir, component_id, views,
-                                        self.oneclick_profile.get(), settings, reference_records, geometry_source)
+                                        self.oneclick_profile.get(), settings, reference_records,
+                                        geometry_source, front_axis)
 
     def _run_oneclick_mesh_project(self, source, folder, component_id, views, profile, settings,
-                                   reference_records, geometry_source="reviewed_mesh"):
+                                   reference_records, geometry_source="reviewed_mesh", front_axis=1):
         self.cancel_event = cancelled = threading.Event()
         self.generation_active = True
         self.generate_button.state(["disabled"])
@@ -1273,6 +1286,7 @@ class AethryxStudio(tk.Tk):
                     on_stage=lambda index, label: events.put(("stage", (index, label))),
                     reference_records=reference_records,
                     geometry_source=geometry_source,
+                    front_axis=front_axis,
                     **settings,
                 )
             except OneClickCancelled:

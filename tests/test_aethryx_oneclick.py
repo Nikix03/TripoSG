@@ -3,7 +3,10 @@ import unittest
 from pathlib import Path
 
 from PIL import Image, ImageDraw
+import numpy as np
 import trimesh
+from trimesh.visual.material import PBRMaterial
+from trimesh.visual.texture import TextureVisuals
 
 from aethryx_avatar import split_disconnected_components
 from aethryx_oneclick import create_mesh_project
@@ -11,6 +14,32 @@ from studio_project import load_project
 
 
 class OneClickMeshProjectTests(unittest.TestCase):
+    def test_neural_uv_seams_do_not_split_the_body_or_remove_uvs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "seams.glb"
+            reference = root / "front.png"
+            image = Image.new("RGB", (16, 24), "#e4a77d")
+            image.save(reference)
+            box = trimesh.creation.box()
+            vertices = box.vertices[box.faces].reshape(-1, 3) + (2, 0, 0)
+            mesh = trimesh.Trimesh(vertices=vertices, faces=np.arange(len(vertices)).reshape(-1, 3), process=False)
+            uv = np.arange(len(vertices) * 2).reshape(-1, 2) / (len(vertices) * 2)
+            mesh.visual = TextureVisuals(uv=uv, material=PBRMaterial(baseColorTexture=image))
+            mesh.export(source)
+            before = source.read_bytes()
+            components = split_disconnected_components(source, weld_uv=True)["components"]
+            self.assertEqual(len(components), 1)
+            result = create_mesh_project(source, root / "delivery", components[0]["id"],
+                                         {"front": reference}, "Studio Quality",
+                                         geometry_source="charactergen", front_axis=-1)
+            exported = trimesh.load(result["modular"], force="mesh", process=False)
+            self.assertEqual(len(exported.faces), len(box.faces))
+            np.testing.assert_allclose(exported.visual.uv, uv, atol=1e-6)
+            np.testing.assert_allclose(exported.vertices, vertices * (-1, 1, -1), atol=1e-6)
+            self.assertEqual(load_project(result["project"])["anatomy_setup"]["source_front_axis"], "-Z")
+            self.assertEqual(source.read_bytes(), before)
+
     def test_selects_body_and_preserves_every_other_component(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

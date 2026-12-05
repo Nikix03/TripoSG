@@ -76,8 +76,9 @@ def build_avatar_scene_graph(references=None, mesh_stats=None):
     return [asdict(node) for node in updated]
 
 
-def _mesh_components(model_path):
+def _mesh_components(model_path, *, weld_uv=False):
     from pathlib import Path
+    import numpy as np
     import trimesh
 
     path = Path(model_path)
@@ -92,7 +93,14 @@ def _mesh_components(model_path):
         if not isinstance(geometry, trimesh.Trimesh) or not len(geometry.faces):
             continue
         if geometry_name not in pieces_by_geometry:
-            pieces = geometry.split(only_watertight=False, repair=False)
+            if weld_uv:
+                topology = geometry.copy()
+                topology.merge_vertices(merge_tex=True, merge_norm=True, digits_vertex=8)
+                groups = trimesh.graph.connected_components(topology.face_adjacency,
+                                                            nodes=np.arange(len(geometry.faces)))
+                pieces = geometry.submesh(groups, only_watertight=False, repair=False)
+            else:
+                pieces = geometry.split(only_watertight=False, repair=False)
             if sum(len(piece.faces) for piece in pieces) != len(geometry.faces):
                 raise ValueError(f"La separación de {geometry_name} no conservó todas las caras")
             pieces_by_geometry[geometry_name] = pieces
@@ -100,12 +108,12 @@ def _mesh_components(model_path):
             yield node, index, piece, transform
 
 
-def split_disconnected_components(model_path):
+def split_disconnected_components(model_path, *, weld_uv=False):
     import trimesh
 
     components = []
     try:
-        for node, index, piece, transform in _mesh_components(model_path):
+        for node, index, piece, transform in _mesh_components(model_path, weld_uv=weld_uv):
             vertices = trimesh.transform_points(piece.vertices, transform)
             components.append({
                 "id": f"{node}-component-{index}",

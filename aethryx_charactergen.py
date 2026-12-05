@@ -48,6 +48,32 @@ def reviewable_mesh(path):
     return str(path)
 
 
+def native_review_mesh(folder):
+    """Prefer a native mesh copy with the CharacterGen GLB axes, without smoothing."""
+    folder = Path(folder)
+    target = folder / "review-native.glb"
+    if target.is_file():
+        return reviewable_mesh(target)
+    source = folder / "model-00.obj"
+    if not source.is_file():
+        return reviewable_mesh(folder / "output.glb")
+
+    from math import pi
+    import trimesh
+
+    mesh = trimesh.load(source, force="mesh", process=False)
+    rotation = trimesh.transformations.rotation_matrix
+    mesh.apply_transform(rotation(pi, (0, 1, 0)) @ rotation(-pi / 2, (1, 0, 0)))
+    scratch = Path(mkdtemp(prefix="revision-nativa-", dir=folder)) / target.name
+    mesh.export(scratch)
+    reviewable_mesh(scratch)
+    if sum(len(mesh_part.faces) for mesh_part in
+           trimesh.load(scratch, force="scene", process=False).geometry.values()) != len(mesh.faces):
+        raise ValueError("La conversión GLB nativa no conservó todas las caras.")
+    scratch.rename(target)
+    return str(target)
+
+
 def _admit(folder, policy):
     free_ram = psutil.virtual_memory().available / 1024**3
     minimum_ram = max(8, policy.minimum_available_ram_gib if policy else 0)
@@ -113,7 +139,7 @@ def run_character_gen(folder, data, cancel, on_stage, policy=None):
 
     check_cancel()
     if result.is_dir():
-        return reviewable_mesh(result / "output.glb")
+        return native_review_mesh(result)
     if data.get("existing_mesh"):
         on_stage(0, "Verificar un GLB CharacterGen existente")
         scratch = Path(mkdtemp(prefix="malla-importada-", dir=folder))
@@ -158,4 +184,5 @@ def run_character_gen(folder, data, cancel, on_stage, policy=None):
 
     run_stage(1, "first-life-3d.py", result, lambda path: [str(views), str(path)],
               "Reconstrucción neural, UV y texturas")
-    return str(result / "output.glb")
+    check_cancel()
+    return native_review_mesh(result)

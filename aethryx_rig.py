@@ -189,7 +189,7 @@ def _closed_volume_for_rigging(mesh):
         return True
     # UV atlases split seam vertices; validate the geometric surface with UVs ignored.
     welded = mesh.copy()
-    welded.merge_vertices(merge_tex=True, digits_vertex=8)
+    welded.merge_vertices(merge_tex=True, merge_norm=True, digits_vertex=8)
     return welded.is_volume
 
 
@@ -741,7 +741,7 @@ def _batch_pc_character(glb, nodes):
         _batch_skin_nodes(glb, [node for node in skinned if "skin" in node and node["name"].startswith(prefix)])
 
 
-def export_rigged_avatar(scene, path, influences=4, *, profile="Studio Original"):
+def export_rigged_avatar(scene, path, influences=4, *, profile="Studio Original", estimate_face=True):
     avatar = ModularAvatar(scene)
     if BODY not in avatar.nodes:
         raise ValueError("La escena necesita un nodo cuerpo-base creado por Genesis.")
@@ -759,7 +759,7 @@ def export_rigged_avatar(scene, path, influences=4, *, profile="Studio Original"
     else:
         body_joints, body_weights = skin_weights(np.asarray(body.vertices), skeleton, influences)
     tree = cKDTree(body.vertices)
-    facial = facial_morphs(body)
+    facial = facial_morphs(body) if estimate_face else {}
     glb = _GlbBuffers(trimesh.Scene(parts).export(file_type="glb", include_normals=True))
     data = glb.document
     guides = hair_physics_guides(originals)
@@ -837,7 +837,7 @@ def export_rigged_avatar(scene, path, influences=4, *, profile="Studio Original"
                 )
             attributes["JOINTS_0"] = glb.accessor(joints, "VEC4", 5123)
             attributes["WEIGHTS_0"] = glb.accessor(weights, "VEC4")
-            shapes = facial if name == BODY else _accessory_morphs(name, parts, facial, tree)
+            shapes = facial if name == BODY else (_accessory_morphs(name, parts, facial, tree) if facial else {})
             if shapes:
                 mapping = nearest if name == BODY else cKDTree(parts[name].vertices).query(vertices)[1]
                 primitive["targets"] = [

@@ -298,14 +298,16 @@ def build_reviewed_delivery(project, folder, *, profile="Studio Quality", on_sta
     texture_reports = _texture_scene(scene, data, Path(project).resolve().parent,
                                      texture_resolution, cancelled)
     texture_files = _save_texture_files(scene, output / "texturas")
+    estimate_face = data.get("geometry_source") != "charactergen"
     stage(4)
     if not articulated.is_file():
-        export_rigged_avatar(scene, articulated, profile=rig_profile)
+        export_rigged_avatar(scene, articulated, profile=rig_profile,
+                             estimate_face=estimate_face)
     stage(5)
     pc = output / "avatar-pc.glb"
-    export_rigged_avatar(scene, pc, profile="VRChat PC Preserve Shape")
+    export_rigged_avatar(scene, pc, profile="VRChat PC Preserve Shape", estimate_face=estimate_face)
     chain_variant = output / "avatar-cadenas-capilares.glb"
-    export_rigged_avatar(scene, chain_variant, profile="VRChat PC Adaptive Hair Chains")
+    export_rigged_avatar(scene, chain_variant, profile="VRChat PC Adaptive Hair Chains", estimate_face=estimate_face)
     stage(6)
     package_for_unity(articulated, output / "Unity-AETHRYX.zip", hair_chains=chain_variant)
     image, references, data = _portable_references(source, data, output)
@@ -316,6 +318,7 @@ def build_reviewed_delivery(project, folder, *, profile="Studio Quality", on_sta
         "geometry": "saved_modular_project" if source.get("model") else "reviewed_genesis_reconstruction",
         "geometry_source": data.get("geometry_source", "legacy_saved_mesh" if source.get("model") else "fitted_template"),
         "reference_processing": data.get("reference_processing", "legacy_unspecified"),
+        "source_front_axis": data.get("source_front_axis"),
         "anatomy_observations": list(data["views"]),
         "anchor_evidence": {
             name: {"sources": view.get("landmark_sources", {}),
@@ -325,6 +328,7 @@ def build_reviewed_delivery(project, folder, *, profile="Studio Quality", on_sta
         "profile": data.get("profile"),
         "profile_selection": data.get("profile_selection"),
         "rigging": "native_genesis",
+        "facial_channels": "estimated" if estimate_face else "absent_unverified",
         "generation_profile": profile,
         "geometry_optimization": optimization,
         "textures": texture_reports,

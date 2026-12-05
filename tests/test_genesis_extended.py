@@ -213,6 +213,12 @@ class GenesisExtendedTests(unittest.TestCase):
             self.assertTrue(report["valid_native_glb"])
             self.assertEqual(report["visemes"], 15)
             self.assertGreater(report["sample_body_displacement"], .05)
+            no_face = Path(tmp) / "rig-unreviewed-face.glb"
+            export_rigged_avatar(scene, no_face, estimate_face=False)
+            no_face_report = inspect_avatar_glb(no_face)
+            self.assertTrue(no_face_report["valid_native_glb"])
+            self.assertEqual(no_face_report["visemes"], 0)
+            self.assertEqual(no_face_report["morphs"], [])
             bad_hierarchy = _GlbBuffers(path.read_bytes())
             joints = bad_hierarchy.document["skins"][0]["joints"]
             joints[-1] = joints[0]
