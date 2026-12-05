@@ -4,6 +4,13 @@ from contextlib import closing
 import sqlite3
 
 
+def _turn(question, answer):
+    if (not isinstance(question, str) or not question.strip() or len(question) > 300
+            or not isinstance(answer, str) or not answer.strip() or len(answer) > 2000):
+        raise ValueError("Pregunta o respuesta fuera de los límites de memoria.")
+    return question, answer
+
+
 class KiriaMemory:
     def __init__(self, path):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -12,6 +19,33 @@ class KiriaMemory:
             db.execute("""CREATE TABLE IF NOT EXISTS turns (
                 id INTEGER PRIMARY KEY, question TEXT NOT NULL, answer TEXT NOT NULL
             )""")
+            db.execute("""CREATE TABLE IF NOT EXISTS profile (
+                id INTEGER PRIMARY KEY CHECK (id = 1), name TEXT NOT NULL
+            )""")
+
+    def profile_name(self):
+        with closing(sqlite3.connect(self.path)) as db:
+            row = db.execute("SELECT name FROM profile WHERE id = 1").fetchone()
+        return row[0] if row else ""
+
+    def save_profile_name(self, name):
+        name = name.strip()
+        if len(name) > 60 or any(not char.isprintable() for char in name):
+            raise ValueError("El alias admite hasta 60 caracteres en una sola línea.")
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("PRAGMA secure_delete = ON")
+            if name:
+                db.execute("INSERT OR REPLACE INTO profile VALUES (1, ?)", (name,))
+            else:
+                db.execute("DELETE FROM profile WHERE id = 1")
+
+    def edit(self, identifier, question, answer):
+        question, answer = _turn(question, answer)
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("PRAGMA secure_delete = ON")
+            changed = db.execute("UPDATE turns SET question=?, answer=? WHERE id=?", (question, answer, identifier))
+            if not changed.rowcount:
+                raise ValueError("El turno ya no está disponible.")
 
     def entries(self, limit=500):
         with closing(sqlite3.connect(self.path)) as db:
@@ -27,11 +61,7 @@ class KiriaMemory:
         for turn in turns:
             if not isinstance(turn, dict):
                 raise ValueError("Turno de memoria inválido.")
-            question, answer = turn.get("question"), turn.get("answer")
-            if (not isinstance(question, str) or not question.strip() or len(question) > 300
-                    or not isinstance(answer, str) or not answer.strip() or len(answer) > 2000):
-                raise ValueError("Pregunta o respuesta fuera de los límites de memoria.")
-            valid.append((question, answer))
+            valid.append(_turn(turn.get("question"), turn.get("answer")))
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             if db.execute("SELECT count(*) FROM turns").fetchone()[0] + len(valid) > 500:

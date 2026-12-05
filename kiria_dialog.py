@@ -8,7 +8,7 @@ from queue import Empty, Queue
 import re
 import sqlite3
 from threading import Event, Thread
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, messagebox, simpledialog, ttk
 import tkinter as tk
 
 import numpy as np
@@ -275,6 +275,8 @@ class KiriaDialog(tk.Toplevel):
         window = tk.Toplevel(self)
         window.title("KIRIA · Memoria local")
         window.transient(self)
+        profile_name = tk.StringVar(window, value=memory.profile_name() or "Sin alias")
+        ttk.Label(window, textvariable=profile_name).pack(anchor="w", padx=8, pady=4)
         listing = tk.Listbox(window, width=64, height=12)
         listing.pack(fill="both", expand=True, padx=8, pady=8)
         buttons = ttk.Frame(window, padding=8)
@@ -293,6 +295,31 @@ class KiriaDialog(tk.Toplevel):
         def read():
             if turn := selected():
                 messagebox.showinfo("Turno guardado", f"{turn[1]}\n\n{turn[2]}", parent=window)
+
+        def edit():
+            turn = selected()
+            if not turn:
+                return
+            question = simpledialog.askstring("Editar pregunta", "Pregunta", initialvalue=turn[1], parent=window)
+            if question is None:
+                return
+            answer = simpledialog.askstring("Editar respuesta", "Respuesta", initialvalue=turn[2], parent=window)
+            if answer is not None:
+                try:
+                    memory.edit(turn[0], question, answer)
+                    refresh()
+                except (ValueError, sqlite3.Error) as exc:
+                    messagebox.showerror("Memoria local", str(exc), parent=window)
+
+        def profile():
+            try:
+                name = simpledialog.askstring("Perfil local", "Alias. Déjalo vacío para borrarlo.",
+                                              initialvalue=memory.profile_name(), parent=window)
+                if name is not None:
+                    memory.save_profile_name(name)
+                    profile_name.set(memory.profile_name() or "Sin alias")
+            except (ValueError, sqlite3.Error) as exc:
+                messagebox.showerror("Perfil local", str(exc), parent=window)
 
         def remove():
             if (turn := selected()) and messagebox.askyesno("Memoria local", "¿Eliminar este turno?",
@@ -332,7 +359,8 @@ class KiriaDialog(tk.Toplevel):
             except (OSError, sqlite3.Error, ValueError) as exc:
                 messagebox.showerror("Memoria local", str(exc), parent=window)
 
-        for label, command in (("Leer", read), ("Añadir al contexto", use_context), ("Eliminar", remove),
+        for label, command in (("Leer", read), ("Editar", edit), ("Perfil…", profile),
+                               ("Añadir al contexto", use_context), ("Eliminar", remove),
                                ("Importar", lambda: exchange(True)), ("Exportar", lambda: exchange(False))):
             ttk.Button(buttons, text=label, command=command).pack(side="left", padx=4)
         refresh()
