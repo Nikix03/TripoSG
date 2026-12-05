@@ -14,17 +14,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from aethryx_rendering import orthographic_camera
 
 
-def render_review(source, output, *, toon=False):
+def render_review(source, output, *, toon=False, front_z=1):
     scene = trimesh.load(source, force="scene", process=False)
     bounds = np.asarray(scene.bounds)
     center = bounds.mean(axis=0)
     height = scene.extents[1]
     closeup = center + [0, .377 * height, 0]
     cameras = (
-        ("Frontal", None, [0, 0, 1], None),
-        ("Lateral", None, [1, 0, 0], None),
-        ("Posterior", None, [0, 0, -1], None),
-        ("Rostro", closeup + [0, .018 * height, 0], [0, 0, 1], .134),
+        ("Frontal", None, [0, 0, front_z], None),
+        ("Lateral", None, [front_z, 0, 0], None),
+        ("Posterior", None, [0, 0, -front_z], None),
+        ("Rostro", closeup + [0, .018 * height, 0], [0, 0, front_z], .134),
     )
     size = (430, 540)
     board = Image.new("RGB", (2 * size[0], 2 * size[1]), "#121621")
@@ -88,5 +88,6 @@ if __name__ == "__main__":
     parser.add_argument("scene")
     parser.add_argument("output")
     parser.add_argument("--toon", action="store_true")
+    parser.add_argument("--front-z", type=int, choices=(-1, 1), default=1)
     args = parser.parse_args()
-    render_review(args.scene, args.output, toon=args.toon)
+    render_review(args.scene, args.output, toon=args.toon, front_z=args.front_z)

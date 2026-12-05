@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from aethryx_rendering import orthographic_camera
 
 
-def render_mesh_cameras(input_path, output_dir, prefix):
+def render_mesh_cameras(input_path, output_dir, prefix, *, front_z=1):
     mesh = trimesh.load(input_path, force="mesh", process=False)
     poly = pv.wrap(mesh)
     output_dir = Path(output_dir)
@@ -19,9 +19,9 @@ def render_mesh_cameras(input_path, output_dir, prefix):
     bounds = np.asarray(mesh.bounds)
 
     cameras = {
-        "front": (0, 0, 1),
-        "side": (1, 0, 0),
-        "rear": (0, 0, -1),
+        "front": (0, 0, front_z),
+        "side": (front_z, 0, 0),
+        "rear": (0, 0, -front_z),
     }
     rendered = []
     window_size = (900, 900)
@@ -46,5 +46,6 @@ if __name__ == "__main__":
     parser.add_argument("--input", required=True)
     parser.add_argument("--output-dir", required=True)
     parser.add_argument("--prefix", default="mesh")
+    parser.add_argument("--front-z", type=int, choices=(-1, 1), default=1)
     args = parser.parse_args()
-    print("\n".join(render_mesh_cameras(args.input, args.output_dir, args.prefix)))
+    print("\n".join(render_mesh_cameras(args.input, args.output_dir, args.prefix, front_z=args.front_z)))
