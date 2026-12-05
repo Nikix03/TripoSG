@@ -9,6 +9,7 @@ from trimesh.visual.material import PBRMaterial
 from trimesh.visual.texture import TextureVisuals
 
 from aethryx_avatar import split_disconnected_components
+from aethryx_neural_review import REVIEW_LABELS, require_neural_review
 from aethryx_oneclick import create_mesh_project
 from studio_project import load_project
 
@@ -37,7 +38,17 @@ class OneClickMeshProjectTests(unittest.TestCase):
             self.assertEqual(len(exported.faces), len(box.faces))
             np.testing.assert_allclose(exported.visual.uv, uv, atol=1e-6)
             np.testing.assert_allclose(exported.vertices, vertices * (-1, 1, -1), atol=1e-6)
-            self.assertEqual(load_project(result["project"])["anatomy_setup"]["source_front_axis"], "-Z")
+            setup = load_project(result["project"])["anatomy_setup"]
+            self.assertEqual(setup["source_front_axis"], "-Z")
+            self.assertEqual(setup["neural_body_review"]["body_topology"]["boundary_edges"], 0)
+            with self.assertRaisesRegex(ValueError, "requiere revisar"):
+                require_neural_review(setup, result["modular"])
+            setup["neural_body_review"]["checks"] = dict.fromkeys(REVIEW_LABELS, True)
+            require_neural_review(setup, result["modular"])
+            with Path(result["modular"]).open("ab") as stream:
+                stream.write(b"changed")
+            with self.assertRaisesRegex(ValueError, "requiere revisar"):
+                require_neural_review(setup, result["modular"])
             self.assertEqual(source.read_bytes(), before)
 
     def test_selects_body_and_preserves_every_other_component(self):

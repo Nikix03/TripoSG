@@ -10,6 +10,7 @@ from aethryx_avatar import _mesh_components, split_disconnected_components
 from aethryx_delivery import DELIVERY_PROFILES
 from aethryx_materials import orthographic_reference_projection
 from aethryx_modular import BODY
+from aethryx_neural_review import body_topology, sha256_file
 from aethryx_rig import _closed_volume_for_rigging
 from studio_project import save_project
 
@@ -20,7 +21,8 @@ class OneClickCancelled(Exception):
 
 def create_mesh_project(source, destination, component_id, reference_views, profile, *,
                         steps=50, faces=-1, seed=42, guidance=7.0, cancelled=None, on_stage=None,
-                        reference_records=None, geometry_source="reviewed_mesh", front_axis=1):
+                        reference_records=None, geometry_source="reviewed_mesh", front_axis=1,
+                        neural_checks=None):
     """Create an editable .aeth project without dropping unselected components."""
     def stage(index, label):
         if cancelled is not None and cancelled.is_set():
@@ -99,6 +101,13 @@ def create_mesh_project(source, destination, component_id, reference_views, prof
         destination.mkdir(parents=True)
     modular = destination / "avatar-modular.glb"
     scene.export(str(modular), file_type="glb")
+    neural_review = {}
+    if weld_uv:
+        neural_review["neural_body_review"] = {
+            "checks": dict(neural_checks or {}),
+            "mesh_sha256": sha256_file(modular),
+            "body_topology": body_topology(selected_mesh),
+        }
     stage(3, "Guardar el proyecto editable")
     project = destination / "Avatar-revisado.aeth"
     save_project(
@@ -120,6 +129,7 @@ def create_mesh_project(source, destination, component_id, reference_views, prof
             "source_front_axis": "-Z" if front_axis == -1 else "+Z",
             "multiview_reconstruction": False,
             "reference_processing": "reference_projection_for_base_color",
+            **neural_review,
         },
     )
     return {

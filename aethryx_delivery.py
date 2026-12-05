@@ -16,6 +16,7 @@ from aethryx_avatar import adaptive_retopologize_mesh
 from aethryx_bridge import inspect_avatar_glb
 from aethryx_materials import bake_reference_basecolor, pbr_map_images
 from aethryx_modular import BODY, ModularAvatar
+from aethryx_neural_review import require_neural_review
 from aethryx_rig import export_rigged_avatar
 from studio_project import load_project, save_project
 
@@ -246,6 +247,7 @@ def build_reviewed_delivery(project, folder, *, profile="Studio Quality", on_sta
     data = source.get("anatomy_setup")
     if not data or not data.get("views"):
         raise ValueError("El proyecto necesita un ajuste de Genesis guardado y revisado.")
+    require_neural_review(data, source.get("model"))
     if any(view.get("suggested") for view in data["views"].values()):
         # A saved setup can contain reviewed suggestions. The caller confirms reuse explicitly.
         data = {**data, "reviewed_suggestions_reused": True}
@@ -319,6 +321,7 @@ def build_reviewed_delivery(project, folder, *, profile="Studio Quality", on_sta
         "geometry_source": data.get("geometry_source", "legacy_saved_mesh" if source.get("model") else "fitted_template"),
         "reference_processing": data.get("reference_processing", "legacy_unspecified"),
         "source_front_axis": data.get("source_front_axis"),
+        "neural_body_review": data.get("neural_body_review"),
         "anatomy_observations": list(data["views"]),
         "anchor_evidence": {
             name: {"sources": view.get("landmark_sources", {}),

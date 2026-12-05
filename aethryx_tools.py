@@ -128,6 +128,16 @@ def analyze_project_diagnostics(context):
         findings.append(f"Malla real cargada: {vertices} vertices y {faces} caras.")
     if not data.get("model"):
         findings.append("No hay modelo 3D importado en el proyecto.")
+    anatomy = context.get("anatomy_setup")
+    if isinstance(anatomy, dict) and anatomy.get("geometry_source") == "charactergen":
+        from aethryx_neural_review import REVIEW_LABELS
+
+        review = anatomy.get("neural_body_review")
+        checks = review.get("checks") if isinstance(review, dict) else None
+        if not isinstance(checks, dict) or not all(checks.get(key) is True for key in REVIEW_LABELS):
+            findings.append("CharacterGen: revisa cabeza, torso, extremidades, pelo y prendas antes de AutoRig.")
+        else:
+            findings.append("CharacterGen: el proyecto registra una revisión manual; la entrega verifica la copia.")
     components = data.get("scene_components")
     if isinstance(components, list):
         valid_components = [

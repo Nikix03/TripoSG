@@ -63,6 +63,7 @@ from aethryx_avatar import (
     transform_scene_object,
 )
 from aethryx_oneclick import OneClickCancelled, create_mesh_project
+from aethryx_neural_review import REVIEW_LABELS
 from aethryx_charactergen import CharacterGenCancelled, fingerprint, run_character_gen
 from aethryx_rig import PosePreview, demo_rotations, export_rigged_avatar
 from aethryx_bridge import inspect_avatar_glb
@@ -1195,6 +1196,11 @@ class AethryxStudio(tk.Tk):
         component_id = self._choose_autorig_component(analysis["components"])
         if component_id is None:
             return
+        neural_checks = None
+        if geometry_source == "charactergen":
+            neural_checks = self._review_neural_anatomy()
+            if neural_checks is None:
+                return
 
         paths = filedialog.askopenfilenames(
             title="Seleccionar una referencia frontal y, opcionalmente, lateral/posterior",
@@ -1266,10 +1272,40 @@ class AethryxStudio(tk.Tk):
             return
         self._run_oneclick_mesh_project(source, workdir, component_id, views,
                                         self.oneclick_profile.get(), settings, reference_records,
-                                        geometry_source, front_axis)
+                                        geometry_source, front_axis, neural_checks)
+
+    def _review_neural_anatomy(self):
+        dialog = tk.Toplevel(self)
+        dialog.title("Revisión anatómica para AutoRig")
+        dialog.transient(self)
+        dialog.grab_set()
+        ttk.Label(dialog, text="Marca solo lo que puedas confirmar en la vista previa.",
+                  padding=12).pack(anchor="w")
+        checks = {key: tk.BooleanVar(master=dialog, value=False) for key in REVIEW_LABELS}
+        result = []
+        for key, label in REVIEW_LABELS.items():
+            ttk.Checkbutton(dialog, text=label, variable=checks[key]).pack(anchor="w", padx=12, pady=4)
+
+        def checked():
+            proceed.state(["!disabled"] if all(check.get() for check in checks.values()) else ["disabled"])
+
+        def accept():
+            result.append({key: check.get() for key, check in checks.items()})
+            dialog.destroy()
+
+        buttons = ttk.Frame(dialog, padding=12)
+        buttons.pack(fill="x")
+        ttk.Button(buttons, text="Volver a revisión", command=dialog.destroy).pack(side="right")
+        proceed = ttk.Button(buttons, text="Confirmar para AutoRig", command=accept)
+        proceed.pack(side="right", padx=8)
+        for check in checks.values():
+            check.trace_add("write", lambda *_: checked())
+        checked()
+        self.wait_window(dialog)
+        return result[0] if result else None
 
     def _run_oneclick_mesh_project(self, source, folder, component_id, views, profile, settings,
-                                   reference_records, geometry_source="reviewed_mesh", front_axis=1):
+                                   reference_records, geometry_source="reviewed_mesh", front_axis=1, neural_checks=None):
         self.cancel_event = cancelled = threading.Event()
         self.generation_active = True
         self.generate_button.state(["disabled"])
@@ -1287,6 +1323,7 @@ class AethryxStudio(tk.Tk):
                     reference_records=reference_records,
                     geometry_source=geometry_source,
                     front_axis=front_axis,
+                    neural_checks=neural_checks,
                     **settings,
                 )
             except OneClickCancelled:
@@ -2000,6 +2037,17 @@ class AethryxStudio(tk.Tk):
             return
         if not self.current_model_path or not os.path.isfile(self.current_model_path):
             messagebox.showinfo("AutoRig", "Importa o genera una malla GLB primero.")
+            return
+        current_neural = (self.anatomy_setup or {}).get("geometry_source") == "charactergen"
+        if not current_neural and self.component_jobs is not None:
+            current_neural = any(
+                row["parameters"].get("engine") == "charactergen" and row["result"]
+                and self._same_path(row["result"], self.current_model_path)
+                for row in self.component_jobs.entries()
+            )
+        if current_neural:
+            messagebox.showinfo("AutoRig", "Abre la cola y prepara el candidato CharacterGen con la revisión anatómica.",
+                                parent=self)
             return
 
         analysis = split_disconnected_components(self.current_model_path)
