@@ -8,7 +8,6 @@ import sys
 import tempfile
 import threading
 import tkinter as tk
-import traceback
 from uuid import uuid4
 from collections import deque
 from queue import Empty, Queue
@@ -209,12 +208,6 @@ class AethryxStudio(tk.Tk):
 
         if os.path.isfile(self.output_path.get()):
             self.load_model(self.output_path.get())
-
-    def report_callback_exception(self, exc, value, tb):
-        details = "".join(traceback.format_exception(exc, value, tb)).strip()
-        self.status.set("Error en la interfaz")
-        self.append_log(details)
-        messagebox.showerror("Error en la interfaz", f"{exc.__name__}: {value}")
 
     def _configure_styles(self):
         style = ttk.Style(self)
@@ -963,9 +956,11 @@ class AethryxStudio(tk.Tk):
         try:
             setup = json.loads((folder / "referencias.json").read_text(encoding="utf-8"))
             setup["profile_selection"] = self.oneclick_profile.get()
-            setup["multiview_reconstruction"] = len(setup.get("views", {})) > 1
+            calibrated_views = len(setup.get("views", {}))
+            setup["geometry_source"] = "fitted_template"
+            setup["multiview_reconstruction"] = False
             setup["reference_processing"] = (
-                "reconstruction_from_calibrated_views" if setup["multiview_reconstruction"]
+                "template_fit_from_calibrated_views" if calibrated_views > 1
                 else "single_front_crop"
             )
             save_project(project, image=image, model=model, output=folder / "avatar-articulado.glb",
@@ -2476,7 +2471,7 @@ class AethryxStudio(tk.Tk):
             except OSError as exc:
                 messagebox.showerror("Cierre registrado", str(exc), parent=self)
 
-    def report_callback_exception(self, exc_type, value, traceback):
+    def report_callback_exception(self, exc_type, value, tb):
         finding = classify_worker_error(str(value))
         self.last_worker_finding = finding
         self.last_failure_stage = "general"
@@ -2671,7 +2666,7 @@ class AethryxStudio(tk.Tk):
             return
         answer = simpledialog.askstring(
             "Perfil de recursos",
-            "Escribe eco, equilibrado, rendimiento, personalizado o predeterminado.",
+            "Escribe " + ", ".join(RESOURCE_PRESETS) + ", personalizado o predeterminado.",
             parent=self,
         )
         if answer is None:

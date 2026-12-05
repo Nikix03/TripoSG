@@ -70,24 +70,61 @@ def inspect_avatar_glb(path):
     errors = []
     skin = (doc.get("skins") or [{}])[0]
     joints = skin.get("joints", [])
+    valid_joints = [index for index in joints if type(index) is int and 0 <= index < len(nodes)]
+    if len(valid_joints) != len(joints) or len(set(valid_joints)) != len(joints):
+        errors.append("El skin contiene índices de articulaciones inválidos o duplicados.")
+    joint_names = [nodes[index].get("name") for index in valid_joints]
+    names = [name for name in joint_names if isinstance(name, str) and name.strip()]
+    if len(names) != len(joint_names):
+        errors.append("Hay articulaciones sin nombre.")
+    if len(set(names)) != len(names):
+        errors.append("El skin contiene nombres de articulaciones duplicados.")
+    parents = {}
+    for parent, node in enumerate(nodes):
+        for child in node.get("children", []):
+            parents.setdefault(child, []).append(parent)
+    for joint in valid_joints:
+        visited = set()
+        current = joint
+        while current not in visited and len(parents.get(current, ())) == 1:
+            visited.add(current)
+            current = parents[current][0]
+        if current in visited or len(parents.get(current, ())) > 1:
+            errors.append("La jerarquía del skin contiene un ciclo o un nodo con varios padres.")
+            break
     required = {"Hips", "Spine", "Chest", "Neck", "Head"}
     required.update(side + part for side in ("Left", "Right") for part in (
         "UpperArm", "LowerArm", "Hand", "UpperLeg", "LowerLeg", "Foot",
     ))
-    names = {nodes[index].get("name") for index in joints if type(index) is int and 0 <= index < len(nodes)}
-    missing = sorted(required - names)
+    missing = sorted(required - set(names))
     if missing:
         errors.append("Faltan huesos humanoides: " + ", ".join(missing))
     inverse = skin.get("inverseBindMatrices")
-    if inverse is None or not 0 <= inverse < len(doc["accessors"]):
+    if type(inverse) is not int or not 0 <= inverse < len(doc.get("accessors", [])):
         errors.append("No hay matrices inversas de enlace.")
     else:
         bind = doc["accessors"][inverse]
-        if bind.get("type") != "MAT4" or bind.get("count") != len(joints):
+        if (bind.get("type") != "MAT4" or bind.get("count") != len(joints)
+                or bind.get("componentType") != 5126):
             errors.append("Las matrices inversas no corresponden al esqueleto.")
+        elif not np.isfinite(_packed(buffers, inverse, "<f4", 16)).all():
+            errors.append("Las matrices inversas contienen valores no finitos.")
     triangles, skinned, material_slots = 0, 0, 0
     uv_primitives = 0
     face_targets = set()
+    materials = doc.get("materials", [])
+    texture_channels = {
+        "base_color": ("pbrMetallicRoughness", "baseColorTexture"),
+        "metallic_roughness": ("pbrMetallicRoughness", "metallicRoughnessTexture"),
+        "normal": (None, "normalTexture"),
+        "emission": (None, "emissiveTexture"),
+        "occlusion": (None, "occlusionTexture"),
+    }
+    maps = [
+        {name for name, (group, field) in texture_channels.items()
+         if (material.get(group, {}) if group else material).get(field)}
+        for material in materials
+    ]
     for node in nodes:
         if "mesh" not in node:
             continue
@@ -108,10 +145,9 @@ def inspect_avatar_glb(path):
                 else:
                     uv_primitives += 1
             material_index = primitive.get("material")
-            if material_index is not None and 0 <= material_index < len(doc.get("materials", [])):
-                pbr = doc["materials"][material_index].get("pbrMetallicRoughness", {})
-                if pbr.get("baseColorTexture") and "TEXCOORD_0" not in attributes:
-                    errors.append(f"El mapa Base Color de {name} no tiene coordenadas UV.")
+            if (material_index is not None and 0 <= material_index < len(maps)
+                    and maps[material_index] and "TEXCOORD_0" not in attributes):
+                errors.append(f"Los mapas de {name} no tienen coordenadas UV.")
             if primitive.get("mode", 4) == 4:
                 triangles += doc["accessors"][primitive["indices"]]["count"] // 3 if "indices" in primitive else count // 3
             for channel, dtype, component in (("JOINTS_0", "<u2", 5123), ("WEIGHTS_0", "<f4", 5126)):
@@ -142,10 +178,8 @@ def inspect_avatar_glb(path):
         "valid_native_glb": not errors and bool(skinned), "errors": errors,
         "joints": len(joints), "skinned_nodes": skinned, "triangles": triangles,
         "skinned_material_slots": material_slots,
-        "base_color_materials": sum(
-            bool(material.get("pbrMetallicRoughness", {}).get("baseColorTexture"))
-            for material in doc.get("materials", [])
-        ),
+        "base_color_materials": sum("base_color" in channels for channels in maps),
+        "material_map_counts": {name: sum(name in channels for channels in maps) for name in texture_channels},
         "images": len(doc.get("images", [])),
         "uv_primitives": uv_primitives,
         "pc_geometry_targets": {"triangles": triangles <= 70000, "skinned_nodes": skinned <= 8,

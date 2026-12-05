@@ -27,7 +27,7 @@ namespace Nikix.Aethryx
         [Serializable] class MaterialDef { public Pbr pbrMetallicRoughness; public string alphaMode;
             public float alphaCutoff = .5f; public float[] emissiveFactor;
             public TextureInfo emissiveTexture; public NormalInfo normalTexture; }
-        [Serializable] class Pbr { public float[] baseColorFactor; public TextureInfo baseColorTexture;
+        [Serializable] class Pbr { public float[] baseColorFactor; public TextureInfo baseColorTexture, metallicRoughnessTexture;
             public float roughnessFactor = 1f, metallicFactor = 1f; }
         [Serializable] class TextureInfo { public int index; }
         [Serializable] class NormalInfo : TextureInfo { public float scale = 1f; }
@@ -339,6 +339,13 @@ namespace Nikix.Aethryx
                         pbr.baseColorFactor[2], pbr.baseColorFactor[3]);
                 material.SetFloat("_Metallic", pbr.metallicFactor);
                 material.SetFloat("_Glossiness", 1 - pbr.roughnessFactor);
+                if (pbr.metallicRoughnessTexture != null)
+                {
+                    var surface = BuildMetallicGlossTexture(file, pbr, folder + "/surface-" + index);
+                    material.SetTexture("_MetallicGlossMap", surface);
+                    material.SetFloat("_GlossMapScale", 1);
+                    material.EnableKeyword("_METALLICGLOSSMAP");
+                }
                 if (pbr.baseColorTexture != null)
                 {
                     material.mainTexture = BuildTexture(file, pbr.baseColorTexture, folder + "/color-" + index);
@@ -384,6 +391,33 @@ namespace Nikix.Aethryx
                 return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
             }
             finally { UnityEngine.Object.DestroyImmediate(texture); }
+        }
+
+        static Texture2D BuildMetallicGlossTexture(Binary file, Pbr pbr, string path)
+        {
+            var texture = new Texture2D(2, 2, TextureFormat.RGBA32, true, true);
+            try
+            {
+                var info = pbr.metallicRoughnessTexture;
+                if (!ImageConversion.LoadImage(texture, file.Image(file.Data.textures[info.index].source)))
+                    throw new InvalidDataException("No se pudo decodificar el mapa Metallic/Roughness GLB.");
+                var pixels = texture.GetPixels32();
+                for (int i = 0; i < pixels.Length; i++)
+                {
+                    byte metal = (byte)Mathf.RoundToInt(Mathf.Clamp01(pixels[i].b / 255f * pbr.metallicFactor) * 255);
+                    byte smooth = (byte)Mathf.RoundToInt((1 - Mathf.Clamp01(pixels[i].g / 255f * pbr.roughnessFactor)) * 255);
+                    pixels[i] = new Color32(metal, metal, metal, smooth);
+                }
+                texture.SetPixels32(pixels);
+                texture.Apply(true);
+                AssetDatabase.CreateAsset(texture, path + ".asset");
+                return texture;
+            }
+            catch
+            {
+                UnityEngine.Object.DestroyImmediate(texture);
+                throw;
+            }
         }
 
         static Texture2D BuildTexture(Binary file, TextureInfo info, string path)

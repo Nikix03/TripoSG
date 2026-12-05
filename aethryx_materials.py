@@ -341,7 +341,8 @@ def bake_reference_basecolor(mesh, views, *, projections=None, resolution=1024, 
     pbr.name = pbr.name or "AETHRYX Base Color"
     pbr.baseColorFactor = [255, 255, 255, 255]
     pbr.baseColorTexture = canvas.convert("RGB")
-    pbr.metallicFactor = 0.0
+    if pbr.metallicFactor is None:
+        pbr.metallicFactor = 0.0
     pbr.roughnessFactor = 0.72 if pbr.roughnessFactor is None else pbr.roughnessFactor
     atlas_mesh.visual = TextureVisuals(uv=atlas_uv, material=pbr)
     atlas_mesh.metadata["aethryx_uv_projection"] = "xatlas"

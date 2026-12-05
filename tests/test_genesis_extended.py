@@ -213,6 +213,14 @@ class GenesisExtendedTests(unittest.TestCase):
             self.assertTrue(report["valid_native_glb"])
             self.assertEqual(report["visemes"], 15)
             self.assertGreater(report["sample_body_displacement"], .05)
+            bad_hierarchy = _GlbBuffers(path.read_bytes())
+            joints = bad_hierarchy.document["skins"][0]["joints"]
+            joints[-1] = joints[0]
+            corrupt_joints = Path(tmp) / "bad-joints.glb"
+            corrupt_joints.write_bytes(bad_hierarchy.encode())
+            joint_report = inspect_avatar_glb(corrupt_joints)
+            self.assertFalse(joint_report["valid_native_glb"])
+            self.assertTrue(any("duplicados" in error for error in joint_report["errors"]))
             glb.binary[view["byteOffset"]:view["byteOffset"] + 16] = b"\0" * 16
             corrupt = Path(tmp) / "bad.glb"
             corrupt.write_bytes(glb.encode())

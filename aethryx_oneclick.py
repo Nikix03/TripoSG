@@ -111,8 +111,9 @@ def create_mesh_project(source, destination, component_id, reference_views, prof
             "profile_selection": profile,
             "source_component": component_id,
             "source_geometry_classification": "topological-only",
+            "geometry_source": "reviewed_mesh",
             "multiview_reconstruction": False,
-            "reference_processing": "front projection for color; other views retained, not used for reconstruction",
+            "reference_processing": "reference_projection_for_base_color",
         },
     )
     return {

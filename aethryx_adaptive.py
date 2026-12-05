@@ -289,6 +289,9 @@ RESOURCE_PRESETS = {
     "eco": ResourcePolicy(4, 1.5, 2, 3),
     "equilibrado": ResourcePolicy(8, 1, 4, 4),
     "rendimiento": ResourcePolicy(12, 1, 8, 4),
+    "6 gib": ResourcePolicy(6, 1, 4, 4),
+    "16 gib": ResourcePolicy(16, 1, 8, 4),
+    "24 gib": ResourcePolicy(24, 1, 8, 4),
 }
 
 

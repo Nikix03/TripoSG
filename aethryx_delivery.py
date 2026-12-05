@@ -314,6 +314,8 @@ def build_reviewed_delivery(project, folder, *, profile="Studio Quality", on_sta
                  hidden_components=hidden)
     (output / "procedencia.json").write_text(json.dumps({
         "geometry": "saved_modular_project" if source.get("model") else "reviewed_genesis_reconstruction",
+        "geometry_source": data.get("geometry_source", "legacy_saved_mesh" if source.get("model") else "fitted_template"),
+        "reference_processing": data.get("reference_processing", "legacy_unspecified"),
         "anatomy_observations": list(data["views"]),
         "anchor_evidence": {
             name: {"sources": view.get("landmark_sources", {}),
