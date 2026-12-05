@@ -747,3 +747,10 @@ El Studio incorpora el recorrido mínimo Genesis AutoRig: selección manual de c
 - Se preservaron las UV durante la clasificación topológica de mallas CharacterGen. La preparación puede orientar la copia a +Z con confirmación y conserva la procedencia. Se inhibieron los morphs faciales de plantilla en el rig de mallas neuronales.
 - El GLB de revisión derivado del OBJ de First Life conserva 201.644 caras, UV y albedo, con 34 componentes y el principal cerrado. El rostro, dedos e identidad no pasan todavía la revisión artística. Niki no se riggeó ni se importó a Unity. [Informe de Unification](AETHRYX_UNIFICATION_REPORT.md)
 - Suite de la continuación: 207 pruebas aprobadas y arranque Tk correcto. Checkpoint de código `deae807`.
+
+## Genesis Convergence · 5 de diciembre
+
+- La lámina de seis etapas sitúa el cambio de identidad y ojos en la síntesis multivista y la mayor pérdida de detalle en 3D. El worker privado conserva alfa proporcionado por la referencia. La copia OneClick preservó las 201.644 caras, cobertura UV y píxeles de albedo.
+- Se separó la aceptación de cola de la revisión anatómica. La entrega exige confirmaciones manuales asociadas al SHA-256 del GLB editable. No se autorizó el rig de Niki. KIRIA puede explicar la revisión pendiente.
+- Suite final 207 aprobadas en 161,706 s y arranque de Studio desde fuentes. [Informe de Convergence](AETHRYX_CONVERGENCE_REPORT.md)
+- Build privado Convergence actualizado. Arranque con PATH mínimo y datos aislados, código 0. Se preservó el EXE de Unification.

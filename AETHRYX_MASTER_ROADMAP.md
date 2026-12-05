@@ -157,3 +157,9 @@ Forge produjo un build onedir privado y este arrancó con PATH mínimo y datos a
 ### Seguimiento de mallas neuronales
 
 La preparación reconoce costuras UV como continuidad topológica sin eliminar sus coordenadas. CharacterGen puede proporcionar un GLB de revisión sin suavizar. En First Life, el derivado retuvo 201.644 caras y textura y mostró 34 componentes, con el principal cerrado. El componente principal del GLB suavizado permanece abierto. La revisión visual aún impide promover el resultado a un cuerpo confirmado. Las exportaciones de rigs CharacterGen omiten expresiones y visemas estimados, a la espera de evidencia facial específica. [Informe y resultados](AETHRYX_UNIFICATION_REPORT.md)
+
+### Convergence · puerta anatómica para CharacterGen
+
+Studio coteja confirmaciones anatómicas con la huella del derivado editable antes de preparar rig. La evidencia de Niki sitúa parte del problema en las vistas sintéticas y más pérdida de rostro y dedos en 3D. Se preservaron malla y albedo en la copia OneClick, que permanece en revisión. El siguiente hito requiere vistas candidatas adecuadas o una reconstrucción que supere la revisión de rostro, manos y superficies fusionadas. [Informe y artefactos](AETHRYX_CONVERGENCE_REPORT.md)
+
+Forge produjo el build privado Convergence y pasó el arranque aislado. El EXE anterior sigue disponible. El piloto en Windows limpio y la aprobación para distribuir permanecen separados. [Build e instrucciones](AETHRYX_CONVERGENCE_REPORT.md)
