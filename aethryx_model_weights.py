@@ -1,7 +1,10 @@
 """Resolve and optionally download model weights with explicit user authorization."""
 
+from hashlib import sha256
+import json
 import os
 from pathlib import Path
+import re
 
 from aethryx_runtime import find_model, heavy_resources_root
 
@@ -26,6 +29,35 @@ _WEIGHTS = {
 
 class ModelWeightsError(RuntimeError):
     """A model path is invalid, weights are missing, or an authorized download failed."""
+
+
+def verify_model_manifest(root, manifest):
+    """Verify a pinned local inventory without invoking a model loader or downloader."""
+    root = Path(root).resolve()
+    with Path(manifest).open(encoding="utf-8-sig") as stream:
+        document = json.load(stream)
+    files = document.get("files") if isinstance(document, dict) else None
+    if not isinstance(files, dict) or not files:
+        raise ValueError("El manifiesto debe declarar al menos un archivo con SHA-256.")
+    results = {}
+    for relative, expected in files.items():
+        location = Path(relative)
+        if (location.is_absolute() or location.anchor or ".." in location.parts
+                or not isinstance(expected, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", expected)):
+            raise ValueError("Ruta relativa o SHA-256 inválido en el manifiesto.")
+        path = (root / location).resolve()
+        if not path.is_relative_to(root):
+            raise ValueError("Un archivo del manifiesto apunta fuera del directorio de modelos.")
+        digest = sha256()
+        try:
+            with path.open("rb") as stream:
+                for block in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(block)
+        except FileNotFoundError:
+            results[relative] = "missing"
+            continue
+        results[relative] = "verified" if digest.hexdigest() == expected.lower() else "hash_mismatch"
+    return results
 
 
 def resolve_model_weights(name):

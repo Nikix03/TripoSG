@@ -368,9 +368,21 @@ namespace Nikix.Aethryx
             }
             if (def.alphaMode == "MASK")
             {
+                material.SetOverrideTag("RenderType", "TransparentCutout");
+                material.SetFloat("_Mode", 1);
                 material.EnableKeyword("_ALPHATEST_ON");
                 material.SetFloat("_Cutoff", def.alphaCutoff);
                 material.renderQueue = (int)RenderQueue.AlphaTest;
+            }
+            else if (def.alphaMode == "BLEND")
+            {
+                material.SetOverrideTag("RenderType", "Transparent");
+                material.SetFloat("_Mode", 2);
+                material.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+                material.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+                material.SetInt("_ZWrite", 0);
+                material.EnableKeyword("_ALPHABLEND_ON");
+                material.renderQueue = (int)RenderQueue.Transparent;
             }
             AssetDatabase.CreateAsset(material, folder + "/pbr-" + index + ".mat");
             return material;

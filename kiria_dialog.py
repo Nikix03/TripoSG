@@ -3,8 +3,10 @@
 from dataclasses import dataclass
 import json
 import math
+from pathlib import Path
 from queue import Empty, Queue
 import re
+import sqlite3
 from threading import Event, Thread
 from tkinter import filedialog, messagebox, ttk
 import tkinter as tk
@@ -17,7 +19,9 @@ from aethryx_modular import (BODY, EYES, ModularAvatar, apply_material, clear_ha
                             fit_garment_with_clearance, fit_sleeves, recolor_iris, write_new_glb)
 from aethryx_ollama import LOCAL_ACTIONS, OllamaProvider
 from aethryx_kiria_local import generate_local, local_ready
+from aethryx_kiria_memory import KiriaMemory
 from aethryx_rig import PosePreview, hair_clearance_bodies
+from aethryx_runtime import user_data_root
 from aethryx_tools import answer_local_question, execute_tool, tool_catalog
 
 
@@ -173,6 +177,7 @@ class KiriaDialog(tk.Toplevel):
         self.local_cancel = Event()
         self.local_enabled = tk.BooleanVar(value=False)
         self.keep_local_history = tk.BooleanVar(value=False)
+        self.save_local_turns = tk.BooleanVar(value=False)
         self.local_state = tk.StringVar(value="CPU · Desactivado" if local_ready() else "CPU · Modelo no disponible")
         self.protocol("WM_DELETE_WINDOW", self.close)
         names = [tool["name"] for tool in tool_catalog() if tool["available"]]
@@ -223,6 +228,11 @@ class KiriaDialog(tk.Toplevel):
         ttk.Button(local, text="Conversar", command=self.converse_local).pack(side="left", padx=6)
         ttk.Button(local, text="Cancelar", command=self.local_cancel.set).pack(side="left")
         ttk.Label(local, textvariable=self.local_state).pack(side="right")
+        privacy = ttk.Frame(self, padding=8)
+        privacy.pack(fill="x")
+        ttk.Checkbutton(privacy, text="Guardar nuevos turnos CPU en este equipo",
+                        variable=self.save_local_turns).pack(side="left")
+        ttk.Button(privacy, text="Memoria local…", command=self._open_memory).pack(side="left", padx=8)
         log = ttk.Frame(self, padding=8)
         log.pack(fill="both", expand=True)
         self.output = tk.Text(log, wrap="word", bg="#11141b", fg="#eef1f7", state="disabled")
@@ -255,6 +265,78 @@ class KiriaDialog(tk.Toplevel):
         self.output.delete("1.0", "end")
         self.output.configure(state="disabled")
 
+    def _open_memory(self):
+        try:
+            memory = KiriaMemory(user_data_root() / "KIRIA" / "memory.sqlite3")
+            rows = memory.entries()
+        except (OSError, sqlite3.Error):
+            messagebox.showerror("Memoria local", "No se pudo abrir el historial local.", parent=self)
+            return
+        window = tk.Toplevel(self)
+        window.title("KIRIA · Memoria local")
+        window.transient(self)
+        listing = tk.Listbox(window, width=64, height=12)
+        listing.pack(fill="both", expand=True, padx=8, pady=8)
+        buttons = ttk.Frame(window, padding=8)
+        buttons.pack(fill="x")
+
+        def refresh():
+            rows[:] = memory.entries()
+            listing.delete(0, "end")
+            for _, question, _ in rows:
+                listing.insert("end", question.replace("\n", " ")[:85])
+
+        def selected():
+            index = listing.curselection()
+            return rows[index[0]] if index else None
+
+        def read():
+            if turn := selected():
+                messagebox.showinfo("Turno guardado", f"{turn[1]}\n\n{turn[2]}", parent=window)
+
+        def remove():
+            if (turn := selected()) and messagebox.askyesno("Memoria local", "¿Eliminar este turno?",
+                                                           parent=window):
+                try:
+                    memory.delete([turn[0]])
+                    refresh()
+                except sqlite3.Error:
+                    messagebox.showerror("Memoria local", "No se pudo eliminar el turno.", parent=window)
+
+        def use_context():
+            if turn := selected():
+                self.keep_local_history.set(True)
+                self.local_history.append((turn[1], turn[2]))
+                del self.local_history[:-2]
+                window.destroy()
+
+        def exchange(importing):
+            chooser = filedialog.askopenfilename if importing else filedialog.asksaveasfilename
+            options = {} if importing else {"defaultextension": ".json"}
+            filename = chooser(parent=window, filetypes=[("JSON", "*.json")], **options)
+            if not filename:
+                return
+            try:
+                path = Path(filename)
+                if importing:
+                    with path.open("rb") as stream:
+                        data = stream.read(5_000_001)
+                    if len(data) > 5_000_000:
+                        raise ValueError("El historial supera el tamaño máximo de importación.")
+                    memory.import_turns(json.loads(data))
+                    refresh()
+                else:
+                    data = [{"question": question, "answer": answer}
+                            for _, question, answer in reversed(rows)]
+                    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+            except (OSError, sqlite3.Error, ValueError) as exc:
+                messagebox.showerror("Memoria local", str(exc), parent=window)
+
+        for label, command in (("Leer", read), ("Añadir al contexto", use_context), ("Eliminar", remove),
+                               ("Importar", lambda: exchange(True)), ("Exportar", lambda: exchange(False))):
+            ttk.Button(buttons, text=label, command=command).pack(side="left", padx=4)
+        refresh()
+
     def converse_local(self):
         if self.busy or not (question := self.prompt.get().strip()):
             return
@@ -266,6 +348,7 @@ class KiriaDialog(tk.Toplevel):
         self.local_state.set("CPU · Cargando o generando…")
         self._log("Consulta para conversación CPU", question)
         history = tuple(self.local_history)
+        save_turn = self.save_local_turns.get()
 
         def operation():
             evidence = answer_local_question(question, self.context)
@@ -282,6 +365,12 @@ class KiriaDialog(tk.Toplevel):
             if evidence.get("action"):
                 self._log("Recomendación", evidence["action"])
             self._log("Conversación CPU · interpretación del modelo", response["text"])
+            if save_turn and self.save_local_turns.get():
+                try:
+                    memory = KiriaMemory(user_data_root() / "KIRIA" / "memory.sqlite3")
+                    memory.append(question, response["text"])
+                except (OSError, sqlite3.Error, ValueError):
+                    self._log("Memoria local", "El turno no se pudo guardar.")
             if self.keep_local_history.get():
                 self.local_history.append((question, response["text"]))
                 del self.local_history[:-2]

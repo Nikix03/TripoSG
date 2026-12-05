@@ -1,6 +1,7 @@
 """Diagnose the existing AETHRYX environment without installing packages."""
 
 from dataclasses import asdict
+import argparse
 from importlib.util import find_spec
 import json
 import os
@@ -122,8 +123,21 @@ def studio_environment():
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--probe-inference", action="store_true")
+    parser.add_argument("--verify-assets", nargs=2, metavar=("ROOT", "MANIFEST"))
+    arguments = parser.parse_args()
     state = studio_environment()
-    if "--probe-inference" in sys.argv[1:]:
+    if arguments.probe_inference:
         state["inference"] = probe_inference()
+    assets_ok = True
+    if arguments.verify_assets:
+        from aethryx_model_weights import verify_model_manifest
+        try:
+            state["asset_integrity"] = verify_model_manifest(*arguments.verify_assets)
+            assets_ok = all(result == "verified" for result in state["asset_integrity"].values())
+        except (OSError, ValueError, RuntimeError) as exc:
+            state["asset_integrity"] = {"error": str(exc)}
+            assets_ok = False
     print(json.dumps(state, ensure_ascii=False, indent=2))
-    raise SystemExit(0 if state["launchable"] else 1)
+    raise SystemExit(0 if state["launchable"] and assets_ok else 1)

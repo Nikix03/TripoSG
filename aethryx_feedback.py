@@ -47,7 +47,10 @@ def diagnostic_summary(code):
 
 def classify_worker_error(message):
     text = message.casefold()
-    if "cuda out of memory" in text or "cudamemoryerror" in text:
+    if any(fragment in text for fragment in (
+        "cuda out of memory", "cudamemoryerror", "cuda error: out of memory",
+        "cuda_error_out_of_memory",
+    )):
         return "cuda_memory"
     if "aplazado por memoria ram" in text:
         return "ram_admission"
