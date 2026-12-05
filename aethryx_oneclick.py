@@ -19,7 +19,7 @@ class OneClickCancelled(Exception):
 
 def create_mesh_project(source, destination, component_id, reference_views, profile, *,
                         steps=50, faces=-1, seed=42, guidance=7.0, cancelled=None, on_stage=None,
-                        reference_records=None):
+                        reference_records=None, geometry_source="reviewed_mesh"):
     """Create an editable .aeth project without dropping unselected components."""
     def stage(index, label):
         if cancelled is not None and cancelled.is_set():
@@ -111,7 +111,7 @@ def create_mesh_project(source, destination, component_id, reference_views, prof
             "profile_selection": profile,
             "source_component": component_id,
             "source_geometry_classification": "topological-only",
-            "geometry_source": "reviewed_mesh",
+            "geometry_source": geometry_source,
             "multiview_reconstruction": False,
             "reference_processing": "reference_projection_for_base_color",
         },

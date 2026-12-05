@@ -49,6 +49,15 @@ class JobsDialog(tk.Toplevel):
         ):
             ttk.Button(actions, text=label, command=lambda operation=action: self.perform(operation)).pack(side="left")
         self.refresh()
+        self.prepare_neural_button = ttk.Button(self, text="Preparar CharacterGen aceptado para Unity…",
+                                               command=lambda: self.perform(self.prepare_neural))
+        self.prepare_neural_button.pack(anchor="w", padx=8, pady=(0, 8))
+
+    def prepare_neural(self):
+        row = self.selected()
+        if (row and row["status"] == "accepted" and row["result"]
+                and row["parameters"].get("engine") == "charactergen" and self.studio._workspace_available()):
+            self.studio._oneclick_mesh_avatar(row["result"], geometry_source="charactergen")
 
     def perform(self, operation):
         try:
@@ -83,6 +92,10 @@ class JobsDialog(tk.Toplevel):
             summary = f"Entrega de avatar · {Path(params['source']).name}"
         elif engine == "blender":
             summary = f"Blender · {Path(params['source']).name} → {Path(params['output']).suffix.upper()}"
+        elif engine == "charactergen":
+            source = ("GLB existente" if params.get("existing_mesh")
+                      else f"{len(params['inputs'])} referencia(s)")
+            summary = f"CharacterGen privado · {source} · recuperación por etapas"
         else:
             summary = f"{engine} · {Path(params['image']).name} · semilla {params['settings']['seed']}"
         result = f"\n{Path(row['result']).name}" if row["result"] else ""

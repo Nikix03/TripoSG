@@ -413,7 +413,10 @@ def execute_tool(name, inputs, project_context=None, write_allowed=False):
         if name == "get_component_job_counts":
             counts = context.get("component_job_counts")
             if isinstance(counts, dict):
-                return {"status": "available", "counts": counts}
+                result = {"status": "available", "counts": counts}
+                if isinstance(context.get("charactergen_job_counts"), dict):
+                    result["charactergen"] = context["charactergen_job_counts"]
+                return result
             return {"status": "unavailable", "reason": "La cola local aún no está disponible."}
         if name == "get_generation_preferences":
             config = context.get("generation_preferences")

@@ -63,6 +63,7 @@ from aethryx_avatar import (
     transform_scene_object,
 )
 from aethryx_oneclick import OneClickCancelled, create_mesh_project
+from aethryx_charactergen import CharacterGenCancelled, fingerprint, run_character_gen
 from aethryx_rig import PosePreview, demo_rotations, export_rigged_avatar
 from aethryx_bridge import inspect_avatar_glb
 
@@ -974,6 +975,18 @@ class AethryxStudio(tk.Tk):
     def generate_avatar_unity(self):
         if not self._workspace_available():
             return
+        neural = messagebox.askyesnocancel(
+            "Generar avatar para Unity",
+            "¿Reconstruir con CharacterGen privado?\n\n"
+            "Sí: reconstruir y revisar la malla antes de preparar Unity.\n"
+            "No: elegir el asistente de plantilla o una malla existente.",
+            parent=self,
+        )
+        if neural is None:
+            return
+        if neural:
+            self._queue_character_gen()
+            return
         references = messagebox.askyesnocancel(
             "AETHRYX Genesis OneClick",
             "¿Generar desde una imagen/hoja o referencias frontal, lateral y posterior?\n\n"
@@ -987,6 +1000,112 @@ class AethryxStudio(tk.Tk):
             self.create_avatar_from_image()
         else:
             self._oneclick_mesh_avatar()
+
+    def _queue_character_gen(self):
+        mode = simpledialog.askstring(
+            "CharacterGen privado", "Escribe imagen, hoja, cuatro vistas o resultado GLB.", parent=self,
+            initialvalue="imagen",
+        )
+        if mode is None:
+            return
+        mode = mode.strip().casefold()
+        if mode == "resultado glb":
+            path = filedialog.askopenfilename(title="GLB producido por CharacterGen", parent=self,
+                                              filetypes=[("GLB", "*.glb")])
+            if not path:
+                return
+            try:
+                path = str(Path(path).resolve())
+                self._register_character_gen({"engine": "charactergen", "existing_mesh": path,
+                                              "hashes": [fingerprint(path)]})
+            except (OSError, ValueError, sqlite3.Error) as exc:
+                messagebox.showerror("CharacterGen", str(exc), parent=self)
+            return
+        labels = {"imagen": ("imagen",), "hoja": ("hoja",),
+                  "cuatro vistas": ("derecha", "espalda", "izquierda", "frente")}
+        if mode not in labels:
+            messagebox.showerror("CharacterGen", "Selecciona imagen, hoja o cuatro vistas.", parent=self)
+            return
+        inputs = []
+        for label in labels[mode]:
+            path = filedialog.askopenfilename(title=f"CharacterGen · {label}", parent=self,
+                                              filetypes=[("Imágenes", "*.png *.jpg *.jpeg *.webp *.bmp")])
+            if not path:
+                return
+            inputs.append(str(Path(path).resolve()))
+        try:
+            if mode == "hoja":
+                regions = self._review_character_sheet(inputs[0])
+                if regions is None:
+                    return
+                primary = next(region for region in regions if region.get("primary"))
+                inputs[0] = self._save_genesis_reference_crop(inputs[0], primary)
+            if len(set(inputs)) != len(inputs):
+                raise ValueError("Selecciona cuatro archivos de vista distintos.")
+            if not messagebox.askyesno("CharacterGen privado",
+                                       "¿Ejecutar el motor offline en este equipo?\n\n" +
+                                       "\n".join(f"{label}: {Path(path).name}"
+                                                 for label, path in zip(labels[mode], inputs)), parent=self):
+                return
+            settings = {"steps": self.steps.get(), "seed": self.seed.get()}
+            validate_settings(**settings, faces=-1, guidance=5)
+            data = {"engine": "charactergen", "inputs": inputs, "settings": settings,
+                    "hashes": [fingerprint(path) for path in inputs]}
+            self._register_character_gen(data)
+        except (OSError, ValueError, sqlite3.Error, tk.TclError) as exc:
+            messagebox.showerror("CharacterGen", str(exc), parent=self)
+
+    def _register_character_gen(self, data):
+        if self.component_jobs is None:
+            self.component_jobs = ComponentJobs(generation_recovery_directory() / "components.sqlite3")
+        identifier = self.component_jobs.add("CharacterGen privado", data)
+        self._run_character_gen_job(identifier, data)
+
+    def _run_character_gen_job(self, identifier, data):
+        self.active_component_job = (identifier, self.component_jobs.start(identifier))
+        self.cancel_event = cancelled = threading.Event()
+        self.generation_active = True
+        self.generate_button.state(["disabled"])
+        self.oneclick_button.state(["disabled"])
+        self.cancel_button.state(["!disabled"])
+        self.progress.configure(mode="determinate", maximum=100, value=0)
+        folder = generation_recovery_directory() / "CharacterGen" / identifier
+        policy = self.resource_policy
+        events = Queue()
+
+        def work():
+            try:
+                result = run_character_gen(folder, data, cancelled,
+                                           lambda index, label: events.put(("stage", (index, label))), policy)
+            except CharacterGenCancelled:
+                events.put(("cancelled", None))
+            except Exception as exc:
+                events.put(("failed", str(exc)))
+            else:
+                events.put(("complete", result))
+
+        def poll():
+            try:
+                state, value = events.get_nowait()
+            except Empty:
+                self.after(100, poll)
+                return
+            if state == "stage":
+                index, label = value
+                self.progress.configure(value=50 * index)
+                self.status.set(f"{index + 1}/2 · {label}")
+                self.after(100, poll)
+            elif state == "cancelled" or cancelled.is_set():
+                self._generation_cancelled(detail="CharacterGen cancelado. Reintenta desde la cola.")
+            elif state == "failed":
+                self._generation_failed(value)
+            else:
+                self._generation_finished(value)
+                self.status.set("CharacterGen listo. Revisa la malla en la cola antes de preparar Unity.")
+                self.open_component_jobs()
+
+        threading.Thread(target=work, daemon=True).start()
+        self.after(100, poll)
 
     def _choose_autorig_component(self, components):
         dialog = tk.Toplevel(self)
@@ -1040,9 +1159,8 @@ class AethryxStudio(tk.Tk):
         self.wait_window(dialog)
         return result[0] if result else None
 
-    def _oneclick_mesh_avatar(self):
-        source = None
-        if self.current_model_path and os.path.isfile(self.current_model_path):
+    def _oneclick_mesh_avatar(self, source=None, *, geometry_source="reviewed_mesh"):
+        if source is None and self.current_model_path and os.path.isfile(self.current_model_path):
             use_current = messagebox.askyesno(
                 "Malla de entrada",
                 f"¿Usar la malla actualmente cargada?\n{self.current_model_path}",
@@ -1135,10 +1253,10 @@ class AethryxStudio(tk.Tk):
             messagebox.showerror("Parámetros", str(exc), parent=self)
             return
         self._run_oneclick_mesh_project(source, workdir, component_id, views,
-                                        self.oneclick_profile.get(), settings, reference_records)
+                                        self.oneclick_profile.get(), settings, reference_records, geometry_source)
 
     def _run_oneclick_mesh_project(self, source, folder, component_id, views, profile, settings,
-                                   reference_records):
+                                   reference_records, geometry_source="reviewed_mesh"):
         self.cancel_event = cancelled = threading.Event()
         self.generation_active = True
         self.generate_button.state(["disabled"])
@@ -1154,6 +1272,7 @@ class AethryxStudio(tk.Tk):
                     cancelled=cancelled,
                     on_stage=lambda index, label: events.put(("stage", (index, label))),
                     reference_records=reference_records,
+                    geometry_source=geometry_source,
                     **settings,
                 )
             except OneClickCancelled:
@@ -1765,15 +1884,20 @@ class AethryxStudio(tk.Tk):
     def _kiria_context(self):
         hidden_components = set(self._hidden_component_nodes())
         queue = None
+        neural_queue = None
         jobs_path = generation_recovery_directory() / "components.sqlite3"
         if jobs_path.is_file():
             try:
                 queue = {}
+                neural_queue = {}
                 for row in ComponentJobs(jobs_path).entries():
                     state = row["status"]
                     queue[state] = queue.get(state, 0) + 1
+                    if row["parameters"].get("engine") == "charactergen":
+                        neural_queue[state] = neural_queue.get(state, 0) + 1
             except (OSError, sqlite3.Error):
                 queue = None
+                neural_queue = None
         return {
             "project_id": self.project_path or "unsaved-project",
             "revision": "1",
@@ -1782,6 +1906,7 @@ class AethryxStudio(tk.Tk):
             "model": self.current_model_path,
             "image": self.image_path.get(),
             "component_job_counts": queue,
+            "charactergen_job_counts": neural_queue,
             "anatomy_setup": getattr(self, "anatomy_setup", None),
             "last_worker_finding": getattr(self, "last_worker_finding", None),
             "last_failure_stage": getattr(self, "last_failure_stage", None),
@@ -2933,6 +3058,9 @@ class AethryxStudio(tk.Tk):
         if not self._workspace_available():
             return
         data = row["parameters"]
+        if data.get("engine") == "charactergen":
+            self._run_character_gen_job(row["id"], data)
+            return
         if data.get("engine") == "delivery":
             self._run_delivery_job(row["id"], data)
             return
