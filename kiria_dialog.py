@@ -19,6 +19,7 @@ from aethryx_modular import (BODY, EYES, ModularAvatar, apply_material, clear_ha
                             fit_garment_with_clearance, fit_sleeves, recolor_iris, write_new_glb)
 from aethryx_ollama import LOCAL_ACTIONS, OllamaProvider
 from aethryx_kiria_local import generate_local, local_ready
+from aethryx_kiria_developer import TEST_TARGETS, answer_developer_question, run_developer_tests
 from aethryx_kiria_memory import KiriaMemory
 from aethryx_rig import PosePreview, hair_clearance_bodies
 from aethryx_runtime import user_data_root
@@ -233,6 +234,9 @@ class KiriaDialog(tk.Toplevel):
         ttk.Checkbutton(privacy, text="Guardar nuevos turnos CPU en este equipo",
                         variable=self.save_local_turns).pack(side="left")
         ttk.Button(privacy, text="Memoria local…", command=self._open_memory).pack(side="left", padx=8)
+        developer_button = ttk.Menubutton(privacy, text="Developer")
+        developer_button["menu"] = self._developer_menu(developer_button)
+        developer_button.pack(side="left")
         log = ttk.Frame(self, padding=8)
         log.pack(fill="both", expand=True)
         self.output = tk.Text(log, wrap="word", bg="#11141b", fg="#eef1f7", state="disabled")
@@ -509,7 +513,44 @@ class KiriaDialog(tk.Toplevel):
             if recommendation:
                 self._log("Recomendación", recommendation)
 
-        self._submit(lambda: answer_local_question(question, self.context), receive)
+        self._submit(lambda: answer_developer_question(question) or
+                     answer_local_question(question, self.context), receive)
+
+    def _developer_menu(self, parent):
+        menu = tk.Menu(parent, tearoff=False)
+        menu.add_command(label="Ejemplos de búsqueda", command=lambda: self._log(
+            "Developer", "código _admit\ndocs unity\nleer docs AETHRYX_STATUS.md 1\ndiagnóstico memoria",
+        ))
+        menu.add_command(label="Ejecutar suite local…", command=self._developer_tests)
+        menu.add_command(label="Guardar tarea…", command=lambda: self._save_developer_note("tarea"))
+        menu.add_command(label="Guardar decisión…", command=lambda: self._save_developer_note("decisión"))
+        menu.add_command(label="Ver tareas y decisiones", command=self._developer_notes)
+        return menu
+
+    def _developer_tests(self):
+        if self.busy:
+            return
+        target = simpledialog.askstring(
+            "Pruebas de KIRIA", "Ejecuta una suite local: " + ", ".join(TEST_TARGETS), parent=self,
+        )
+        if target is None:
+            return
+        self._submit(lambda: run_developer_tests(target.strip().casefold()),
+                     lambda result: self._log("Pruebas locales", json.dumps(result, ensure_ascii=False, indent=2)))
+
+    def _save_developer_note(self, kind):
+        if self.busy:
+            return
+        note = simpledialog.askstring("Registro local de KIRIA", f"Guardar {kind}", parent=self)
+        if note is not None:
+            self._submit(lambda: KiriaMemory(user_data_root() / "KIRIA" / "memory.sqlite3")
+                         .save_developer_note(kind, note), lambda _: self._log("Developer", "Nota guardada."))
+
+    def _developer_notes(self):
+        if self.busy:
+            return
+        self._submit(lambda: KiriaMemory(user_data_root() / "KIRIA" / "memory.sqlite3").developer_notes(),
+                     lambda rows: self._log("Tareas y decisiones locales", json.dumps(rows, ensure_ascii=False, indent=2)))
 
     def request_jobs(self):
         if not self.busy:

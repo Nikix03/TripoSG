@@ -1,5 +1,10 @@
 # Continuidad de AETHRYX Studio
 
+## Genesis True Avatar
+
+- Base `e4de78f69e10a69c23aa2ae9ab06ce6c80babd76`. Reutilizar las cuatro vistas históricas de Alpha con su procedencia sintética y conservar la frontal original.
+- KIRIA Developer expone consultas estáticas en Studio y pruebas explícitas desde el menú. Los comandos equivalentes están en `aethryx_kiria_developer.py`. [Informe y admisión física](AETHRYX_TRUE_AVATAR_REPORT.md)
+
 ## Genesis Awakening II · Adaptive Performance
 
 - Base publicada `e2943f0238e2a4af24ca6cd2eaec1b3c56ebd010`. Conservar el diálogo de hojas y la configuración de editor preexistentes fuera del índice.

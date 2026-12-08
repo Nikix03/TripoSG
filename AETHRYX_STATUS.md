@@ -784,3 +784,9 @@ El Studio incorpora el recorrido mínimo Genesis AutoRig: selección manual de c
 
 - Gaming, Equilibrado y Máximo rendimiento regulan la admisión según disponibilidad instantánea y permiten configurar límites. CharacterGen conserva sesiones 2D y 3D aisladas y espera con cancelación y diagnóstico cuando hay presión transitoria.
 - ISNet reutilizó la caché de OpenVINO en pruebas físicas con la referencia real. Se verificó prioridad inferior a Normal en Gaming para un proceso propio. [Mediciones, límites y próximos ensayos](AETHRYX_AWAKENING_II_REPORT.md)
+
+## Genesis True Avatar
+
+- Máximo rendimiento aplazó la inferencia con 3,37 GiB de RAM y 2.669 MiB de VRAM libres. Pasaron la verificación de archivo las cuatro perspectivas sintéticas guardadas de `nikifinal.png`.
+- KIRIA Developer incorpora navegación de fuentes rastreadas, fragmentos documentales, diagnósticos revisables, ejecución explícita de suites permitidas y memoria local de tareas y decisiones. [Informe True Avatar](AETHRYX_TRUE_AVATAR_REPORT.md)
+- Verificación de continuidad: 4 pruebas de KIRIA Developer y 223 pruebas de la suite completa pasaron; el runner aislado devolvió código 0. Pylance no encontró diagnósticos en el módulo Developer ni en la memoria.

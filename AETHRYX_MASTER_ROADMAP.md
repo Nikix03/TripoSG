@@ -181,3 +181,7 @@ La admisión CharacterGen registra sus límites y mediciones por etapa. La evide
 ### Genesis Awakening II · Adaptive Performance
 
 Los perfiles Gaming, Equilibrado y Máximo rendimiento introducen reserva y presupuesto por proceso, espera controlada y admisión sensible a presión. La preferencia NPU se comprobó con ISNet y caché física reutilizada. Sigue pendiente comparar reconstrucciones neuronales completas y comprobar fidelidad y rig sobre el mismo candidato. [Informe Awakening II](AETHRYX_AWAKENING_II_REPORT.md)
+
+### Genesis True Avatar
+
+La fase 3D se retomará con vistas sintéticas válidas cuando la admisión tenga recursos. La calidad artística, las deformaciones y la importación en Unity se evaluarán sobre la misma reconstrucción. KIRIA Developer avanza con navegación estática y pruebas explícitas mientras tanto. [Informe True Avatar](AETHRYX_TRUE_AVATAR_REPORT.md)

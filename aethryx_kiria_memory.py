@@ -22,6 +22,20 @@ class KiriaMemory:
             db.execute("""CREATE TABLE IF NOT EXISTS profile (
                 id INTEGER PRIMARY KEY CHECK (id = 1), name TEXT NOT NULL
             )""")
+            db.execute("""CREATE TABLE IF NOT EXISTS developer_notes (
+                id INTEGER PRIMARY KEY, kind TEXT NOT NULL, note TEXT NOT NULL
+            )""")
+
+    def save_developer_note(self, kind, note):
+        if (kind not in ("tarea", "decisión") or not isinstance(note, str)
+                or not note.strip() or len(note) > 500 or not note.isprintable()):
+            raise ValueError("Guarda una tarea o decisión de hasta 500 caracteres en una línea.")
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("INSERT INTO developer_notes(kind, note) VALUES (?, ?)", (kind, note.strip()))
+
+    def developer_notes(self):
+        with closing(sqlite3.connect(self.path)) as db:
+            return db.execute("SELECT id, kind, note FROM developer_notes ORDER BY id DESC LIMIT 50").fetchall()
 
     def profile_name(self):
         with closing(sqlite3.connect(self.path)) as db:
