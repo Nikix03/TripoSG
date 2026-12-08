@@ -19,3 +19,5 @@ El menú **Developer** ejecuta suites fijas al elegir `developer`, `charactergen
 Los permisos de modificación de código y operaciones Git quedan fuera de KIRIA Developer. Las notas se guardan solo al solicitarlas en el menú. El índice omite archivos sin seguimiento y recursos privados bajo las carpetas conocidas.
 
 La suite específica de KIRIA Developer pasó 4 pruebas; el runner aislado se verificó también desde el checkout. La suite completa pasó 223 pruebas. Pylance no encontró diagnósticos en `aethryx_kiria_developer.py` ni `aethryx_kiria_memory.py`. La inferencia CharacterGen permanece aplazada por la admisión física documentada arriba.
+
+La comprobación de continuidad encontró 3,61 GiB de RAM y 4.368 MiB de VRAM NVIDIA libres, por debajo de los mínimos de admisión de CharacterGen (8 GiB y 5.120 MiB); no se lanzó el worker. El runtime local existente contiene OpenVINO GenAI 2026.1 y enumera CPU, GPU y NPU. La ruta de conversación KIRIA sigue seleccionando CPU explícitamente; la compatibilidad e inferencia real del modelo en NPU aún no se han verificado, por lo que no se cambió la selección ni se instaló nada.
