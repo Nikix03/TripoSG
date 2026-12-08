@@ -13,7 +13,10 @@ def runtime_root():
         return Path(configured).expanduser().resolve()
     from aethryx_runtime import heavy_resources_root, install_root
     local = heavy_resources_root() / "External" / "kiria-runtime"
-    return local if local.is_dir() else install_root() / "external" / "kiria-runtime"
+    if local.is_dir():
+        return local
+    bundled = install_root() / "external" / "kiria-runtime"
+    return bundled
 
 
 SYSTEM = ("Eres KIRIA, asistente local de AETHRYX Studio. Responde en español en dos frases como máximo. "
@@ -43,39 +46,58 @@ def conversation_request(question, evidence, history):
     return messages
 
 
-def generate_local(question, evidence, history, cancel):
-    from aethryx_workers import terminate_worker
-    from aethryx_runtime import find_script
+ALLOWED_DEVICES = ("CPU", "NPU")
 
+
+def _select_device(requested=None):
+    device = str(requested or os.environ.get("AETHRYX_KIRIA_DEVICE") or "CPU").strip().upper()
+    if device not in ALLOWED_DEVICES:
+        raise ValueError("El dispositivo local de KIRIA debe ser CPU o NPU.")
+    return device
+
+
+def generate_local(question, evidence, history, cancel, *, device=None):
+    from aethryx_workers import terminate_worker
+    from aethryx_runtime import find_script, user_data_root
+
+    selected_device = _select_device(device)
     if not local_ready():
         raise RuntimeError("El runtime local de KIRIA aún no está disponible.")
-    payload = json.dumps(conversation_request(question, evidence, history), ensure_ascii=True)
+    payload = json.dumps(
+        {"device": selected_device, "messages": conversation_request(question, evidence, history)},
+        ensure_ascii=True,
+    )
     if cancel.is_set():
         return None
     root = runtime_root()
     script = find_script("aethryx_kiria_local.py")
     if script is None:
-        raise RuntimeError("Falta el worker CPU de KIRIA en esta instalación.")
+        raise RuntimeError("Falta el worker de KIRIA en esta instalación.")
+    env = {
+        **os.environ,
+        "AETHRYX_KIRIA_RUNTIME": str(root),
+        "AETHRYX_OPENVINO_KIRIA_CACHE": str(user_data_root() / "Cache" / "OpenVINO-KIRIA"),
+    }
     args = [str(root / "venv/Scripts/python.exe"), "-I", str(script)]
     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                          env={**os.environ, "AETHRYX_KIRIA_RUNTIME": str(root)},
-                          text=True, encoding="utf-8", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as worker:
-        deadline = perf_counter() + 90
+                          env=env, text=True, encoding="utf-8",
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as worker:
+        deadline = perf_counter() + (120 if selected_device == "NPU" else 90)
         try:
             while not cancel.is_set() and perf_counter() < deadline:
                 try:
                     stdout, _ = worker.communicate(payload, timeout=.15)
                     if worker.returncode:
-                        raise RuntimeError(f"El worker CPU terminó con código {worker.returncode}.")
+                        raise RuntimeError(f"El worker {selected_device} terminó con código {worker.returncode}.")
                     result = json.loads(stdout)
-                    if result["device"] != "CPU" or not isinstance(result["text"], str):
+                    if result["device"] != selected_device or not isinstance(result["text"], str):
                         raise RuntimeError("La respuesta local no es válida.")
                     return result
                 except subprocess.TimeoutExpired:
                     payload = None
             if cancel.is_set():
                 return None
-            raise TimeoutError("El worker CPU superó el tiempo de espera.")
+            raise TimeoutError(f"El worker {selected_device} superó el tiempo de espera.")
         finally:
             if worker.poll() is None:
                 terminate_worker(worker)
@@ -89,9 +111,19 @@ def run_worker():
     raw = sys.stdin.buffer.read(16385)
     if len(raw) > 16384:
         raise ValueError("Petición demasiado larga.")
-    messages = json.loads(raw)
+    decoded = json.loads(raw)
+    if isinstance(decoded, dict):
+        selected_device = _select_device(decoded.get("device"))
+        messages = decoded["messages"]
+    else:
+        selected_device = "CPU"
+        messages = decoded
     started, cpu_started = perf_counter(), process_time()
-    pipeline = genai.LLMPipeline(str(runtime_root() / "qwen3-0.6b-int4"), "CPU", INFERENCE_NUM_THREADS=4)
+    kwargs = {"INFERENCE_NUM_THREADS": 4} if selected_device == "CPU" else {}
+    if selected_device == "NPU" and (cache_dir := os.environ.get("AETHRYX_OPENVINO_KIRIA_CACHE")):
+        Path(cache_dir).mkdir(parents=True, exist_ok=True)
+        kwargs["CACHE_DIR"] = cache_dir
+    pipeline = genai.LLMPipeline(str(runtime_root() / "qwen3-0.6b-int4"), selected_device, **kwargs)
     loaded = perf_counter()
     tokenizer = pipeline.get_tokenizer()
     prompt = tokenizer.apply_chat_template(messages, True, extra_context={"enable_thinking": False})
@@ -101,7 +133,7 @@ def run_worker():
     result = pipeline.generate([prompt], max_new_tokens=64, do_sample=False, repetition_penalty=1.08,
                                apply_chat_template=False)
     metrics = result.perf_metrics
-    print(json.dumps({"device": "CPU", "text": result.texts[0].strip(),
+    print(json.dumps({"device": selected_device, "text": result.texts[0].strip(),
                       "load_s": round(loaded - started, 4),
                       "ttft_ms": metrics.get_ttft().mean,
                       "tokens_s": metrics.get_throughput().mean,

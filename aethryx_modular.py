@@ -1180,8 +1180,8 @@ def _trunk_slice_mesh(body):
         keep = np.isin(dominant, list(arm_indices)).sum(axis=1) <= 1
         if keep.any():
             return body.submesh([keep], repair=False)[0]
-    except Exception:
-        pass
+    except (ValueError, RuntimeError, IndexError, KeyError) as exc:
+        body.metadata.setdefault("aethryx_warnings", []).append(f"trunk_slice_fallback: {type(exc).__name__}")
     return body
 
 

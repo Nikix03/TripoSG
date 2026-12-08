@@ -59,16 +59,22 @@ class JobsDialog(tk.Toplevel):
                 and row["parameters"].get("engine") in ("charactergen", "genesis_neural")
                 and self.studio._workspace_available()):
             data = row["parameters"]
-            front = Path(row["result"]).parent.parent / "views" / "view-03.png"
+            views_dir = Path(row["result"]).parent.parent / "views"
+            front = views_dir / "view-03.png"
             saved_front = None
+            images = data.get("inputs", data.get("images", ()))
             if not data.get("existing_mesh") and front.is_file():
-                saved_front = (str(front), len(data.get("inputs", data.get("images", ()))) == 1)
+                saved_front = (str(front), len(images) == 1)
             automatic = data.get("engine") == "genesis_neural"
             if automatic:
-                pattern = "reference.*" if len(data["images"]) == 1 else "source-3.*"
-                snapshot = next(front.parent.glob(pattern), None)
+                pattern = "reference.*" if len(images) == 1 else "source-3.*"
+                snapshot = next(views_dir.glob(pattern), None) if views_dir.is_dir() else None
                 if snapshot is not None:
                     saved_front = (str(snapshot), False)
+                elif images:
+                    candidate = Path(images[-1])
+                    if candidate.is_file():
+                        saved_front = (str(candidate), False)
             self.studio._oneclick_mesh_avatar(row["result"], geometry_source="charactergen",
                                              saved_front=saved_front, reuse_saved_front=automatic)
 

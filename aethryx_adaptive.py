@@ -1,6 +1,7 @@
 """AETHRYX Adaptive Engine: hardware-aware generation plans."""
 from dataclasses import asdict, dataclass
 import csv
+import gc
 import math
 import os
 import platform
@@ -365,8 +366,6 @@ def clear_cuda_memory():
 def unload_models(*objects):
     for obj in objects:
         if obj is not None:
-            try:
-                del obj
-            except Exception:
-                pass
+            del obj
+    gc.collect()
     clear_cuda_memory()
