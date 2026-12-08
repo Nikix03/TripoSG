@@ -14,6 +14,26 @@ def is_frozen():
     return bool(getattr(sys, "frozen", False))
 
 
+_WINDOWS_GIT_CANDIDATES = (
+    r"C:\Program Files\Git\cmd\git.exe",
+    r"C:\Program Files (x86)\Git\cmd\git.exe",
+    r"C:\Program Files\Microsoft Visual Studio\2022\Community\Common7\IDE\CommonExtensions\Microsoft\TeamFoundation\Team Explorer\Git\cmd\git.exe",
+    r"C:\Program Files\Microsoft Visual Studio\2022\Professional\Common7\IDE\CommonExtensions\Microsoft\TeamFoundation\Team Explorer\Git\cmd\git.exe",
+    r"C:\Program Files\Microsoft Visual Studio\2022\Enterprise\Common7\IDE\CommonExtensions\Microsoft\TeamFoundation\Team Explorer\Git\cmd\git.exe",
+)
+
+
+def find_git_executable():
+    """Locate git.exe via PATH or standard Windows / Visual Studio installations."""
+    found = shutil.which("git")
+    if found:
+        return found
+    for candidate in _WINDOWS_GIT_CANDIDATES:
+        if Path(candidate).is_file():
+            return candidate
+    return None
+
+
 def bundle_root():
     """Return the unpacked application root (_internal in PyInstaller onedir, repo root in dev)."""
     meipass = getattr(sys, "_MEIPASS", None)

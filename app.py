@@ -1105,12 +1105,18 @@ class AethryxStudio(tk.Tk):
                         name = ctypes.create_unicode_buffer(size)
                         if shell.DragQueryFileW(wparam, index, name, size):
                             paths.append(name.value)
-                    self.after_idle(self._set_oneclick_images, paths)
+                    if paths:
+                        self.after_idle(self._set_oneclick_images, paths)
+                except Exception as exc:
+                    self.after_idle(lambda err=str(exc): self.append_log(f"Error al recibir archivos arrastrados: {err}", level="WARNING"))
                 finally:
                     shell.DragFinish(wparam)
                 return 0
             if message == 0x0082:  # WM_NCDESTROY
-                controls.RemoveWindowSubclass(hwnd, drop, identifier)
+                try:
+                    controls.RemoveWindowSubclass(hwnd, drop, identifier)
+                except Exception:
+                    pass
             return controls.DefSubclassProc(hwnd, message, wparam, lparam)
 
         if window and controls.SetWindowSubclass(window, drop, subclass_id, 0):
@@ -1263,8 +1269,8 @@ class AethryxStudio(tk.Tk):
                                     "sampling_interval_seconds": 3},
                                    allow_nan=False), encoding="utf-8",
                     )
-                except OSError:
-                    pass
+                except OSError as exc:
+                    events.put(("log_warn", f"No se pudo guardar recursos-{attempt}.json: {exc}"))
 
         def work():
             try:
@@ -1324,6 +1330,9 @@ class AethryxStudio(tk.Tk):
                 if state == "resources":
                     self.oneclick_resources.set(value)
                     continue
+                if state == "log_warn":
+                    self.append_log(value, level="WARNING")
+                    continue
                 finished.set()
                 self.oneclick_resources.set("")
                 if folder.is_dir():
@@ -1342,7 +1351,8 @@ class AethryxStudio(tk.Tk):
                     self.oneclick_progress.configure(value=total)
                     self.load_model(model)
                     self.oneclick_status.set("Malla CharacterGen por revisar")
-                    self.status.set("Malla CharacterGen lista · abre la cola para revisar antes del rig")
+                    self.status.set("Malla CharacterGen lista · revisa y acepta en la cola para preparar Unity")
+                    self.open_component_jobs()
                 else:
                     self.oneclick_result = value
                     self.oneclick_workfolder = value
@@ -1553,16 +1563,20 @@ class AethryxStudio(tk.Tk):
             return
         front_axis = 1
         if geometry_source == "charactergen":
-            faces_back = messagebox.askyesnocancel(
-                "Orientación frontal",
-                "¿El rostro apunta a −Z en la malla original?\n\n"
-                "Sí: girar la copia de trabajo a +Z (orientación original de First Life: −Z).\n"
-                "No: conservar la orientación de una malla que ya mira a +Z.",
-                parent=self,
-            )
-            if faces_back is None:
-                return
-            front_axis = -1 if faces_back else 1
+            if reuse_saved_front:
+                # Native CharacterGen exports face -Z and are flipped cleanly onto Studio +Z.
+                front_axis = -1
+            else:
+                faces_back = messagebox.askyesnocancel(
+                    "Orientación del personaje",
+                    "¿El personaje mira hacia atrás en la vista inicial (−Z)?\n\n"
+                    "Sí: girar al frente estándar (+Z, exportaciones nativas de CharacterGen).\n"
+                    "No: conservar la orientación actual.",
+                    parent=self,
+                )
+                if faces_back is None:
+                    return
+                front_axis = -1 if faces_back else 1
         analysis = split_disconnected_components(source, weld_uv=geometry_source == "charactergen")
         if analysis["status"] != "available":
             messagebox.showerror("AutoRig", analysis.get("reason", "No se pudo analizar la malla."), parent=self)
@@ -3064,12 +3078,14 @@ class AethryxStudio(tk.Tk):
                 messagebox.showerror("Cierre registrado", str(exc), parent=self)
 
     def report_callback_exception(self, exc_type, value, tb):
-        finding = classify_worker_error(str(value))
+        details = "".join(traceback.format_exception(exc_type, value, tb)).strip()
+        finding = classify_worker_error(f"{value}\n{details}")
         self.last_worker_finding = finding
         self.last_failure_stage = "general"
         detail = FINDINGS[finding]
-        self.append_log(f"Excepción de interfaz. {detail}")
-        self.status.set(detail)
+        self.append_log(f"Excepción de interfaz ({exc_type.__name__}: {value})\n{details}", level="ERROR")
+        self.status.set(f"{exc_type.__name__}: {value}")
+        messagebox.showerror("Error en la interfaz", f"{exc_type.__name__}: {value}\n\n{detail}", parent=self)
 
     def _feedback_store(self):
         return LocalFeedback(generation_recovery_directory().with_name("Feedback") / "reports.sqlite3")
