@@ -1,6 +1,7 @@
 """AETHRYX Adaptive Engine: hardware-aware generation plans."""
 from dataclasses import asdict, dataclass
 import csv
+import math
 import os
 import platform
 import re
@@ -107,7 +108,8 @@ def _nvidia_adapters():
 
     def number(value):
         try:
-            return float(value)
+            result = float(value)
+            return result if math.isfinite(result) else None
         except ValueError:
             return None
 
@@ -271,10 +273,14 @@ class ResourcePolicy:
     reserve_gib: float
     cpu_threads: int
     minimum_available_ram_gib: float
+    mode: str = "personalizado"
+    wait_seconds: int = 120
 
     def __post_init__(self):
         if (not 0 < self.budget_gib <= 256 or not 0 <= self.reserve_gib < 256
-                or not 1 <= self.cpu_threads <= 256 or not 0 <= self.minimum_available_ram_gib <= 256):
+                or not 1 <= self.cpu_threads <= 256 or not 0 <= self.minimum_available_ram_gib <= 256
+                or self.mode not in ("personalizado", "gaming", "equilibrado", "máximo rendimiento")
+                or not 0 <= self.wait_seconds <= 3600):
             raise ValueError("Perfil de recursos fuera de rango.")
 
     def worker_environment(self, base):
@@ -284,10 +290,27 @@ class ResourcePolicy:
                 "OMP_NUM_THREADS": str(self.cpu_threads), "MKL_NUM_THREADS": str(self.cpu_threads),
                 "AETHRYX_CPU_THREADS": str(self.cpu_threads)}
 
+    @property
+    def utilization_limit(self):
+        return {"gaming": 65, "equilibrado": 90}.get(self.mode)
+
+    @property
+    def creation_flags(self):
+        return worker_creation_flags(self.mode)
+
+
+def worker_creation_flags(mode):
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    if mode == "gaming":
+        flags |= getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
+    return flags
+
 
 RESOURCE_PRESETS = {
     "eco": ResourcePolicy(4, 1.5, 2, 3),
-    "equilibrado": ResourcePolicy(8, 1, 4, 4),
+    "gaming": ResourcePolicy(6, 1.5, 2, 10, mode="gaming"),
+    "equilibrado": ResourcePolicy(12, 1, 4, 8, mode="equilibrado"),
+    "máximo rendimiento": ResourcePolicy(256, .5, min(256, os.cpu_count() or 4), 8, mode="máximo rendimiento"),
     "rendimiento": ResourcePolicy(12, 1, 8, 4),
     "6 gib": ResourcePolicy(6, 1, 4, 4),
     "16 gib": ResourcePolicy(16, 1, 8, 4),

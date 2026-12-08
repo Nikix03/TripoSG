@@ -779,3 +779,8 @@ El Studio incorpora el recorrido mínimo Genesis AutoRig: selección manual de c
 - Nueva admisión CharacterGen con evidencia de RAM y VRAM por fase, historial de picos y reintento desde el último punto válido. El ensayo Tk con `nikifinal.png` se aplazó con 5,01 GiB de RAM y 1.602 MiB de VRAM libres.
 - Capturas privadas comparables de First Life, TripoSG y el borrador. La identidad facial y los detalles de ojos, dedos y vestuario conservan sus criterios pendientes.
 - Sugerencia geométrica conservadora de cuerpo, métricas sanitizadas para KIRIA y flujo de importación en proyecto Unity aislado. [Evidencia y pendientes](AETHRYX_ASCENSION_REPORT.md)
+
+## Genesis Awakening II · Adaptive Performance
+
+- Gaming, Equilibrado y Máximo rendimiento regulan la admisión según disponibilidad instantánea y permiten configurar límites. CharacterGen conserva sesiones 2D y 3D aisladas y espera con cancelación y diagnóstico cuando hay presión transitoria.
+- ISNet reutilizó la caché de OpenVINO en pruebas físicas con la referencia real. Se verificó prioridad inferior a Normal en Gaming para un proceso propio. [Mediciones, límites y próximos ensayos](AETHRYX_AWAKENING_II_REPORT.md)

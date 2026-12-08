@@ -15,7 +15,7 @@ from PIL import Image
 import psutil
 
 from aethryx_adaptive import TARGETS, _nvidia_adapters
-from aethryx_runtime import heavy_resources_root, install_root
+from aethryx_runtime import find_script, heavy_resources_root, install_root
 from aethryx_workers import terminate_worker
 from studio_project import validate_glb
 
@@ -26,6 +26,10 @@ class CharacterGenCancelled(Exception):
 
 class CharacterGenMemoryError(ValueError):
     """The stage can be retried after resource conditions change."""
+
+
+class CharacterGenPressure(CharacterGenMemoryError):
+    """A transient condition that can be rechecked without starting a worker."""
 
 
 GiB = 1024**3
@@ -62,7 +66,7 @@ def latest_resource_evidence(folder):
         return None
     evidence = {"stage": "2D" if stage == "first-life-2d.py" else "3D", "status": status}
     for key in ("ram_available_gib", "ram_required_gib", "vram_available_mib", "vram_required_mib",
-                "elapsed_seconds"):
+                "cpu_percent", "gpu_percent", "waited_seconds", "elapsed_seconds"):
         value = data.get(key)
         if type(value) in (int, float) and 0 <= value < math.inf:
             evidence[key] = value
@@ -130,34 +134,75 @@ def _admit(folder, policy, telemetry=None, *, history=None):
     minimum_ram = max(minimum_ram, history.get("peak_process_rss_bytes", 0) / GiB)
     adapters = _nvidia_adapters()
     free_vram = adapters[0]["vram_free_mib"] if adapters else None
+    gpu_percent = adapters[0].get("compute_utilization_percent") if adapters else None
+    cpu_percent = psutil.cpu_percent(interval=.1) if policy else None
     engine_vram = max(4.5, history.get("peak_cuda_reserved_bytes", 0) / GiB)
     minimum_vram = max(5, engine_vram + (policy.reserve_gib if policy else 0)) * 1024
     if telemetry is not None:
         telemetry.update(ram_available_gib=free_ram, ram_required_gib=minimum_ram,
                          vram_available_mib=free_vram, vram_required_mib=minimum_vram,
                          nominal_profiles_gib=list(TARGETS), prior_worker_peaks_bytes=history,
-                         configured_vram_budget_gib=policy.budget_gib if policy else None)
+                         configured_vram_budget_gib=policy.budget_gib if policy else None,
+                         profile=policy.mode if policy else None, cpu_percent=cpu_percent, gpu_percent=gpu_percent)
+    if policy and policy.budget_gib < engine_vram:
+        raise CharacterGenMemoryError(f"Presupuesto VRAM insuficiente ({policy.budget_gib:g}/{engine_vram:.1f} GiB).")
+    if free_vram is None:
+        raise CharacterGenMemoryError("CharacterGen requiere una lectura de VRAM NVIDIA libre.")
+    if disk_usage(folder).free < GiB:
+        raise ValueError("La carpeta de trabajo necesita al menos 1 GiB libre.")
     shortages = []
     if free_ram < minimum_ram:
         shortages.append(f"memoria RAM disponible insuficiente ({free_ram:.1f}/{minimum_ram:.1f} GiB)")
-    if free_vram is None:
-        shortages.append("VRAM NVIDIA libre sin lectura")
-    elif free_vram < minimum_vram:
+    if free_vram < minimum_vram:
         shortages.append(f"VRAM NVIDIA libre insuficiente ({free_vram / 1024:.1f}/{minimum_vram / 1024:.1f} GiB)")
-    if policy and policy.budget_gib < engine_vram:
-        shortages.append(f"presupuesto VRAM insuficiente ({policy.budget_gib:g}/{engine_vram:.1f} GiB)")
+    limit = policy.utilization_limit if policy else None
+    if limit is not None:
+        for component, usage in (("CPU", cpu_percent), ("GPU", gpu_percent)):
+            if usage is not None and usage >= limit:
+                shortages.append(f"{component} ocupada ({usage:.0f} %, límite {limit} %)")
     if shortages:
-        raise CharacterGenMemoryError("Trabajo aplazado por " + " · ".join(shortages) + ".")
-    if disk_usage(folder).free < GiB:
-        raise ValueError("La carpeta de trabajo necesita al menos 1 GiB libre.")
+        raise CharacterGenPressure("Trabajo aplazado por " + " · ".join(shortages) + ".")
 
 
-def _execute(command, folder, cancel, *, on_progress=None, steps=None):
+def _await_admission(folder, policy, evidence, history, cancel, on_wait):
+    started = perf_counter()
+    deadline = started + (policy.wait_seconds if policy else 0)
+    waiting = False
+    consecutive = 0
+    while not cancel.is_set():
+        try:
+            _admit(folder, policy, evidence, history=history)
+        except CharacterGenPressure as exc:
+            remaining = deadline - perf_counter()
+            evidence["waited_seconds"] = perf_counter() - started
+            if remaining <= 0:
+                raise
+            waiting = True
+            consecutive = 0
+            on_wait(str(exc))
+        else:
+            consecutive += 1
+            if not waiting or consecutive >= 2:
+                evidence["waited_seconds"] = perf_counter() - started
+                return
+            remaining = deadline - perf_counter()
+            if remaining <= 0:
+                raise CharacterGenPressure("La disponibilidad de recursos todavía no es estable. Reintenta desde la cola.")
+        if cancel.wait(min(5, remaining)):
+            break
+    raise CharacterGenCancelled()
+
+
+def _execute(command, folder, cancel, *, on_progress=None, steps=None, policy=None, allocator_floor_mib=None):
     environment = {**os.environ, "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1",
                    "HF_HUB_DISABLE_TELEMETRY": "1"}
+    if policy is not None:
+        environment = policy.worker_environment(environment)
+    if allocator_floor_mib is not None:
+        environment["AETHRYX_CHARACTERGEN_ALLOCATOR_FLOOR_MIB"] = str(allocator_floor_mib)
     with (folder / "worker.log").open("wb") as log, subprocess.Popen(
         command, stdout=log, stderr=subprocess.STDOUT, env=environment,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        creationflags=policy.creation_flags if policy else getattr(subprocess, "CREATE_NO_WINDOW", 0),
     ) as process:
         if on_progress is None:
             while process.poll() is None:
@@ -192,7 +237,7 @@ def _execute(command, folder, cancel, *, on_progress=None, steps=None):
                 stream.seek(max(0, stream.seek(0, 2) - 2000))
                 tail = stream.read().decode("utf-8", errors="replace")
             if any(marker in tail.casefold() for marker in ("cuda out of memory", "outofmemoryerror",
-                                                           "not enough memory", "memoryerror")):
+                                                           "cuda error: out of memory", "not enough memory", "memoryerror")):
                 raise CharacterGenMemoryError(
                     f"CharacterGen informó memoria insuficiente. Se conservaron las etapas válidas. "
                     f"Reintenta cuando haya recursos. Registro: {folder}\n{tail}"
@@ -229,12 +274,24 @@ def run_character_gen(folder, data, cancel, on_stage, policy=None, *, on_progres
                 if key in _PEAKS:
                     previous[key] = max(previous.get(key, 0), value)
         try:
-            _admit(folder, policy, evidence, history=previous)
-            command = [str(python), "-u", str(tools / script), *arguments(scratch)]
+            _await_admission(folder, policy, evidence, previous, cancel,
+                             lambda reason: on_stage(number, f"En espera de recursos · {reason}"))
+            check_cancel()
+            on_stage(number, label)
+            options = {}
+            launcher = []
+            if policy is not None:
+                wrapper = find_script("scripts/charactergen_worker.py")
+                if wrapper is None:
+                    raise FileNotFoundError("Falta el lanzador de presupuestos de CharacterGen.")
+                launcher = [str(wrapper)]
+                options.update(policy=policy, allocator_floor_mib=max(
+                    4608, math.ceil(previous.get("peak_cuda_reserved_bytes", 0) / 1024**2),
+                ))
+            command = [str(python), "-u", *launcher, str(tools / script), *arguments(scratch)]
             if output == views and on_progress is not None:
-                _execute(command, scratch, cancel, on_progress=on_progress, steps=data["settings"]["steps"])
-            else:
-                _execute(command, scratch, cancel)
+                options.update(on_progress=on_progress, steps=data["settings"]["steps"])
+            _execute(command, scratch, cancel, **options)
             check_cancel()
             if output == views:
                 _check_views(scratch)

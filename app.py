@@ -164,19 +164,21 @@ class AethryxStudio(tk.Tk):
         if not isinstance(config, dict):
             config = {}
         modes = {"off", "auto", "prefer-npu"}
-        mode = config.get("npu_mode", os.environ.get("AETHRYX_NPU_MODE", "off"))
-        self.npu_mode = tk.StringVar(value=mode if isinstance(mode, str) and mode in modes else "off")
+        mode = config.get("npu_mode", os.environ.get("AETHRYX_NPU_MODE", "prefer-npu"))
+        self.npu_mode = tk.StringVar(value=mode if isinstance(mode, str) and mode in modes else "prefer-npu")
         os.environ["AETHRYX_NPU_MODE"] = self.npu_mode.get()
         from aethryx_inference_backend import default_openvino_python
         interpreter = default_openvino_python()
         if interpreter:
             os.environ.setdefault("AETHRYX_OPENVINO_PYTHON", str(interpreter))
-        self.resource_policy = None
+        self.resource_policy = RESOURCE_PRESETS["equilibrado"]
         if isinstance(config.get("resources"), dict):
             try:
                 self.resource_policy = ResourcePolicy(**config["resources"])
             except (TypeError, ValueError):
                 pass
+        os.environ["AETHRYX_PERFORMANCE_MODE"] = self.resource_policy.mode
+        self.resource_profile_label = tk.StringVar(value=self.resource_policy.mode.capitalize())
         preference = config.get("preference")
         self.engine = tk.StringVar(value=preference if preference in ENGINES else "triposg")
         options = config.get("triposr")
@@ -587,6 +589,7 @@ class AethryxStudio(tk.Tk):
 
         footer = ttk.Frame(self, padding=(12, 3, 12, 8))
         footer.pack(side="bottom", fill="x", before=self.console_frame)
+        ttk.Label(footer, textvariable=self.resource_profile_label, foreground=CYAN).pack(side="right", padx=8)
         self.status = tk.StringVar(value="Listo")
         ttk.Label(footer, textvariable=self.status).pack(side="left")
         ttk.Label(footer, textvariable=self.oneclick_resources, foreground=CYAN).pack(side="right", padx=8)
@@ -1246,6 +1249,9 @@ class AethryxStudio(tk.Tk):
                     if capacity is not None and free is not None:
                         values.append(f"VRAM global {(capacity - free) / 1024:.1f} GiB")
                         peak = max(peak, capacity - free)
+                    utilization = adapters[0]["compute_utilization_percent"]
+                    if utilization is not None:
+                        values.append(f"GPU {utilization:.0f}%")
                 if vram is not None:
                     values.append(f"VRAM Studio {vram / 1024:.1f} GiB")
                 events.put(("resources", " · ".join(values)))
@@ -1296,13 +1302,18 @@ class AethryxStudio(tk.Tk):
                     return
                 if state == "stage":
                     index, label = value
-                    self.oneclick_status.set(label)
+                    waiting = label.startswith("En espera de recursos")
+                    self.oneclick_status.set("En espera de recursos" if waiting else label)
                     self.oneclick_progress.configure(value=index)
                     stage_started = monotonic()
                     self.progress.stop()
                     self.progress.configure(mode="indeterminate", maximum=100, value=0)
-                    self.progress.start(12)
-                    self.append_log(f"OneClick {index + 1}/{total} · {label}")
+                    if waiting:
+                        label, reason = label.split(" · ", 1)
+                        self.append_log(reason, level="WARNING")
+                    else:
+                        self.progress.start(12)
+                        self.append_log(f"OneClick {index + 1}/{total} · {label}")
                     continue
                 if state == "progress":
                     done, count = value
@@ -3278,28 +3289,36 @@ class AethryxStudio(tk.Tk):
             return
         answer = simpledialog.askstring(
             "Perfil de recursos",
-            "Escribe " + ", ".join(RESOURCE_PRESETS) + ", personalizado o predeterminado.",
+            "Elige Gaming, Equilibrado o Máximo rendimiento. Escribe personalizado para ajustar los límites.",
+            initialvalue=self.resource_policy.mode,
             parent=self,
         )
         if answer is None:
             return
         choice = answer.strip().casefold()
+        if choice == "maximo rendimiento":
+            choice = "máximo rendimiento"
+        if choice == "predeterminado":
+            choice = "equilibrado"
         policy = RESOURCE_PRESETS.get(choice)
         if choice == "personalizado":
             values = simpledialog.askstring(
                 "Perfil personalizado",
-                "Presupuesto VRAM, reserva VRAM, hilos CPU y RAM libre mínima. Separa con espacios.",
-                initialvalue="8 1 4 4", parent=self,
+                "Presupuesto VRAM, reserva VRAM, hilos CPU, RAM libre mínima y espera máxima en segundos.",
+                initialvalue=f"{self.resource_policy.budget_gib:g} {self.resource_policy.reserve_gib:g} "
+                             f"{self.resource_policy.cpu_threads} {self.resource_policy.minimum_available_ram_gib:g} "
+                             f"{self.resource_policy.wait_seconds}", parent=self,
             )
             if values is None:
                 return
             try:
-                budget, reserve, threads, ram = values.split()
-                policy = ResourcePolicy(float(budget), float(reserve), int(threads), float(ram))
+                budget, reserve, threads, ram, wait = values.split()
+                policy = ResourcePolicy(float(budget), float(reserve), int(threads), float(ram),
+                                        mode=self.resource_policy.mode, wait_seconds=int(wait))
             except ValueError as exc:
                 messagebox.showerror("Perfil de recursos", str(exc), parent=self)
                 return
-        elif policy is None and choice != "predeterminado":
+        elif policy is None:
             messagebox.showerror("Perfil de recursos", "Selecciona uno de los perfiles indicados.", parent=self)
             return
         previous = self.resource_policy
@@ -3310,6 +3329,8 @@ class AethryxStudio(tk.Tk):
             self.resource_policy = previous
             messagebox.showerror("Perfil de recursos", str(exc), parent=self)
             return
+        os.environ["AETHRYX_PERFORMANCE_MODE"] = policy.mode
+        self.resource_profile_label.set(policy.mode.capitalize())
         self.status.set(f"Perfil para el próximo worker: {choice}.")
 
     def _apply_npu_mode(self):
@@ -3877,7 +3898,8 @@ class AethryxStudio(tk.Tk):
                 completion = self._generation_cancelled
                 return
 
-            environment = worker_environment(policy=getattr(self, "resource_policy", None))
+            policy = getattr(self, "resource_policy", None)
+            environment = worker_environment(policy=policy)
             process = subprocess.Popen(
                 command,
                 cwd=worker_cwd(),
@@ -3888,7 +3910,7 @@ class AethryxStudio(tk.Tk):
                 encoding="utf-8",
                 errors="replace",
                 bufsize=1,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                creationflags=policy.creation_flags if policy else getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
             self.generation_process = process
             threading.Thread(target=self._monitor_generation, args=(process, cancel_event), daemon=True).start()

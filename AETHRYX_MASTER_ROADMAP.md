@@ -177,3 +177,7 @@ En Fase II, Automático inicia CharacterGen y la plantilla queda como elección 
 ### Genesis Ascension
 
 La admisión CharacterGen registra sus límites y mediciones por etapa. La evidencia gráfica local compara los tres candidatos previos y mantiene abierta la aceptación de identidad. El siguiente cruce de hitos para la malla neuronal sigue siendo inferencia con recursos disponibles, revisión anatómica y verificación del mismo candidato mediante la importación aislada. [Informe Ascension](AETHRYX_ASCENSION_REPORT.md)
+
+### Genesis Awakening II · Adaptive Performance
+
+Los perfiles Gaming, Equilibrado y Máximo rendimiento introducen reserva y presupuesto por proceso, espera controlada y admisión sensible a presión. La preferencia NPU se comprobó con ISNet y caché física reutilizada. Sigue pendiente comparar reconstrucciones neuronales completas y comprobar fidelidad y rig sobre el mismo candidato. [Informe Awakening II](AETHRYX_AWAKENING_II_REPORT.md)

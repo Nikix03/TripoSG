@@ -5,6 +5,7 @@ from threading import Event
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+from unittest.mock import Mock
 
 from PIL import Image
 import trimesh
@@ -13,7 +14,8 @@ from trimesh.visual.material import PBRMaterial
 import numpy as np
 
 from aethryx_charactergen import CharacterGenMemoryError, GiB, _admit, _execute, fingerprint, run_character_gen
-from aethryx_charactergen import latest_resource_evidence
+from aethryx_adaptive import RESOURCE_PRESETS
+from aethryx_charactergen import CharacterGenCancelled, CharacterGenPressure, _await_admission, latest_resource_evidence
 
 
 def textured_fixture(path):
@@ -24,6 +26,37 @@ def textured_fixture(path):
 
 
 class CharacterGenTests(unittest.TestCase):
+    def test_pressure_wait_requires_two_consecutive_good_snapshots(self):
+        cancel = Mock()
+        cancel.is_set.return_value = False
+        cancel.wait.return_value = False
+        messages = []
+        with patch("aethryx_charactergen._admit",
+                   side_effect=[CharacterGenPressure("RAM"), None, CharacterGenPressure("GPU"), None, None]) as admit:
+            _await_admission(".", RESOURCE_PRESETS["gaming"], {}, {}, cancel, messages.append)
+        self.assertEqual(admit.call_count, 5)
+        self.assertEqual(messages, ["RAM", "GPU"])
+
+    def test_cancel_while_waiting_does_not_retry_admission(self):
+        cancel = Mock()
+        cancel.is_set.return_value = False
+        cancel.wait.return_value = True
+        with patch("aethryx_charactergen._admit", side_effect=CharacterGenPressure("VRAM")) as admit:
+            with self.assertRaises(CharacterGenCancelled):
+                _await_admission(".", RESOURCE_PRESETS["equilibrado"], {}, {}, cancel, lambda _: None)
+        admit.assert_called_once()
+
+    def test_gaming_applies_utilization_gate_even_with_free_memory(self):
+        with patch("aethryx_charactergen.psutil.virtual_memory",
+                   return_value=SimpleNamespace(available=16 * GiB)), patch(
+            "aethryx_charactergen.psutil.cpu_percent", return_value=70,
+        ), patch("aethryx_charactergen._nvidia_adapters",
+                 return_value=[{"vram_free_mib": 9000, "compute_utilization_percent": 72}]):
+            with self.assertRaisesRegex(CharacterGenPressure, "CPU.*GPU"):
+                _admit(".", RESOURCE_PRESETS["gaming"])
+            _admit(".", RESOURCE_PRESETS["equilibrado"])
+            _admit(".", RESOURCE_PRESETS["máximo rendimiento"])
+
     def test_resource_evidence_drops_untrusted_text_and_nonfinite_values(self):
         with TemporaryDirectory() as directory:
             job = Path(directory)

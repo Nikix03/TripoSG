@@ -1,5 +1,11 @@
 # Continuidad de AETHRYX Studio
 
+## Genesis Awakening II · Adaptive Performance
+
+- Base publicada `e2943f0238e2a4af24ca6cd2eaec1b3c56ebd010`. Conservar el diálogo de hojas y la configuración de editor preexistentes fuera del índice.
+- Probar CharacterGen desde la cola con los mínimos de memoria vigentes. Distinguir tiempo de espera, tiempo de fase y consumo. Los informes del worker y de perfil quedan locales.
+- La caché de OpenVINO y las comparaciones físicas publicables están descritas en el informe. La inferencia integral, el rig neuronal y la distribución conservan su aceptación independiente. [Informe Awakening II](AETHRYX_AWAKENING_II_REPORT.md)
+
 ## Genesis Ascension · 8 de diciembre de 2026
 
 - Continuación en `fork/kiria/genesis-rebirth` desde `ab38ae582564c8b3d6b7b129f3e117cc82bfd139`. La modificación manual preexistente del diálogo de hojas y la carpeta local de editor se preservan fuera de este checkpoint.
