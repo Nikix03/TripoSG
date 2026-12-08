@@ -30,7 +30,7 @@ En una prueba separada, ISNet procesó `nikifinal.png` en CPU y en Intel AI Boos
 
 Las láminas privadas tienen frontal, lateral, posterior y detalle cara de los tres candidatos previos. First Life preserva mejor la distribución de tonos claros, rosa y celeste del pelo y la apariencia de la falda y de las botas. La ampliación muestra ojos y cara imprecisos, dedos poco definidos y evidencias visuales de superficies fusionadas. TripoSG conserva una silueta anatómica más continua y muestra algunos dedos, con pérdida de ropa, accesorios distintivos y color en el GLB revisado. El borrador Genesis permite rig independiente, con pelo rosado, ojos cálidos y vestuario simplificado. La heterocromía rosa y celeste y el conjunto de accesorios siguen sin acreditarse.
 
-Studio puede sugerir un componente cuando uno solo cubre la mayor parte de la altura desde la base, encierra el eje central y su dimensión dominante es vertical. La selección sigue explícita cuando hay ambigüedad. La sugerencia geométrica carece de efecto sobre la puerta anatómica del rig. Siguen abiertos la identificación de regiones fusionadas y la transferencia experimental de detalles desde la frontal original.
+Studio puede sugerir un componente cuando uno solo cubre la mayor parte de la altura desde la base, encierra el eje central y su dimensión dominante es vertical. En la malla previa de First Life, la partición detectó 34 componentes y el filtro sugirió el de 197.092 caras. La selección sigue explícita cuando hay ambigüedad. La sugerencia geométrica carece de efecto sobre la puerta anatómica del rig. Siguen abiertos la identificación de regiones fusionadas y la transferencia experimental de detalles desde la frontal original.
 
 ## Studio y Unity
 
@@ -39,6 +39,10 @@ La consola ofrece copia explícita al portapapeles y exportación de un diagnós
 El botón se ejecutó en Tk con el borrador de Fase I. Unity 2022.3.22f1 creó `GenesisAvatar.prefab` y Studio informó Humanoid verificado. El ensayo de consola comprobó la copia local y que el diagnóstico guardado excluye el texto privado del registro. Se usó la licencia oficial de la estación. Este resultado corresponde al borrador.
 
 La consola y los botones principales permanecieron visibles a 1420 × 920 y 1120 × 760. Durante una etapa activa, la ventana de KIRIA muestra el estado en modo de lectura y permite seguir usando Studio. La consulta en ejecución no inicia el modelo conversacional. Queda pendiente la matriz física de escalados DPI.
+
+## Cierre del checkpoint
+
+Checkpoint funcional `e5297beaa272f2648d802feed623bd64bd3925ae`. La suite de Studio pasó 216 pruebas en 154,635 s. Las comprobaciones dirigidas de CharacterGen y OneClick pasaron 11 pruebas. El recorrido de CharacterGen con la imagen real se detuvo en admisión y queda pendiente como prueba de inferencia. El ensayo de importación Unity aprobó para el borrador y el diagnóstico NPU aprobó para ISNet.
 
 ## Próximos hitos
 
