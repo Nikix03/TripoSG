@@ -29,3 +29,9 @@ La prioridad de un proceso de prueba propio fue Below Normal en Gaming y Normal 
 La prueba Tk de Gaming usó un límite de espera de 8 s. Studio mostró la espera y la cerró a los 8,28 s con 6,61 GiB de RAM libre, 5.408 MiB de VRAM libre, 35,7 % de CPU y 24 % de GPU. En este perfil se requerían 10 GiB y 6.144 MiB. El proceso neuronal quedó sin iniciar y el trabajo se preservó. La reanudación tras dos lecturas favorables y la cancelación durante la espera se probaron con lecturas controladas.
 
 Para repetir la comparación de segmentación, ejecuta desde el repositorio `.\.venv\Scripts\python.exe -m scripts.benchmark_adaptive_profiles <imagen> <informe.json>`. Usar un directorio de datos de Studio nuevo permite observar la compilación inicial. Mantener ese directorio permite medir la reutilización.
+
+## Cierre del checkpoint
+
+Checkpoint funcional `676b54d19e94f46b7df0ac6351fe3856099b4ffd`. El script publicado reprodujo el mismo IoU en los tres perfiles, con 1,88–2,13 s y caché reutilizada. La prueba Tk confirmó que Studio guarda los tres perfiles y que los ajustes personalizados conservan la estrategia del perfil activo.
+
+Pasaron 219 pruebas en 102,169 s. La primera ejecución de la suite heredó el directorio del ensayo gráfico y produjo dos errores de aislamiento. La repetición quitó esa variable del entorno de la suite. Se comprobó el SHA-256 intacto de la imagen de referencia. Las capturas y los registros locales permanecieron fuera del checkpoint.
