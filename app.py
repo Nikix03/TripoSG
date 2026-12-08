@@ -65,7 +65,7 @@ from aethryx_avatar import (
     split_disconnected_components,
     transform_scene_object,
 )
-from aethryx_oneclick import OneClickCancelled, create_mesh_project, run_automatic_avatar
+from aethryx_oneclick import OneClickCancelled, create_mesh_project, run_automatic_avatar, run_neural_avatar
 from aethryx_neural_review import REVIEW_LABELS
 from aethryx_charactergen import CharacterGenCancelled, fingerprint, run_character_gen
 from aethryx_rig import PosePreview, demo_rotations, export_rigged_avatar
@@ -512,8 +512,9 @@ class AethryxStudio(tk.Tk):
             command=self.generate_avatar_unity,
         )
         self.oneclick_button.pack(side="left", fill="x", expand=True, padx=(0, 10))
-        ttk.Combobox(oneclick, textvariable=self.oneclick_mode, values=("Automático", "Estudio avanzado"),
-                     state="readonly", width=17).pack(side="left", padx=(0, 8))
+        ttk.Combobox(oneclick, textvariable=self.oneclick_mode,
+                     values=("Automático", "Borrador de plantilla", "Estudio avanzado"),
+                     state="readonly", width=19).pack(side="left", padx=(0, 8))
         ttk.Label(oneclick, text="Perfil de salida", foreground=MUTED).pack(side="left", padx=(0, 6))
         ttk.Combobox(
             oneclick,
@@ -1006,8 +1007,9 @@ class AethryxStudio(tk.Tk):
     def generate_avatar_unity(self):
         if not self._workspace_available():
             return
-        if self.oneclick_mode.get() == "Automático":
-            self._queue_automatic_avatar()
+        mode = self.oneclick_mode.get()
+        if mode in ("Automático", "Borrador de plantilla"):
+            self._queue_automatic_avatar(neural=mode == "Automático")
             return
         neural = messagebox.askyesnocancel(
             "Generar avatar para Unity",
@@ -1107,7 +1109,7 @@ class AethryxStudio(tk.Tk):
             self._image_drop_callback = drop
             shell.DragAcceptFiles(window, True)
 
-    def _queue_automatic_avatar(self):
+    def _queue_automatic_avatar(self, *, neural=True):
         image = self.image_path.get().strip()
         if not image:
             self._choose_oneclick_images()
@@ -1123,7 +1125,8 @@ class AethryxStudio(tk.Tk):
             paths = [str(Path(path).resolve()) for path in selected]
             references = [region for region in self.reference_regions if any(
                 self._same_path(region["path"], path) for path in paths)]
-            data = {"engine": "genesis_auto", "images": paths, "references": references,
+            data = {"engine": "genesis_neural" if neural else "genesis_auto",
+                    "images": paths, "references": references,
                     "settings": settings, "profile": self.oneclick_profile.get()}
             if self.component_jobs is None:
                 self.component_jobs = ComponentJobs(generation_recovery_directory() / "components.sqlite3")
@@ -1180,6 +1183,7 @@ class AethryxStudio(tk.Tk):
             self.status.set("Unity iniciado · sigue IMPORTAR.txt dentro del ZIP para importar el borrador")
 
     def _run_automatic_avatar_job(self, identifier, data):
+        neural = data["engine"] == "genesis_neural"
         attempt = self.component_jobs.start(identifier)
         self.active_component_job = (identifier, attempt)
         self.generation_active = True
@@ -1199,7 +1203,8 @@ class AethryxStudio(tk.Tk):
         started = stage_started = monotonic()
         label = "Iniciar OneClick"
         index = 0
-        total = len(DELIVERY_STAGES) + 2
+        total = 3 if neural else len(DELIVERY_STAGES) + 2
+        self.oneclick_progress.configure(maximum=total)
         policy = self.resource_policy
         self.oneclick_status.set(label)
         self.status.set(label)
@@ -1236,10 +1241,12 @@ class AethryxStudio(tk.Tk):
 
         def work():
             try:
-                output = run_automatic_avatar(
+                runner = run_neural_avatar if neural else run_automatic_avatar
+                options = {"on_progress": lambda done, count: events.put(("progress", (done, count)))} if neural else {}
+                output = runner(
                     folder, data, cancelled,
                     lambda step, title: events.put(("stage", (step, title))),
-                    resource_policy=policy,
+                    resource_policy=policy, **options,
                 )
             except OneClickCancelled:
                 events.put(("cancelled", None))
@@ -1271,7 +1278,16 @@ class AethryxStudio(tk.Tk):
                     self.oneclick_status.set(label)
                     self.oneclick_progress.configure(value=index)
                     stage_started = monotonic()
+                    self.progress.stop()
+                    self.progress.configure(mode="indeterminate", maximum=100, value=0)
+                    self.progress.start(12)
                     self.append_log(f"OneClick {index + 1}/{total} · {label}")
+                    continue
+                if state == "progress":
+                    done, count = value
+                    self.progress.stop()
+                    self.progress.configure(mode="determinate", maximum=100, value=100 * done / count)
+                    stage_started = monotonic()
                     continue
                 if state == "resources":
                     self.oneclick_resources.set(value)
@@ -1288,6 +1304,13 @@ class AethryxStudio(tk.Tk):
                 elif state == "cancelled" or cancelled.is_set():
                     self.oneclick_status.set("Cancelado")
                     self._generation_cancelled(detail=f"OneClick cancelado. Reintenta desde la cola. Archivos en {folder}")
+                elif neural:
+                    model = str(value)
+                    self._generation_finished(model)
+                    self.oneclick_progress.configure(value=total)
+                    self.load_model(model)
+                    self.oneclick_status.set("Malla CharacterGen por revisar")
+                    self.status.set("Malla CharacterGen lista · abre la cola para revisar antes del rig")
                 else:
                     self.oneclick_result = value
                     self.oneclick_save_button.state(["!disabled"])
@@ -1473,7 +1496,8 @@ class AethryxStudio(tk.Tk):
         self.wait_window(dialog)
         return result[0] if result else None
 
-    def _oneclick_mesh_avatar(self, source=None, *, geometry_source="reviewed_mesh", saved_front=None):
+    def _oneclick_mesh_avatar(self, source=None, *, geometry_source="reviewed_mesh", saved_front=None,
+                             reuse_saved_front=False):
         if source is None and self.current_model_path and os.path.isfile(self.current_model_path):
             use_current = messagebox.askyesno(
                 "Malla de entrada",
@@ -1515,12 +1539,12 @@ class AethryxStudio(tk.Tk):
             if neural_checks is None:
                 return
 
-        reuse_front = saved_front and messagebox.askyesno(
+        reuse_front = saved_front and (reuse_saved_front or messagebox.askyesno(
             "Referencia frontal del trabajo",
             "¿Usar la vista frontal sintética conservada en la cola?" if saved_front[1]
             else "¿Usar la vista frontal proporcionada al registrar este trabajo?",
             parent=self,
-        )
+        ))
         paths = (saved_front[0],) if reuse_front else filedialog.askopenfilenames(
             title="Seleccionar una referencia frontal y, opcionalmente, lateral/posterior",
             filetypes=[("Imágenes", "*.png *.jpg *.jpeg *.webp *.bmp")],
@@ -2264,7 +2288,7 @@ class AethryxStudio(tk.Tk):
                 for row in ComponentJobs(jobs_path).entries():
                     state = row["status"]
                     queue[state] = queue.get(state, 0) + 1
-                    if row["parameters"].get("engine") == "charactergen":
+                    if row["parameters"].get("engine") in ("charactergen", "genesis_neural"):
                         neural_queue[state] = neural_queue.get(state, 0) + 1
             except (OSError, sqlite3.Error):
                 queue = None
@@ -2362,7 +2386,7 @@ class AethryxStudio(tk.Tk):
         current_neural = (self.anatomy_setup or {}).get("geometry_source") == "charactergen"
         if not current_neural and self.component_jobs is not None:
             current_neural = any(
-                row["parameters"].get("engine") == "charactergen" and row["result"]
+                row["parameters"].get("engine") in ("charactergen", "genesis_neural") and row["result"]
                 and self._same_path(row["result"], self.current_model_path)
                 for row in self.component_jobs.entries()
             )
@@ -3454,7 +3478,7 @@ class AethryxStudio(tk.Tk):
         if data.get("engine") == "delivery":
             self._run_delivery_job(row["id"], data)
             return
-        if data.get("engine") == "genesis_auto":
+        if data.get("engine") in ("genesis_auto", "genesis_neural"):
             self._run_automatic_avatar_job(row["id"], data)
             return
         output = Path(data["output"])

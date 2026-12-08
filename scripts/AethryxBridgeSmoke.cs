@@ -4,6 +4,54 @@ using UnityEditor;
 using UnityEngine;
 using Nikix.Aethryx;
 public static class AethryxBridgeSmoke {
+    public static void TestGeneratedAvatar()
+    {
+        try
+        {
+            string path = Environment.GetEnvironmentVariable("AETHRYX_UNITY_FIXTURE");
+            if (string.IsNullOrEmpty(path))
+                throw new InvalidOperationException("AETHRYX_UNITY_FIXTURE is required.");
+            var root = AethryxImporter.Import(path);
+            var animator = root.GetComponent<Animator>();
+            if (animator == null || animator.avatar == null || !animator.avatar.isValid || !animator.avatar.isHuman)
+                throw new InvalidOperationException("Unity did not validate the imported Humanoid.");
+            var renderers = root.GetComponentsInChildren<SkinnedMeshRenderer>();
+            var body = renderers.Single(renderer => renderer.name == "cuerpo-base");
+            var arm = animator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+            if (arm == null || !body.bones.Contains(arm))
+                throw new InvalidOperationException("The Humanoid upper arm is not bound to the body.");
+            var originalRotation = arm.localRotation;
+            var baseline = new Mesh();
+            var flexed = new Mesh();
+            float displacement;
+            try
+            {
+                body.BakeMesh(baseline);
+                arm.localRotation = originalRotation * Quaternion.Euler(0, 0, 30);
+                body.BakeMesh(flexed);
+                var before = baseline.vertices;
+                var after = flexed.vertices;
+                displacement = Enumerable.Range(0, before.Length).Max(i => Vector3.Distance(before[i], after[i]));
+            }
+            finally
+            {
+                arm.localRotation = originalRotation;
+                UnityEngine.Object.DestroyImmediate(baseline);
+                UnityEngine.Object.DestroyImmediate(flexed);
+            }
+            if (float.IsNaN(displacement) || float.IsInfinity(displacement) || displacement <= 0.0001f)
+                throw new InvalidOperationException("The imported body did not deform after rotating the upper arm.");
+            Debug.Log("AETHRYX_GENERATED_IMPORT renderers=" + renderers.Length
+                + " humanoid=True upperArmDisplacement=" + displacement);
+            EditorApplication.Exit(0);
+        }
+        catch (Exception error)
+        {
+            Debug.LogException(error);
+            EditorApplication.Exit(1);
+        }
+    }
+
     public static void Run() {
         try {
             var root = AethryxImporter.Import(Environment.GetEnvironmentVariable("AETHRYX_UNITY_FIXTURE"));

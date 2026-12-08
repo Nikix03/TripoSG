@@ -767,3 +767,9 @@ El Studio incorpora el recorrido mínimo Genesis AutoRig: selección manual de c
 - Prueba gráfica con `nikifinal.png` RGB 1086 × 1448. Se verificaron cancelación, reintento desde el ajuste persistido y exportación con GLB articulado, `.aeth` editable y ZIP auditados. Unity 2022.3.22f1 abortó por IPC de licencias con código 199 antes de importar.
 - Suite de Studio con 210 pruebas aprobadas. Pasaron el rechazo de referencia ausente, el fallo controlado de subprocess y la inyección de RAM insuficiente. La importación, Humanoid, VRChat y la fidelidad artística siguen abiertas.
 - Regresión de finitud para NaN, Infinity y −Infinity. El incidente original queda pendiente de su traceback. [Informe, tiempos y límites](AETHRYX_ONECLICK_REPORT.md)
+
+### Fase II
+
+- Automático dirige los trabajos a CharacterGen. El borrador de plantilla requiere selección explícita. Studio conserva referencias, malla y texturas nativas y mantiene la revisión anatómica previa al rig.
+- La prueba Tk con `nikifinal.png` llegó a la admisión neuronal y quedó aplazada por RAM local. Las lecturas de VRAM también están bajo el mínimo del motor. Unity 2022.3.22f1 arrancó fuera del sandbox con código 0 en un proyecto vacío y con el cliente de licencias oficial. [Evidencia y pendientes](AETHRYX_ONECLICK_REPORT.md)
+- Unity importó el borrador de Fase I en un proyecto aislado, con 41 renderers de malla con piel, Humanoid válido y deformación del brazo comprobada. La aceptación de la malla neuronal y la prueba de VRChat siguen pendientes.

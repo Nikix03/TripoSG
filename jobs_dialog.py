@@ -56,13 +56,21 @@ class JobsDialog(tk.Toplevel):
     def prepare_neural(self):
         row = self.selected()
         if (row and row["status"] == "accepted" and row["result"]
-                and row["parameters"].get("engine") == "charactergen" and self.studio._workspace_available()):
+                and row["parameters"].get("engine") in ("charactergen", "genesis_neural")
+                and self.studio._workspace_available()):
             data = row["parameters"]
             front = Path(row["result"]).parent.parent / "views" / "view-03.png"
             saved_front = None
             if not data.get("existing_mesh") and front.is_file():
-                saved_front = (str(front), len(data["inputs"]) == 1)
-            self.studio._oneclick_mesh_avatar(row["result"], geometry_source="charactergen", saved_front=saved_front)
+                saved_front = (str(front), len(data.get("inputs", data.get("images", ()))) == 1)
+            automatic = data.get("engine") == "genesis_neural"
+            if automatic:
+                pattern = "reference.*" if len(data["images"]) == 1 else "source-3.*"
+                snapshot = next(front.parent.glob(pattern), None)
+                if snapshot is not None:
+                    saved_front = (str(snapshot), False)
+            self.studio._oneclick_mesh_avatar(row["result"], geometry_source="charactergen",
+                                             saved_front=saved_front, reuse_saved_front=automatic)
 
     def perform(self, operation):
         try:
@@ -97,6 +105,8 @@ class JobsDialog(tk.Toplevel):
             summary = f"Entrega de avatar · {Path(params['source']).name}"
         elif engine == "genesis_auto":
             summary = f"Genesis OneClick · {len(params['images'])} referencia(s) · borrador automático"
+        elif engine == "genesis_neural":
+            summary = f"Genesis OneClick · CharacterGen neuronal · {len(params['images'])} referencia(s)"
         elif engine == "blender":
             summary = f"Blender · {Path(params['source']).name} → {Path(params['output']).suffix.upper()}"
         elif engine == "charactergen":

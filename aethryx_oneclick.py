@@ -1,5 +1,6 @@
 """Prepare a reviewed unrigged GLB and reference set for Genesis delivery."""
 
+import json
 from pathlib import Path
 import re
 
@@ -8,6 +9,7 @@ import trimesh
 from PIL import Image
 
 from aethryx_avatar import _mesh_components, split_disconnected_components
+from aethryx_charactergen import CharacterGenCancelled, run_character_gen
 from aethryx_delivery import DELIVERY_PROFILES, DeliveryCancelled, build_reviewed_delivery
 from aethryx_materials import orthographic_reference_projection
 from aethryx_modular import BODY
@@ -20,6 +22,55 @@ from studio_project import load_project, save_project
 
 class OneClickCancelled(Exception):
     """Cancellation requested while preparing a mesh-based avatar project."""
+
+
+def run_neural_avatar(folder, request, cancelled, on_stage, *, resource_policy=None, on_progress=None):
+    """Route observed references into the private neural runtime without a template fallback."""
+    paths = request["images"]
+    if len(paths) == 1:
+        inputs = list(paths)
+    else:
+        views, review = classify_reference_set(paths)
+        observed = views | review
+        roles = ("right_profile", "back", "left_profile", "front")
+        if set(observed) != set(roles):
+            raise ValueError("CharacterGen requiere frontal, espalda y ambos perfiles identificables por nombre. "
+                             "Para sintetizar las vistas restantes, selecciona solo la frontal.")
+        inputs = [observed[role] for role in roles]
+    if cancelled.is_set():
+        raise OneClickCancelled()
+    on_stage(0, "Verificar referencias para CharacterGen")
+    for source in inputs:
+        with Image.open(source) as image:
+            image.verify()
+    folder = Path(folder)
+    approved = next((region for region in request["references"] if region["view"] == "front"
+                     and region["primary"] and Path(region["path"]) == Path(inputs[-1])), None)
+    hashes = [sha256_file(source) for source in inputs]
+    if approved:
+        folder.mkdir(parents=True, exist_ok=True)
+        front = folder / f"frontal-{hashes[-1]}.png"
+        # The crop is regenerated from the verified source and its hash is checked by the engine.
+        crop_reference(inputs[-1], approved["bbox"]).save(front)
+        if sha256_file(inputs[-1]) != hashes[-1]:
+            raise ValueError("La referencia frontal cambió mientras se preparaba.")
+        inputs[-1] = str(front)
+        hashes[-1] = sha256_file(front)
+    checkpoint = folder / "entradas.json"
+    if checkpoint.is_file() and json.loads(checkpoint.read_text(encoding="utf-8")) != hashes:
+        raise ValueError("Las referencias cambiaron. Inicia un trabajo nuevo.")
+    if not checkpoint.is_file():
+        folder.mkdir(parents=True, exist_ok=True)
+        temporary = checkpoint.with_suffix(".tmp")
+        temporary.write_text(json.dumps(hashes), encoding="utf-8")
+        temporary.replace(checkpoint)
+    try:
+        return Path(run_character_gen(
+            folder, {"inputs": inputs, "hashes": hashes, "settings": request["settings"]}, cancelled,
+            lambda index, label: on_stage(index + 1, label), resource_policy, on_progress=on_progress,
+        ))
+    except CharacterGenCancelled as exc:
+        raise OneClickCancelled() from exc
 
 
 def run_automatic_avatar(folder, request, cancelled, on_stage, *, resource_policy=None):

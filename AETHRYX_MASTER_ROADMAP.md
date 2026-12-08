@@ -171,3 +171,5 @@ La entrada de OneClick usa botones y conserva la frontal del trabajo para revisi
 ### Genesis OneClick · 8 de diciembre
 
 El recorrido Automático se ejercitó en Tk con `nikifinal.png` y produjo un borrador ajustado desde una frontal con paquete Unity verificado localmente. El siguiente hito artístico requiere un candidato neuronal multivista con evidencia de identidad, manos, prendas y deformación. La importación Unity, Humanoid, VRChat y la aceptación de distribución conservan sus criterios de cierre. [Informe OneClick](AETHRYX_ONECLICK_REPORT.md)
+
+En Fase II, Automático inicia CharacterGen y la plantilla queda como elección explícita. La aceptación neuronal exige una nueva ejecución con recursos disponibles, revisión anatómica, rig y una importación funcional del mismo candidato en Unity. [Informe OneClick](AETHRYX_ONECLICK_REPORT.md)

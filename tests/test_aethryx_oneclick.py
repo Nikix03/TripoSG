@@ -13,11 +13,28 @@ from trimesh.visual.texture import TextureVisuals
 from aethryx_avatar import split_disconnected_components
 from aethryx_neural_review import REVIEW_LABELS, require_neural_review
 from aethryx_delivery import DeliveryCancelled
-from aethryx_oneclick import OneClickCancelled, create_mesh_project, run_automatic_avatar
+from aethryx_oneclick import OneClickCancelled, create_mesh_project, run_automatic_avatar, run_neural_avatar
 from studio_project import load_project
 
 
 class OneClickRecoveryTests(unittest.TestCase):
+    def test_neural_oneclick_orders_observations_and_has_no_template_fallback(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            paths = []
+            for name in ("front", "right", "left", "back"):
+                path = root / f"{name}.png"
+                Image.new("RGB", (16, 24)).save(path)
+                paths.append(str(path))
+            request = {"images": paths, "references": [], "settings": {"steps": 50, "seed": 42}}
+            with patch("aethryx_oneclick.run_character_gen", side_effect=ValueError("VRAM")) as runner, patch(
+                "aethryx_oneclick.build_auto_front_setup",
+            ) as fit, self.assertRaisesRegex(ValueError, "VRAM"):
+                run_neural_avatar(root / "job", request, Event(), lambda *_: None)
+            fit.assert_not_called()
+            self.assertEqual([Path(p).stem for p in runner.call_args.args[1]["inputs"]],
+                             ["right", "back", "left", "front"])
+
     def test_interrupted_delivery_reuses_prepared_references_and_detects_changes(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -36,3 +36,17 @@ La validación informa la ruta del dato no finito antes de escribir proyectos, m
 - Reconstrucción multivista real y un candidato neuronal que conserve identidad facial, manos, cabello, ropa, accesorios y heterocromía con evidencia geométrica. El borrador de plantilla conserva procedencia y permite edición, con fidelidad artística pendiente.
 - Pruebas sobre hojas ambiguas, falsos positivos en prendas y cabello y conjuntos multivista reales representativos. La detección automática de componentes anatómicos en una malla neuronal requiere sus propias pruebas.
 - Validación en Unity de la importación y del Avatar Humanoid y validación en el SDK de VRChat. La aprobación de distribución sigue separada según Foundation.
+
+## Fase II · CharacterGen predeterminado
+
+Automático abre un trabajo CharacterGen con una frontal y síntesis multivista, o con cuatro observaciones nombradas. **Borrador de plantilla** queda como modo explícito. Una reconstrucción neuronal completada conserva el GLB nativo, UV y albedo. La revisión reutiliza la frontal observada de la copia del trabajo cuando existe. La entrega conserva la puerta anatómica antes del rig. La carga y las fases de duración desconocida tienen actividad indeterminada. Durante el denoising, Studio solo muestra porcentajes extraídos de contadores de pasos compatibles con la petición.
+
+El 8 de diciembre la prueba gráfica con `nikifinal.png` confirmó la consola visible, el modo Automático y el inicio del trabajo CharacterGen. La admisión rechazó el intento con 4,0 GiB de RAM disponible frente al mínimo de 8 GiB. Durante las comprobaciones, la VRAM libre también estuvo por debajo del mínimo de 5 GiB. Quedaron el registro y el trabajo reintentable. No se creó un paquete de plantilla durante ese intento. Los contadores de pasos se verificaron con un subprocess de prueba. Sigue pendiente medirlos durante una ejecución física de Fase II y evaluar rostro, heterocromía, cabello, vestuario y accesorios sobre su candidato.
+
+El registro local del ensayo físico 2D de Alpha contiene la marca de inicio de inferencia y contadores con denominador 40 en el formato que Studio reconoce en Fase II.
+
+Unity 2022.3.22f1 arrancó en un proyecto vacío con código 0 fuera del sandbox, con inicialización del motor y actividad de licenciamiento. Eso reduce el alcance del error 199 previo al contexto de arranque observado. La prueba conserva el cliente oficial y la licencia de la estación. La gestión de activaciones corresponde a Unity Hub. [Documentación oficial de licencias](https://docs.unity.com/en-us/hub/manage-license)
+
+En un segundo proyecto aislado, Unity importó el GLB articulado del borrador de Fase I mediante el puente de AETHRYX. El ensayo terminó con código 0, 41 renderers de malla con piel y un Avatar que Unity declaró humanoide y válido. Rotar el brazo superior izquierdo 30 grados desplazó vértices de la malla base hasta 0,0770 unidades del modelo. Esta evidencia corresponde al borrador de plantilla. La importación y el rig del candidato neuronal siguen abiertos.
+
+Para repetir la prueba, instala el puente local en un proyecto aislado, copia `scripts/AethryxBridgeSmoke.cs` en `Assets/Editor`, define `AETHRYX_UNITY_FIXTURE` con el GLB articulado y ejecuta Unity con `-batchmode -nographics -executeMethod AethryxBridgeSmoke.TestGeneratedAvatar`. El registro identifica el resultado como `AETHRYX_GENERATED_IMPORT`.

@@ -3,6 +3,7 @@
 from hashlib import sha256
 import os
 from pathlib import Path
+import re
 from shutil import copyfile, disk_usage
 import subprocess
 from tempfile import mkdtemp
@@ -90,16 +91,41 @@ def _admit(folder, policy):
         raise ValueError("La carpeta de trabajo necesita al menos 1 GiB libre.")
 
 
-def _execute(command, folder, cancel):
-    environment = {**os.environ, "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1"}
+def _execute(command, folder, cancel, *, on_progress=None, steps=None):
+    environment = {**os.environ, "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1",
+                   "HF_HUB_DISABLE_TELEMETRY": "1"}
     with (folder / "worker.log").open("wb") as log, subprocess.Popen(
         command, stdout=log, stderr=subprocess.STDOUT, env=environment,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     ) as process:
-        while process.poll() is None:
-            if cancel.wait(.2):
-                terminate_worker(process)
-                raise CharacterGenCancelled()
+        if on_progress is None:
+            while process.poll() is None:
+                if cancel.wait(.2):
+                    terminate_worker(process)
+                    raise CharacterGenCancelled()
+        else:
+            with (folder / "worker.log").open("rb") as reader:
+                pending = b""
+                denoising = False
+                last = -1
+                while True:
+                    pending += reader.read(65536)
+                    *lines, pending = re.split(rb"[\r\n]", pending)
+                    pending = pending[-8192:]
+                    for line in lines:
+                        if line.startswith(b"Inference start"):
+                            denoising = True
+                        match = re.search(rb"\|\s*(\d+)/(\d+)\s*\[", line) if denoising else None
+                        if match:
+                            done, total = map(int, match.groups())
+                            if total == steps and last < done <= total:
+                                on_progress(done, total)
+                                last = done
+                    if process.poll() is not None:
+                        break
+                    if cancel.wait(.2):
+                        terminate_worker(process)
+                        raise CharacterGenCancelled()
         if process.returncode:
             with (folder / "worker.log").open("rb") as stream:
                 stream.seek(max(0, stream.seek(0, 2) - 2000))
@@ -107,7 +133,7 @@ def _execute(command, folder, cancel):
             raise ValueError(f"CharacterGen salió con código {process.returncode}. Registro: {folder}\n{tail}")
 
 
-def run_character_gen(folder, data, cancel, on_stage, policy=None):
+def run_character_gen(folder, data, cancel, on_stage, policy=None, *, on_progress=None):
     local = heavy_resources_root() / "External" / "charactergen-experiment"
     fallback = local if local.is_dir() else install_root() / "external" / "charactergen-experiment"
     root = Path(os.environ.get("AETHRYX_CHARACTERGEN_ROOT") or fallback).resolve()
@@ -129,7 +155,11 @@ def run_character_gen(folder, data, cancel, on_stage, policy=None):
         on_stage(number, label)
         _admit(folder, policy)
         scratch = Path(mkdtemp(prefix=output.name + "-intento-", dir=folder))
-        _execute([str(python), "-u", str(tools / script), *arguments(scratch)], scratch, cancel)
+        command = [str(python), "-u", str(tools / script), *arguments(scratch)]
+        if output == views and on_progress is not None:
+            _execute(command, scratch, cancel, on_progress=on_progress, steps=data["settings"]["steps"])
+        else:
+            _execute(command, scratch, cancel)
         check_cancel()
         if output == views:
             _check_views(scratch)

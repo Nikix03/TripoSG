@@ -1,4 +1,5 @@
 from pathlib import Path
+import sys
 from tempfile import TemporaryDirectory
 from threading import Event
 import unittest
@@ -10,7 +11,7 @@ from trimesh.visual import TextureVisuals
 from trimesh.visual.material import PBRMaterial
 import numpy as np
 
-from aethryx_charactergen import fingerprint, run_character_gen
+from aethryx_charactergen import _execute, fingerprint, run_character_gen
 
 
 def textured_fixture(path):
@@ -21,6 +22,15 @@ def textured_fixture(path):
 
 
 class CharacterGenTests(unittest.TestCase):
+    def test_progress_counts_only_denoising_units(self):
+        with TemporaryDirectory() as directory:
+            reported = []
+            output = "Loading | 1/3 [\nInference start\n| 1/3 [\r| 1/3 [\r| 2/4 [\r| 3/3 [\n"
+            command = [sys.executable, "-c", f"import sys; sys.stdout.write({output!r})"]
+            _execute(command, Path(directory), Event(), steps=3,
+                     on_progress=lambda *progress: reported.append(progress))
+            self.assertEqual(reported, [(1, 3), (3, 3)])
+
     def test_existing_result_is_copied_and_reopened_offline(self):
         with TemporaryDirectory() as directory:
             folder = Path(directory)
