@@ -1,5 +1,6 @@
 """Project manifests and GLB checks, independent of the GUI and GPU."""
 import json
+import math
 import os
 from pathlib import Path
 import struct
@@ -8,6 +9,20 @@ from uuid import uuid4
 from copy import deepcopy
 
 from character_sheet import validate_reference_regions, validate_review_references
+
+
+def validate_finite_json(value, path="$"):
+    """Identify the first non-finite number before writing a JSON document."""
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ValueError(f"{path}: número no finito ({value!r}).")
+    if isinstance(value, dict):
+        for key, child in value.items():
+            if isinstance(key, float):
+                validate_finite_json(key, f"{path}[clave]")
+            validate_finite_json(child, f"{path}[{key!r}]")
+    elif isinstance(value, (list, tuple)):
+        for index, child in enumerate(value):
+            validate_finite_json(child, f"{path}[{index}]")
 
 
 def validate_settings(steps, faces, seed, guidance):
@@ -37,6 +52,7 @@ def validate_glb(path):
         if kind != b"JSON" or size % 4 or size > length - 20 or size > 64 * 1024 * 1024:
             raise ValueError("Bloque JSON GLB inválido.")
         data = json.loads(stream.read(size))
+        validate_finite_json(data, "GLB")
         if not isinstance(data, dict) or not data.get("meshes"):
             raise ValueError("GLB sin mallas.")
         while stream.tell() < length:
@@ -126,6 +142,11 @@ def _modular_data(hidden, anatomy, parent, *, saving):
         anatomy["review_references"] = {
             role: resource(path) for role, path in validate_review_references(anatomy["review_references"]).items()
         }
+    if "observed_reference_paths" in anatomy:
+        paths = anatomy["observed_reference_paths"]
+        if not isinstance(paths, dict) or any(not isinstance(name, str) for name in paths):
+            raise ValueError("Las rutas de observaciones no son válidas.")
+        anatomy["observed_reference_paths"] = {name: resource(path) for name, path in paths.items()}
     return list(hidden), anatomy
 
 
@@ -159,6 +180,7 @@ def save_project(
             "avatar_nodes": avatar_nodes or [],
             "hidden_components": hidden, "anatomy_setup": anatomy,
             "settings": {"steps": steps, "faces": faces, "seed": seed, "guidance": guidance}}
+    validate_finite_json(data, "Proyecto")
     temp = None
     try:
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as handle:
@@ -179,6 +201,7 @@ def load_project(path):
     if path.stat().st_size > 1024 * 1024:
         raise ValueError("Proyecto demasiado grande.")
     data = json.loads(path.read_text(encoding="utf-8"))
+    validate_finite_json(data, "Proyecto")
     if not isinstance(data, dict) or data.get("format") != "AETHRYX" or data.get("version") not in (1, 2, 3):
         raise ValueError("Formato de proyecto no compatible.")
     settings = data.get("settings")

@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import sqlite3
 from uuid import uuid4
+from studio_project import validate_finite_json
 
 
 class ComponentJobs:
@@ -34,6 +35,7 @@ class ComponentJobs:
         return db
 
     def add(self, component, parameters):
+        validate_finite_json(parameters, "Trabajo")
         identifier = uuid4().hex
         with closing(self._connect()) as db, db:
             db.execute("INSERT INTO jobs (id, component, parameters, status) VALUES (?, ?, ?, 'pending')",

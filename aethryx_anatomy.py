@@ -11,6 +11,7 @@ from PIL import Image
 from scipy.interpolate import RBFInterpolator
 from scipy.spatial import cKDTree
 import trimesh
+from studio_project import validate_finite_json
 
 VIEWS = ("front", "side", "back")
 PROPORTIONS = {
@@ -530,8 +531,17 @@ def blocking_geometry_issues(report):
     return issues
 
 
-def export_studio_reconstruction(folder, data, mesh, patches, report, errors, comparisons=None):
+def export_studio_reconstruction(folder, data, mesh, patches, report, errors, comparisons=None, *,
+                                 check_cancelled=None, preserve_partial=False):
     """Keep the complete body and optional reference patches in separate files."""
+    def checkpoint():
+        if check_cancelled is not None:
+            check_cancelled()
+
+    validation = {**report, "landmark_rmse_px_before_proportions": errors}
+    validate_finite_json(data, "Referencias")
+    validate_finite_json(validation, "Validación geométrica")
+    checkpoint()
     issues = blocking_geometry_issues(report)
     if issues:
         raise ValueError("\n".join(issues))
@@ -542,6 +552,7 @@ def export_studio_reconstruction(folder, data, mesh, patches, report, errors, co
     try:
         body = output / "cuerpo-base.glb"
         trimesh.Scene({"cuerpo-base": mesh}).export(body, file_type="glb")
+        checkpoint()
         modular = None
         components = [{"name": "cuerpo-base", "role": "body", "file": body.name}]
         if data.get("export_hybrid") is True:
@@ -573,6 +584,7 @@ def export_studio_reconstruction(folder, data, mesh, patches, report, errors, co
                 hair = layered_hair(mesh, follow_scalp=True, frontal_outline=outline, **layered_opts)
                 baseline = layered_hair(mesh, follow_scalp=True, **layered_opts)
                 for name, piece in hair.items():
+                    checkpoint()
                     contacts = body_contacts(mesh, piece)
                     retained = True
                     if not piece.is_volume or any(contacts.values()):
@@ -612,6 +624,7 @@ def export_studio_reconstruction(folder, data, mesh, patches, report, errors, co
                     for detail, part in fitted_eye_details(eye, left=left).items():
                         pieces[f"{eye_name}-{detail}"] = part
             garment_style = appearance.get("garment_style", "top")
+            checkpoint()
             if garment_style not in {"top", "vestido"}:
                 garment_style = "top"
             try:
@@ -640,6 +653,7 @@ def export_studio_reconstruction(folder, data, mesh, patches, report, errors, co
                 except ValueError:
                     pass
             wardrobe_pose_review = None
+            checkpoint()
             if data.get("repair_hair_in_poses") is True and garment_style == "top":
                 pieces[garment_node], wardrobe_pose_review = fit_shirt_in_poses(mesh, pieces[garment_node])
             if outline and data.get("repair_hair_in_poses") is True:
@@ -647,6 +661,7 @@ def export_studio_reconstruction(folder, data, mesh, patches, report, errors, co
                 preview = PosePreview(trimesh.Scene(pieces))
                 posed = hair_clearance_bodies(preview)
                 for name in hair:
+                    checkpoint()
                     cap = name == "cabello-fondo"
                     pieces[name], repair = clear_hair_penetrations(
                         mesh, pieces[name], clearance=.0035 if cap else .002, posed_bodies=posed,
@@ -676,6 +691,7 @@ def export_studio_reconstruction(folder, data, mesh, patches, report, errors, co
             }}
         else:
             hybrid = None
+        checkpoint()
         if data.get("export_rig") is True or hybrid is not None:
             from aethryx_bridge import inspect_avatar_glb
             from aethryx_rig import export_rigged_avatar
@@ -692,6 +708,7 @@ def export_studio_reconstruction(folder, data, mesh, patches, report, errors, co
             modular = output / "parches.glb"
             patches.export(modular, file_type="glb")
             for name, piece in patches.geometry.items():
+                checkpoint()
                 if name == "sin-asignar":
                     continue
                 path = output / f"componente-{len(components):02d}.glb"
@@ -703,12 +720,17 @@ def export_studio_reconstruction(folder, data, mesh, patches, report, errors, co
         )
         for name, comparison in (comparisons or {}).items():
             comparison.save(output / f"silueta-{name}.png")
-        (output / "referencias.json").write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-        (output / "validacion.json").write_text(json.dumps({
-            **report, "landmark_rmse_px_before_proportions": errors,
-        }, indent=2), encoding="utf-8")
+        (output / "referencias.json").write_text(
+            json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8",
+        )
+        validation.update(report)
+        validate_finite_json(validation, "Validación geométrica")
+        (output / "validacion.json").write_text(
+            json.dumps(validation, indent=2, allow_nan=False), encoding="utf-8",
+        )
     except Exception:
-        shutil.rmtree(output)
+        if not preserve_partial:
+            shutil.rmtree(output)
         raise
     return body, modular
 

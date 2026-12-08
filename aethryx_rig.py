@@ -10,6 +10,7 @@ from scipy.spatial.transform import Rotation
 import trimesh
 
 from aethryx_modular import BODY, EYES, ModularAvatar, head_frame
+from studio_project import validate_finite_json
 
 PC_TRIANGLE_LIMIT = 70_000
 CHAIN_PROFILES = {"VRChat PC Hair Chains", "VRChat PC Adaptive Hair Chains"}
@@ -557,6 +558,12 @@ class _GlbBuffers:
 
     def accessor(self, values, gltf_type, component_type=5126, *, bounds=False):
         values = np.ascontiguousarray(values, dtype=self.numeric_types[component_type])
+        if component_type == 5126 and not np.isfinite(values).all():
+            index = len(self.document.get("accessors", ()))
+            row, *column = np.argwhere(~np.isfinite(values))[0]
+            location = (row, *column)
+            raise ValueError(f"GLB accessors[{index}] {gltf_type}{location}: número no finito "
+                             f"({values[location]!r}).")
         self.binary.extend(b"\0" * (-len(self.binary) % 4))
         offset = len(self.binary)
         self.binary.extend(values.tobytes())
@@ -594,6 +601,7 @@ class _GlbBuffers:
     def encode(self):
         self.binary.extend(b"\0" * (-len(self.binary) % 4))
         self.document["buffers"][0]["byteLength"] = len(self.binary)
+        validate_finite_json(self.document, "GLB")
         data = json.dumps(self.document, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
         data += b" " * (-len(data) % 4)
         return (struct.pack("<4sII", b"glTF", 2, 28 + len(data) + len(self.binary))

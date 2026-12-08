@@ -754,3 +754,16 @@ El Studio incorpora el recorrido mínimo Genesis AutoRig: selección manual de c
 - Se separó la aceptación de cola de la revisión anatómica. La entrega exige confirmaciones manuales asociadas al SHA-256 del GLB editable. No se autorizó el rig de Niki. KIRIA puede explicar la revisión pendiente.
 - Suite final 207 aprobadas en 161,706 s y arranque de Studio desde fuentes. [Informe de Convergence](AETHRYX_CONVERGENCE_REPORT.md)
 - Build privado Convergence actualizado. Arranque con PATH mínimo y datos aislados, código 0. Se preservó el EXE de Unification.
+
+## Genesis Alpha privada · 5 de diciembre de 2026
+
+- OneClick ofrece entrada por botones y puede reutilizar la frontal guardada con confirmación. El proyecto distingue una vista sintetizada de la observación aportada por el operador. KIRIA permite editar turnos y definir o eliminar un alias guardado localmente.
+- CharacterGen conserva la silueta alfa completa en el lienzo de entrada. El ensayo físico 2D de Niki produjo cuatro vistas nuevas, con cambios pequeños y sin recuperar heterocromía ni dedos suficientes. Se preservó el 3D de First Life; Niki sigue pendiente de rig y plataforma.
+- Suite Alpha 208 aprobadas, arranque desde fuentes y prueba Tk de OneClick con el GLB real. [Informe y artefactos](AETHRYX_ALPHA_REPORT.md)
+
+## Genesis OneClick · 8 de diciembre de 2026
+
+- Automático usa el ajuste frontal Genesis en segundo plano y exporta un borrador. El trabajo conserva referencias, archivos parciales y trazas locales. Estudio avanzado conserva las rutas manuales.
+- Prueba gráfica con `nikifinal.png` RGB 1086 × 1448. Se verificaron cancelación, reintento desde el ajuste persistido y exportación con GLB articulado, `.aeth` editable y ZIP auditados. Unity 2022.3.22f1 abortó por IPC de licencias con código 199 antes de importar.
+- Suite de Studio con 210 pruebas aprobadas. Pasaron el rechazo de referencia ausente, el fallo controlado de subprocess y la inyección de RAM insuficiente. La importación, Humanoid, VRChat y la fidelidad artística siguen abiertas.
+- Regresión de finitud para NaN, Infinity y −Infinity. El incidente original queda pendiente de su traceback. [Informe, tiempos y límites](AETHRYX_ONECLICK_REPORT.md)

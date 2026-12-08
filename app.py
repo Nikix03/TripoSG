@@ -1,5 +1,6 @@
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import sqlite3
@@ -8,6 +9,8 @@ import sys
 import tempfile
 import threading
 import tkinter as tk
+import traceback
+from time import monotonic
 from uuid import uuid4
 from collections import deque
 from queue import Empty, Queue
@@ -43,7 +46,7 @@ from aethryx_delivery import DELIVERY_PROFILES, DELIVERY_STAGES, DeliveryCancell
 from aethryx_generation import ENGINES, TRIPOSR_FILES, choose_engine, generation_command, save_engine_settings
 from jobs_dialog import JobsDialog
 from studio_project import (
-    validate_settings, validate_glb, save_project, load_project, newer_recovery, recovery_path,
+    validate_settings, validate_glb, validate_finite_json, save_project, load_project, newer_recovery, recovery_path,
     unsaved_recovery_directory, unsaved_recovery_path,
     generation_recovery_directory, generation_recovery_path,
 )
@@ -62,7 +65,7 @@ from aethryx_avatar import (
     split_disconnected_components,
     transform_scene_object,
 )
-from aethryx_oneclick import OneClickCancelled, create_mesh_project
+from aethryx_oneclick import OneClickCancelled, create_mesh_project, run_automatic_avatar
 from aethryx_neural_review import REVIEW_LABELS
 from aethryx_charactergen import CharacterGenCancelled, fingerprint, run_character_gen
 from aethryx_rig import PosePreview, demo_rotations, export_rigged_avatar
@@ -134,6 +137,12 @@ class AethryxStudio(tk.Tk):
         self.seed = tk.IntVar(value=42)
         self.guidance = tk.DoubleVar(value=7.0)
         self.oneclick_profile = tk.StringVar(value="Studio Quality")
+        self.oneclick_mode = tk.StringVar(value="Automático")
+        self.oneclick_status = tk.StringVar(value="Listo")
+        self.oneclick_resources = tk.StringVar()
+        self.oneclick_images = ()
+        self.oneclick_result = None
+        self.oneclick_workfolder = None
         self.project_path = None
         self._unsaved_recovery = unsaved_recovery_path()
         self._recovery_signature = None
@@ -179,7 +188,6 @@ class AethryxStudio(tk.Tk):
         self.display_mode = tk.StringVar(value="solid")
         self.selection_mode = tk.StringVar(value="object")
         self.grid_visible = tk.BooleanVar(value=False)
-        self.console_visible = tk.BooleanVar(value=True)
 
         self.preview_image = None
         self.loaded_scene = None
@@ -197,6 +205,8 @@ class AethryxStudio(tk.Tk):
         self._configure_styles()
         self._build_menu()
         self._build_ui()
+        if os.name == "nt":
+            self.bind("<Map>", self._map_image_drop, add="+")
         self.protocol("WM_DELETE_WINDOW", self.close_window)
         self.bind("<Control-n>", lambda event: self.new_project())
         self.bind("<Control-o>", lambda event: self.open_project())
@@ -441,11 +451,7 @@ class AethryxStudio(tk.Tk):
         self.main_menu.add_cascade(label="Animacion", menu=animation_menu)
 
         windows_menu = tk.Menu(self.main_menu, **menu_colors)
-        windows_menu.add_checkbutton(
-            label="Consola",
-            variable=self.console_visible,
-            command=self.toggle_console,
-        )
+        windows_menu.add_command(label="Expandir / reducir consola", command=self._resize_console)
         windows_menu.add_command(label="Restablecer espacio de trabajo", command=self.reset_workspace)
         self.main_menu.add_cascade(label="Ventanas", menu=windows_menu)
 
@@ -506,6 +512,8 @@ class AethryxStudio(tk.Tk):
             command=self.generate_avatar_unity,
         )
         self.oneclick_button.pack(side="left", fill="x", expand=True, padx=(0, 10))
+        ttk.Combobox(oneclick, textvariable=self.oneclick_mode, values=("Automático", "Estudio avanzado"),
+                     state="readonly", width=17).pack(side="left", padx=(0, 8))
         ttk.Label(oneclick, text="Perfil de salida", foreground=MUTED).pack(side="left", padx=(0, 6))
         ttk.Combobox(
             oneclick,
@@ -514,17 +522,26 @@ class AethryxStudio(tk.Tk):
             state="readonly",
             width=18,
         ).pack(side="left")
+        self.oneclick_progress = ttk.Progressbar(self, mode="determinate", maximum=len(DELIVERY_STAGES) + 2)
+        self.oneclick_progress.pack(fill="x", padx=14, pady=(1, 3))
 
         quickbar = ttk.Frame(self, padding=(14, 4))
         quickbar.pack(fill="x")
-        ttk.Button(quickbar, text="Importar imagen", command=self.choose_image).pack(side="left", padx=(0, 6))
+        ttk.Button(quickbar, text="Seleccionar o arrastrar imágenes",
+                   command=self._choose_oneclick_images).pack(side="left", padx=(0, 6))
         ttk.Button(quickbar, text="Analizar hoja", command=self.analyze_character_sheet).pack(side="left", padx=6)
         ttk.Button(quickbar, text="Abrir malla", command=self.choose_model).pack(side="left", padx=6)
         ttk.Button(quickbar, text="Exportar GLB", command=self.export_model).pack(side="left", padx=6)
         ttk.Button(quickbar, text="Carpeta de salida", command=self.open_output_folder).pack(side="left", padx=6)
-        ttk.Label(quickbar, text="Vista previa; la malla fuente se conserva sin modificar", foreground=MUTED).pack(
-            side="right", padx=8
-        )
+        self.oneclick_folder_button = ttk.Button(quickbar, text="Resultados OneClick",
+                                                command=self._open_oneclick_result, state="disabled")
+        self.oneclick_folder_button.pack(side="left", padx=6)
+        self.oneclick_save_button = ttk.Button(quickbar, text="Guardar avatar…",
+                                              command=self._save_oneclick_result, state="disabled")
+        self.oneclick_save_button.pack(side="left", padx=6)
+        self.oneclick_unity_button = ttk.Button(quickbar, text="Abrir en Unity…",
+                                               command=self._open_oneclick_unity, state="disabled")
+        self.oneclick_unity_button.pack(side="left", padx=6)
 
         self.main_panes = ttk.Panedwindow(self, orient="horizontal")
         self.main_panes.pack(fill="both", expand=True, padx=10, pady=(4, 8))
@@ -536,10 +553,21 @@ class AethryxStudio(tk.Tk):
         self.main_panes.add(self.inspector_panel, weight=1)
 
         self.console_frame = ttk.Frame(self, style="Panel.TFrame", padding=(10, 6))
+        console_grip = ttk.Separator(self.console_frame, orient="horizontal", cursor="sb_v_double_arrow")
+        console_grip.pack(fill="x", ipady=3)
+        console_grip.bind("<ButtonPress-1>", self._start_console_resize)
+        console_grip.bind("<B1-Motion>", self._drag_console_resize)
         console_header = ttk.Frame(self.console_frame, style="Panel.TFrame")
         console_header.pack(fill="x")
         ttk.Label(console_header, text="CONSOLA", style="Section.TLabel").pack(side="left")
         ttk.Button(console_header, text="Limpiar", command=self.clear_log).pack(side="right")
+        ttk.Button(console_header, text="Expandir / reducir", command=self._resize_console).pack(side="right")
+        self.log_filters = {level: tk.BooleanVar(value=True) for level in ("INFO", "WARNING", "ERROR", "DEBUG")}
+        for level, enabled in self.log_filters.items():
+            ttk.Checkbutton(console_header, text=level, variable=enabled,
+                            command=lambda name=level: self.log.tag_configure(
+                                name, elide=not self.log_filters[name].get()
+                            )).pack(side="left", padx=(8, 0))
         self.log = tk.Text(
             self.console_frame,
             height=6,
@@ -552,12 +580,13 @@ class AethryxStudio(tk.Tk):
             font=("Consolas", 9),
         )
         self.log.pack(fill="x", expand=False, pady=(5, 0))
-        self.console_frame.pack(fill="x", padx=10, pady=(0, 6))
+        self.console_frame.pack(side="bottom", fill="x", padx=10, pady=(0, 6), before=self.main_panes)
 
         footer = ttk.Frame(self, padding=(12, 3, 12, 8))
-        footer.pack(fill="x")
+        footer.pack(side="bottom", fill="x", before=self.console_frame)
         self.status = tk.StringVar(value="Listo")
         ttk.Label(footer, textvariable=self.status).pack(side="left")
+        ttk.Label(footer, textvariable=self.oneclick_resources, foreground=CYAN).pack(side="right", padx=8)
         self.gpu_status = tk.StringVar(value="GPU: comprobando...")
         ttk.Label(footer, textvariable=self.gpu_status, foreground=CYAN).pack(side="right")
 
@@ -817,6 +846,7 @@ class AethryxStudio(tk.Tk):
 
     @staticmethod
     def _project_signature(fields):
+        validate_finite_json(fields, "Recuperación")
         return json.dumps(fields, sort_keys=True, ensure_ascii=False, allow_nan=False)
 
     def _auto_recovery(self):
@@ -838,7 +868,7 @@ class AethryxStudio(tk.Tk):
                     self._recovery_signature = signature
                     self.append_log(f"Recuperación local guardada en {snapshot.name}.")
         except (OSError, ValueError, TypeError, tk.TclError) as exc:
-            self.append_log(f"No se pudo guardar la recuperación: {exc}")
+            self.append_log(f"No se pudo guardar la recuperación: {exc}\n{traceback.format_exc()}")
 
     def close_window(self):
         if self.generation_active:
@@ -976,6 +1006,9 @@ class AethryxStudio(tk.Tk):
     def generate_avatar_unity(self):
         if not self._workspace_available():
             return
+        if self.oneclick_mode.get() == "Automático":
+            self._queue_automatic_avatar()
+            return
         neural = messagebox.askyesnocancel(
             "Generar avatar para Unity",
             "¿Reconstruir con CharacterGen privado?\n\n"
@@ -1001,6 +1034,275 @@ class AethryxStudio(tk.Tk):
             self.create_avatar_from_image()
         else:
             self._oneclick_mesh_avatar()
+
+    def _choose_oneclick_images(self):
+        if not self._workspace_available():
+            return
+        paths = filedialog.askopenfilenames(
+            parent=self, title="Seleccionar referencias OneClick",
+            filetypes=[("Imágenes", "*.png *.jpg *.jpeg *.webp *.bmp")],
+        )
+        if paths:
+            self._set_oneclick_images(paths)
+
+    def _set_oneclick_images(self, paths):
+        if not self._workspace_available():
+            return
+        if not 1 <= len(paths) <= 4 or any(Path(path).suffix.lower() not in SUPPORTED_IMAGES for path in paths):
+            self.status.set("Selecciona entre una y cuatro imágenes PNG, JPG, WEBP o BMP.")
+            return
+        self.oneclick_images = tuple(paths)
+        self.image_path.set(paths[0])
+        self._load_reference_preview()
+        self.status.set(f"{len(paths)} referencia(s) lista(s) para OneClick.")
+
+    def _map_image_drop(self, event):
+        if event.widget is self and not hasattr(self, "_image_drop_callback"):
+            self._enable_image_drop()
+
+    def _enable_image_drop(self):
+        import ctypes
+        from ctypes import wintypes
+
+        shell, user, controls = ctypes.windll.shell32, ctypes.windll.user32, ctypes.windll.comctl32
+        pointer = ctypes.c_size_t
+        result = ctypes.c_ssize_t
+        callback_type = ctypes.WINFUNCTYPE(
+            result, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM, pointer, pointer,
+        )
+        user.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+        user.GetAncestor.restype = wintypes.HWND
+        controls.SetWindowSubclass.argtypes = [wintypes.HWND, callback_type, pointer, pointer]
+        controls.SetWindowSubclass.restype = wintypes.BOOL
+        controls.RemoveWindowSubclass.argtypes = [wintypes.HWND, callback_type, pointer]
+        controls.DefSubclassProc.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        controls.DefSubclassProc.restype = result
+        shell.DragAcceptFiles.argtypes = [wintypes.HWND, wintypes.BOOL]
+        shell.DragQueryFileW.argtypes = [wintypes.HANDLE, wintypes.UINT, wintypes.LPWSTR, wintypes.UINT]
+        shell.DragQueryFileW.restype = wintypes.UINT
+        shell.DragFinish.argtypes = [wintypes.HANDLE]
+        window = user.GetAncestor(self.winfo_id(), 2)
+        subclass_id = 1
+
+        @callback_type
+        def drop(hwnd, message, wparam, lparam, identifier, _data):
+            if message == 0x0233:  # WM_DROPFILES
+                try:
+                    count = shell.DragQueryFileW(wparam, 0xFFFFFFFF, None, 0)
+                    paths = []
+                    for index in range(min(count, 5)):
+                        size = shell.DragQueryFileW(wparam, index, None, 0) + 1
+                        name = ctypes.create_unicode_buffer(size)
+                        if shell.DragQueryFileW(wparam, index, name, size):
+                            paths.append(name.value)
+                    self.after_idle(self._set_oneclick_images, paths)
+                finally:
+                    shell.DragFinish(wparam)
+                return 0
+            if message == 0x0082:  # WM_NCDESTROY
+                controls.RemoveWindowSubclass(hwnd, drop, identifier)
+            return controls.DefSubclassProc(hwnd, message, wparam, lparam)
+
+        if window and controls.SetWindowSubclass(window, drop, subclass_id, 0):
+            self._image_drop_callback = drop
+            shell.DragAcceptFiles(window, True)
+
+    def _queue_automatic_avatar(self):
+        image = self.image_path.get().strip()
+        if not image:
+            self._choose_oneclick_images()
+            image = self.image_path.get().strip()
+            if not image:
+                return
+        selected = self.oneclick_images if self.oneclick_images and self._same_path(
+            self.oneclick_images[0], image) else (image,)
+        try:
+            fields = self._project_fields()
+            settings = {key: fields[key] for key in ("steps", "faces", "seed", "guidance")}
+            validate_settings(**settings)
+            paths = [str(Path(path).resolve()) for path in selected]
+            references = [region for region in self.reference_regions if any(
+                self._same_path(region["path"], path) for path in paths)]
+            data = {"engine": "genesis_auto", "images": paths, "references": references,
+                    "settings": settings, "profile": self.oneclick_profile.get()}
+            if self.component_jobs is None:
+                self.component_jobs = ComponentJobs(generation_recovery_directory() / "components.sqlite3")
+            self.component_jobs.entries()
+            identifier = self.component_jobs.add("Genesis OneClick", data)
+            self._run_automatic_avatar_job(identifier, data)
+        except (OSError, ValueError, sqlite3.Error, tk.TclError) as exc:
+            self.append_log(traceback.format_exc())
+            messagebox.showerror("Genesis OneClick", str(exc), parent=self)
+
+    def _open_oneclick_result(self):
+        folder = self.oneclick_result or self.oneclick_workfolder
+        if folder is not None and folder.is_dir():
+            os.startfile(folder)
+
+    def _save_oneclick_result(self):
+        parent = filedialog.askdirectory(parent=self, title="Guardar una copia de la entrega")
+        if parent and self.oneclick_result is not None:
+            destination = Path(parent) / f"AETHRYX-{uuid4().hex[:12]}"
+            try:
+                if destination.resolve().is_relative_to(self.oneclick_result.resolve()):
+                    raise ValueError("Elige una carpeta fuera de la entrega actual.")
+                shutil.copytree(self.oneclick_result, destination)
+            except (OSError, ValueError) as exc:
+                messagebox.showerror("Guardar avatar", str(exc), parent=self)
+            else:
+                self.status.set(f"Avatar guardado en {destination}")
+
+    def _open_oneclick_unity(self):
+        if self.oneclick_result is None or not self._workspace_available():
+            return
+        selected = filedialog.askdirectory(parent=self, title="Seleccionar un proyecto de Unity")
+        if not selected:
+            return
+        project = Path(selected)
+        try:
+            version_line = (project / "ProjectSettings" / "ProjectVersion.txt").read_text(
+                encoding="utf-8-sig"
+            ).splitlines()[0]
+            version = version_line.removeprefix("m_EditorVersion: ").strip()
+            if not re.fullmatch(r"\d+\.\d+\.\d+[abfp]\d+", version):
+                raise ValueError("No se pudo identificar la versión del proyecto Unity.")
+            roots = [Path(os.environ.get(name, r"C:\Program Files")) for name in ("ProgramFiles", "ProgramW6432")]
+            editor = next((root / "Unity" / "Hub" / "Editor" / version / "Editor" / "Unity.exe"
+                           for root in roots
+                           if (root / "Unity" / "Hub" / "Editor" / version / "Editor" / "Unity.exe").is_file()), None)
+            if editor is None:
+                raise FileNotFoundError(f"No se encontró Unity {version} en las rutas de Unity Hub.")
+            subprocess.Popen([str(editor), "-projectPath", str(project.resolve())])
+        except (OSError, ValueError, IndexError) as exc:
+            messagebox.showwarning("Abrir en Unity", f"{exc}\nEl ZIP sigue disponible en Resultados OneClick.",
+                                   parent=self)
+        else:
+            self.status.set("Unity iniciado · sigue IMPORTAR.txt dentro del ZIP para importar el borrador")
+
+    def _run_automatic_avatar_job(self, identifier, data):
+        attempt = self.component_jobs.start(identifier)
+        self.active_component_job = (identifier, attempt)
+        self.generation_active = True
+        self.cancel_event = cancelled = threading.Event()
+        self.generate_button.state(["disabled"])
+        self.oneclick_button.state(["disabled"])
+        self.cancel_button.state(["!disabled"])
+        self.progress.configure(mode="indeterminate")
+        self.progress.start(12)
+        self.oneclick_progress.configure(value=0)
+        folder = generation_recovery_directory() / "Genesis" / identifier
+        self.oneclick_result = None
+        self.oneclick_workfolder = folder
+        for button in (self.oneclick_folder_button, self.oneclick_save_button, self.oneclick_unity_button):
+            button.state(["disabled"])
+        events = Queue()
+        started = stage_started = monotonic()
+        label = "Iniciar OneClick"
+        index = 0
+        total = len(DELIVERY_STAGES) + 2
+        policy = self.resource_policy
+        self.oneclick_status.set(label)
+        self.status.set(label)
+        finished = threading.Event()
+
+        def monitor():
+            peak = 0
+            while not finished.is_set():
+                cpu, ram, adapters, vram = sample_generation_resources(os.getpid())
+                values = []
+                if cpu is not None:
+                    values.append(f"CPU global {cpu:.0f}%")
+                if ram is not None:
+                    values.append(f"RAM libre {ram:.1f} GiB")
+                if adapters:
+                    capacity = adapters[0]["vram_total_mib"]
+                    free = adapters[0]["vram_free_mib"]
+                    if capacity is not None and free is not None:
+                        values.append(f"VRAM global {(capacity - free) / 1024:.1f} GiB")
+                        peak = max(peak, capacity - free)
+                if vram is not None:
+                    values.append(f"VRAM Studio {vram / 1024:.1f} GiB")
+                events.put(("resources", " · ".join(values)))
+                finished.wait(3)
+            if peak:
+                try:
+                    (folder / f"recursos-{attempt}.json").write_text(
+                        json.dumps({"observed_global_vram_peak_mib": peak,
+                                    "sampling_interval_seconds": 3},
+                                   allow_nan=False), encoding="utf-8",
+                    )
+                except OSError:
+                    pass
+
+        def work():
+            try:
+                output = run_automatic_avatar(
+                    folder, data, cancelled,
+                    lambda step, title: events.put(("stage", (step, title))),
+                    resource_policy=policy,
+                )
+            except OneClickCancelled:
+                events.put(("cancelled", None))
+            except Exception as exc:
+                trace = traceback.format_exc()
+                try:
+                    folder.mkdir(parents=True, exist_ok=True)
+                    (folder / f"intento-{attempt}.log").write_text(trace, encoding="utf-8")
+                except OSError:
+                    trace += traceback.format_exc()
+                events.put(("failed", (str(exc), trace)))
+            else:
+                events.put(("complete", output))
+
+        def poll():
+            nonlocal label, index, stage_started
+            while True:
+                try:
+                    state, value = events.get_nowait()
+                except Empty:
+                    elapsed = int(monotonic() - started)
+                    idle = " · etapa prolongada" if monotonic() - stage_started >= 60 else ""
+                    activity = "Cancelando" if cancelled.is_set() else f"{index + 1}/{total} · {label}"
+                    self.status.set(f"{activity} · {elapsed}s{idle}")
+                    self.after(150, poll)
+                    return
+                if state == "stage":
+                    index, label = value
+                    self.oneclick_status.set(label)
+                    self.oneclick_progress.configure(value=index)
+                    stage_started = monotonic()
+                    self.append_log(f"OneClick {index + 1}/{total} · {label}")
+                    continue
+                if state == "resources":
+                    self.oneclick_resources.set(value)
+                    continue
+                finished.set()
+                self.oneclick_resources.set("")
+                if folder.is_dir():
+                    self.oneclick_folder_button.state(["!disabled"])
+                if state == "failed":
+                    error, trace = value
+                    self.append_log(trace, level="ERROR")
+                    self.oneclick_status.set(f"Error · {label}")
+                    self._generation_failed(error)
+                elif state == "cancelled" or cancelled.is_set():
+                    self.oneclick_status.set("Cancelado")
+                    self._generation_cancelled(detail=f"OneClick cancelado. Reintenta desde la cola. Archivos en {folder}")
+                else:
+                    self.oneclick_result = value
+                    self.oneclick_save_button.state(["!disabled"])
+                    self.oneclick_unity_button.state(["!disabled"])
+                    model = str(value / "avatar-modular.glb")
+                    self._generation_finished(model)
+                    self.oneclick_progress.configure(value=total)
+                    self.load_model(model)
+                    self.oneclick_status.set("Borrador exportado")
+                    self.status.set("Borrador exportado · Unity y VRChat pendientes de validación")
+                return
+
+        threading.Thread(target=work, daemon=True).start()
+        threading.Thread(target=monitor, daemon=True).start()
+        self.after(150, poll)
 
     def _queue_character_gen(self):
         dialog = tk.Toplevel(self)
@@ -1976,6 +2278,7 @@ class AethryxStudio(tk.Tk):
             "image": self.image_path.get(),
             "component_job_counts": queue,
             "charactergen_job_counts": neural_queue,
+            "oneclick_status": self.oneclick_status.get() if hasattr(self, "oneclick_status") else None,
             "anatomy_setup": getattr(self, "anatomy_setup", None),
             "last_worker_finding": getattr(self, "last_worker_finding", None),
             "last_failure_stage": getattr(self, "last_failure_stage", None),
@@ -2844,19 +3147,26 @@ class AethryxStudio(tk.Tk):
         self.after(100, lambda: self.main_panes.sashpos(1, 1120))
         self.status.set("Espacio de trabajo restablecido.")
 
-    def toggle_console(self):
-        if self.console_visible.get():
-            self.console_frame.pack(fill="x", padx=10, pady=(0, 6))
-        else:
-            self.console_frame.pack_forget()
+    def _resize_console(self):
+        self.log.configure(height=15 if int(self.log.cget("height")) == 6 else 6)
 
-    def append_log(self, text):
+    def _start_console_resize(self, event):
+        self.console_drag = (event.y_root, int(self.log.cget("height")))
+
+    def _drag_console_resize(self, event):
+        y, height = self.console_drag
+        line_height = max(1, self.log.winfo_height() // int(self.log.cget("height")))
+        self.log.configure(height=max(4, min(20, height + (y - event.y_root) // line_height)))
+
+    def append_log(self, text, *, level="INFO"):
+        lines = (text.rstrip() + "\n").splitlines(keepends=True)
         self.log.configure(state="normal")
-        self.log.insert("end", text.rstrip() + "\n")
-        self.log_line_count += 1
+        self.log.insert("end", f"[{level}] " + "".join(lines), level)
+        self.log_line_count += len(lines)
         if self.log_line_count > MAX_LOG_LINES:
-            self.log.delete("1.0", "2.0")
-            self.log_line_count -= 1
+            overflow = self.log_line_count - MAX_LOG_LINES
+            self.log.delete("1.0", f"{overflow + 1}.0")
+            self.log_line_count = MAX_LOG_LINES
         self.log.see("end")
         self.log.configure(state="disabled")
 
@@ -3143,6 +3453,9 @@ class AethryxStudio(tk.Tk):
             return
         if data.get("engine") == "delivery":
             self._run_delivery_job(row["id"], data)
+            return
+        if data.get("engine") == "genesis_auto":
+            self._run_automatic_avatar_job(row["id"], data)
             return
         output = Path(data["output"])
         output = output.with_name(f"{output.stem}-{row['id'][:12]}-intento-{row['attempt'] + 1}{output.suffix}")
@@ -3568,7 +3881,7 @@ class AethryxStudio(tk.Tk):
         self.oneclick_button.state(["!disabled"])
         self.cancel_button.state(["disabled"])
         self.status.set("Error durante la generacion")
-        self.append_log(error)
+        self.append_log(error, level="ERROR")
         messagebox.showerror("Error al generar", error[-4000:])
 
 

@@ -95,6 +95,8 @@ class JobsDialog(tk.Toplevel):
         engine = params.get("engine", "triposg")
         if engine == "delivery":
             summary = f"Entrega de avatar · {Path(params['source']).name}"
+        elif engine == "genesis_auto":
+            summary = f"Genesis OneClick · {len(params['images'])} referencia(s) · borrador automático"
         elif engine == "blender":
             summary = f"Blender · {Path(params['source']).name} → {Path(params['output']).suffix.upper()}"
         elif engine == "charactergen":

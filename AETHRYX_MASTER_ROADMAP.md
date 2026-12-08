@@ -163,3 +163,11 @@ La preparación reconoce costuras UV como continuidad topológica sin eliminar s
 Studio coteja confirmaciones anatómicas con la huella del derivado editable antes de preparar rig. La evidencia de Niki sitúa parte del problema en las vistas sintéticas y más pérdida de rostro y dedos en 3D. Se preservaron malla y albedo en la copia OneClick, que permanece en revisión. El siguiente hito requiere vistas candidatas adecuadas o una reconstrucción que supere la revisión de rostro, manos y superficies fusionadas. [Informe y artefactos](AETHRYX_CONVERGENCE_REPORT.md)
 
 Forge produjo el build privado Convergence y pasó el arranque aislado. El EXE anterior sigue disponible. El piloto en Windows limpio y la aprobación para distribuir permanecen separados. [Build e instrucciones](AETHRYX_CONVERGENCE_REPORT.md)
+
+### Genesis Alpha privada
+
+La entrada de OneClick usa botones y conserva la frontal del trabajo para revisión. Separamos imágenes sintetizadas de observaciones y ampliamos la memoria local de KIRIA con edición individual y un perfil básico. La corrección del encuadre evitó recortes de siluetas anchas, pero el ensayo controlado de Niki apenas cambió las vistas y no cerró los criterios de rostro, manos ni rig. [Informe Alpha](AETHRYX_ALPHA_REPORT.md)
+
+### Genesis OneClick · 8 de diciembre
+
+El recorrido Automático se ejercitó en Tk con `nikifinal.png` y produjo un borrador ajustado desde una frontal con paquete Unity verificado localmente. El siguiente hito artístico requiere un candidato neuronal multivista con evidencia de identidad, manos, prendas y deformación. La importación Unity, Humanoid, VRChat y la aceptación de distribución conservan sus criterios de cierre. [Informe OneClick](AETHRYX_ONECLICK_REPORT.md)

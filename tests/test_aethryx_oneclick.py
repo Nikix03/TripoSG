@@ -1,6 +1,8 @@
 import tempfile
 import unittest
 from pathlib import Path
+from threading import Event
+from unittest.mock import patch
 
 from PIL import Image, ImageDraw
 import numpy as np
@@ -10,8 +12,42 @@ from trimesh.visual.texture import TextureVisuals
 
 from aethryx_avatar import split_disconnected_components
 from aethryx_neural_review import REVIEW_LABELS, require_neural_review
-from aethryx_oneclick import create_mesh_project
+from aethryx_delivery import DeliveryCancelled
+from aethryx_oneclick import OneClickCancelled, create_mesh_project, run_automatic_avatar
 from studio_project import load_project
+
+
+class OneClickRecoveryTests(unittest.TestCase):
+    def test_interrupted_delivery_reuses_prepared_references_and_detects_changes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            image = root / "front.png"
+            Image.new("RGB", (16, 24)).save(image)
+            request = {"images": [str(image)], "references": [], "profile": "Studio Quality",
+                       "settings": dict(steps=50, faces=-1, seed=42, guidance=7)}
+            folder = root / "job"
+
+            def prepare(source, *, work_dir, **options):
+                working = work_dir / "front-auto.png"
+                working.write_bytes(Path(source).read_bytes())
+                return {"views": {"front": {
+                    "image": str(working), "landmark_sources": {}, "facial_points": {},
+                }}}
+
+            def run():
+                return run_automatic_avatar(folder, request, Event(), lambda *_: None)
+
+            with patch("aethryx_oneclick.build_auto_front_setup", side_effect=prepare) as fit, patch(
+                "aethryx_oneclick.build_reviewed_delivery", side_effect=[DeliveryCancelled(), folder / "result"],
+            ):
+                with self.assertRaises(OneClickCancelled):
+                    run()
+                self.assertEqual(run(), folder / "result")
+                fit.assert_called_once()
+                with image.open("ab") as stream:
+                    stream.write(b"changed")
+                with self.assertRaisesRegex(ValueError, "referencias cambiaron"):
+                    run()
 
 
 class OneClickMeshProjectTests(unittest.TestCase):

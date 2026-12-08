@@ -5,18 +5,106 @@ import re
 
 import numpy as np
 import trimesh
+from PIL import Image
 
 from aethryx_avatar import _mesh_components, split_disconnected_components
-from aethryx_delivery import DELIVERY_PROFILES
+from aethryx_delivery import DELIVERY_PROFILES, DeliveryCancelled, build_reviewed_delivery
 from aethryx_materials import orthographic_reference_projection
 from aethryx_modular import BODY
 from aethryx_neural_review import body_topology, sha256_file
 from aethryx_rig import _closed_volume_for_rigging
-from studio_project import save_project
+from aethryx_reference import build_auto_front_setup, classify_reference_set
+from character_sheet import crop_reference, generation_reference
+from studio_project import load_project, save_project
 
 
 class OneClickCancelled(Exception):
     """Cancellation requested while preparing a mesh-based avatar project."""
+
+
+def run_automatic_avatar(folder, request, cancelled, on_stage, *, resource_policy=None):
+    """Prepare an editable frontal draft, then run the native Unity export."""
+    def check_cancelled():
+        if cancelled.is_set():
+            raise OneClickCancelled()
+
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    if resource_policy is not None:
+        import psutil
+        available = psutil.virtual_memory().available / 1024**3
+        if available < resource_policy.minimum_available_ram_gib:
+            raise MemoryError(f"RAM insuficiente: {available:.1f} GiB libres; "
+                              f"el perfil requiere {resource_policy.minimum_available_ram_gib:.1f} GiB.")
+    project = folder / "Genesis.aeth"
+    paths = request["images"]
+    references = request["references"]
+    sources = dict.fromkeys([*paths, *(region["path"] for region in references)])
+    hashes = {path: sha256_file(path) for path in sources}
+    check_cancelled()
+    on_stage(0, "Preparar referencias")
+    if project.is_file():
+        setup = load_project(project)["anatomy_setup"]
+        if setup["source_hashes"] != hashes or any(
+            sha256_file(folder / name) != digest
+            for name, digest in setup["prepared_hashes"].items()
+        ):
+            raise ValueError("Las referencias cambiaron. Inicia una generación nueva con estos archivos.")
+    else:
+        views, review = classify_reference_set(paths) if len(paths) > 1 else ({"front": paths[0]}, {})
+        if "front" not in views:
+            raise ValueError("Identifica la vista frontal en el nombre del archivo o usa una selección revisada.")
+        original = views["front"]
+        for path in paths:
+            with Image.open(path) as image:
+                image.verify()
+        frontal_regions = [
+            region for region in references
+            if region["view"] == "front" and Path(region["path"]).resolve() == Path(original).resolve()
+        ]
+        image, primary = generation_reference(frontal_regions, original)
+        input_kind = "multiview_set" if len(paths) > 1 else "single_image"
+        if primary:
+            image = folder / "front-panel.png"
+            crop_reference(primary["path"], primary["bbox"]).save(image)
+            input_kind = "reviewed_sheet"
+        on_stage(1, "Detectar silueta y ajustar anatomía frontal")
+        setup = build_auto_front_setup(image, work_dir=folder, use_see_through=True, profile="Auto",
+                                       cancelled=cancelled, detect_sheet=not primary and len(paths) == 1)
+        if "detected_sheet_panel" in setup:
+            input_kind = "detected_sheet"
+        check_cancelled()
+        front = setup["views"]["front"]
+        origins = list(front["landmark_sources"].values())
+        evidence = {
+            "pose_detector_anchors": origins.count("pose_detector"),
+            "silhouette_inferred_anchors": origins.count("silhouette_inference"),
+            "facial_anchors": len(front["facial_points"]),
+            "semantic_mask_available": "mask" in front,
+            "observed_views_used_for_fit": ["front"],
+            "depth_source": "template",
+            "anatomical_confidence": "limited_frontal_evidence",
+        }
+        setup.update(geometry_source="fitted_template", multiview_reconstruction=False,
+                     reference_processing="automatic_frontal_template_fit",
+                     automatic_quality="draft", automatic_evidence=evidence, source_hashes=hashes,
+                     input_kind=input_kind, observed_reference_paths=views | review,
+                     review_references=review)
+        setup["prepared_hashes"] = {
+            Path(front[key]).name: sha256_file(front[key]) for key in ("image", "body_mask", "mask") if key in front
+        }
+        if any(sha256_file(path) != digest for path, digest in hashes.items()):
+            raise ValueError("Las referencias cambiaron durante el ajuste.")
+        save_project(project, image=original, model=None, output=folder / "avatar-articulado.glb",
+                     anatomy_setup=setup, references=references, overwrite=False, **request["settings"])
+    check_cancelled()
+    try:
+        return build_reviewed_delivery(
+            project, folder, profile=request["profile"], cancelled=cancelled,
+            on_stage=lambda index, label: on_stage(index + 2, label),
+        )
+    except DeliveryCancelled as exc:
+        raise OneClickCancelled() from exc
 
 
 def create_mesh_project(source, destination, component_id, reference_views, profile, *,
@@ -66,7 +154,13 @@ def create_mesh_project(source, destination, component_id, reference_views, prof
     for node, index, piece, transform in _mesh_components(source, weld_uv=weld_uv):
         identifier = f"{node}-component-{index}"
         piece = piece.copy()
+        if np.asarray(transform).shape != (4, 4) or not np.isfinite(transform).all():
+            raise ValueError(f"Transformación no finita o inválida en {identifier}.")
+        if not np.isfinite(piece.vertices).all():
+            raise ValueError(f"Vértices no finitos en {identifier}.")
         piece.apply_transform(orientation @ transform)
+        if not np.isfinite(piece.vertices).all():
+            raise ValueError(f"La transformación produjo vértices no finitos en {identifier}.")
         if identifier == component_id:
             if not _closed_volume_for_rigging(piece):
                 raise ValueError(

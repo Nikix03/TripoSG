@@ -19,6 +19,7 @@ FINDINGS = {
     "driver_incompatible": "El mensaje CUDA indica un controlador incompatible o insuficiente.",
     "missing_model": "El worker informa que falta un archivo de modelo.",
     "missing_npu": "El mensaje indica que el runtime no dispone de un dispositivo NPU.",
+    "nonfinite_data": "La etapa encontró un número no finito en los datos del avatar.",
     "unclassified": "El mensaje disponible no permite identificar la causa.",
 }
 CATEGORIES = {"error", "compatibilidad", "rendimiento", "sugerencia"}
@@ -35,6 +36,7 @@ ACTIONS = {
     "driver_incompatible": "Comprueba el controlador con el inventario y los requisitos oficiales.",
     "missing_model": "Comprueba que el modelo autorizado exista en su ubicación configurada.",
     "missing_npu": "Comprueba el dispositivo y el runtime con la sonda aislada. Puedes seguir con CPU.",
+    "nonfinite_data": "Consulta el campo indicado en la traza. Conserva el ajuste anterior y revisa la entrada antes de reintentar.",
 }
 
 
@@ -52,8 +54,10 @@ def classify_worker_error(message):
         "cuda_error_out_of_memory",
     )):
         return "cuda_memory"
-    if "aplazado por memoria ram" in text:
+    if "aplazado por memoria ram" in text or "ram insuficiente" in text:
         return "ram_admission"
+    if "número no finito" in text or "out of range float values are not json compliant" in text:
+        return "nonfinite_data"
     if "cuda driver version is insufficient" in text or "cuda driver too old" in text:
         return "driver_incompatible"
     if "no se encontr" in text and ("modelo local" in text or "checkpoint" in text):

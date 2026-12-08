@@ -5,6 +5,8 @@ import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from time import monotonic
+import traceback
 
 import cv2
 import numpy as np
@@ -163,7 +165,7 @@ def import_see_through_v2(path, size, *, include_eyes=False):
     return Image.fromarray(rgb)
 
 
-def segment_see_through_v2(image_path, size, python, source, checkpoint, *, cancelled):
+def segment_see_through_v2(image_path, size, python, source, checkpoint, *, cancelled, log_path=None, timeout=None):
     from aethryx_runtime import find_script, worker_environment
 
     worker = find_script(Path("scripts") / "segment_see_through.py") or (
@@ -176,17 +178,25 @@ def segment_see_through_v2(image_path, size, python, source, checkpoint, *, canc
         with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                               encoding="utf-8", errors="replace", env=worker_environment(),
                               creationflags=flags) as child:
+            started = monotonic()
             while True:
-                if cancelled.is_set():
+                expired = timeout is not None and monotonic() - started >= timeout
+                if cancelled.is_set() or expired:
                     from aethryx_workers import terminate_worker
                     terminate_worker(child)
-                    child.communicate()
+                    stdout, error = child.communicate()
+                    if log_path is not None:
+                        Path(log_path).write_text(stdout + "\n" + error, encoding="utf-8")
+                    if expired:
+                        raise TimeoutError("La segmentación semántica superó su tiempo límite.")
                     return None
                 try:
-                    _, error = child.communicate(timeout=.2)
+                    stdout, error = child.communicate(timeout=.2)
                     break
                 except subprocess.TimeoutExpired:
                     continue
+            if log_path is not None:
+                Path(log_path).write_text(stdout + "\n" + error, encoding="utf-8")
             if child.returncode:
                 raise RuntimeError(error.strip()[-1200:] or f"See-through terminó con código {child.returncode}.")
         if cancelled.is_set():
@@ -347,6 +357,8 @@ def silhouette_calibration(foreground, points):
     if foreground is None:
         return None
     rows, _ = np.where(foreground)
+    if not len(rows):
+        return None
     crown, floor = float(rows.min()), float(rows.max())
     height = floor - crown
     if height < 8:
@@ -699,8 +711,45 @@ def select_body_profile(points, confidence):
     return "Anime neutro"
 
 
+def _frontal_sheet_panel(rgba, foreground, workspace, pose_detector):
+    """Find separated full-height columns and select a supported frontal candidate."""
+    mask = np.asarray(foreground) >= 128
+    occupied = np.flatnonzero(mask.sum(axis=0) >= max(4, rgba.height * .025))
+    if not len(occupied):
+        return None
+    breaks = np.flatnonzero(np.diff(occupied) >= max(12, rgba.width * .035)) + 1
+    bands = [band for band in np.split(occupied, breaks)
+             if band[-1] - band[0] >= rgba.width * .12
+             and np.count_nonzero(mask[:, band[0]:band[-1]+1].any(axis=1)) >= rgba.height * .6]
+    if len(bands) < 2:
+        return None
+    candidates = []
+    margin = max(2, round(rgba.width * .015))
+    for index, band in enumerate(bands):
+        x0, x1 = max(0, int(band[0]) - margin), min(rgba.width, int(band[-1]) + margin + 1)
+        box = (x0, 0, x1, rgba.height)
+        panel = rgba.crop(box)
+        source = workspace / f"panel-{index + 1}.png"
+        panel.save(source)
+        points = pose_detector(source, return_confidence=True)
+        required = (0, 11, 12, 23, 24)
+        if any(key not in points or points[key]["visibility"] < .55 for key in required):
+            continue
+        nose, shoulder_a, shoulder_b, hip_a, hip_b = (points[key]["xy"] for key in required)
+        shoulder_width = abs(shoulder_a[0] - shoulder_b[0])
+        torso_height = abs((hip_a[1] + hip_b[1] - shoulder_a[1] - shoulder_b[1]) / 2)
+        asymmetry = abs(nose[0] - (shoulder_a[0] + shoulder_b[0]) / 2)
+        if (np.isfinite([shoulder_width, torso_height, asymmetry]).all() and torso_height > 1
+                and shoulder_width > .4 * torso_height and asymmetry < .28 * shoulder_width):
+            candidates.append((min(points[key]["visibility"] for key in required), box))
+    candidates.sort(reverse=True)
+    if not candidates or (len(candidates) > 1 and candidates[0][0] - candidates[1][0] < .08):
+        raise ValueError("Se detectaron varios paneles. Aprueba la frontal en Analizar hoja para usar esta referencia.")
+    return candidates[0][1]
+
+
 def build_auto_front_setup(image_path, *, work_dir=None, use_see_through=False, use_sculpted_body=True,
-                           profile="Anime neutro", root=None):
+                           profile="Anime neutro", root=None, cancelled=None, detect_sheet=False):
     """Build an automatic, validated single-image Genesis setup with pose, proportions, and palette."""
     from tempfile import mkdtemp
     from threading import Event
@@ -727,6 +776,13 @@ def build_auto_front_setup(image_path, *, work_dir=None, use_see_through=False, 
         rgba_arr[:, :, 3] = np.asarray(fg_mask)
         rgba = Image.fromarray(rgba_arr, "RGBA")
 
+    panel_box = None
+    if detect_sheet:
+        panel_box = _frontal_sheet_panel(rgba, fg_mask, work, suggest_anatomical_points)
+        if panel_box is not None:
+            rgba = rgba.crop(panel_box)
+            fg_mask = fg_mask.crop(panel_box)
+
     # If the subject touches the image border, pad the working copy slightly so calibration stays valid.
     fg_arr = np.asarray(fg_mask) >= 128
     if fg_arr[[0, -1]].any() or fg_arr[:, [0, -1]].any():
@@ -748,24 +804,33 @@ def build_auto_front_setup(image_path, *, work_dir=None, use_see_through=False, 
         st_paths = default_see_through_paths(root)
         if st_paths is not None:
             try:
-                raw_mask = segment_see_through_v2(str(working_img), rgba.size, *st_paths, cancelled=Event())
+                options = {"log_path": work / "semantic-worker.log", "timeout": 300} if cancelled is not None else {}
+                raw_mask = segment_see_through_v2(str(working_img), rgba.size, *st_paths,
+                                                 cancelled=cancelled if cancelled is not None else Event(), **options)
                 if raw_mask is not None:
                     semantic_mask = refine_visible_mask(rgba, raw_mask, fg_mask)
-                    semantic_mask_path = work / "front-semantic-mask.png"
-                    semantic_mask.save(semantic_mask_path, format="PNG")
+                    target = work / "front-semantic-mask.png"
+                    semantic_mask.save(target, format="PNG")
+                    semantic_mask_path = target
             except Exception:
                 semantic_mask = None
+                if cancelled is not None:
+                    (work / "semantic-fallback.log").write_text(traceback.format_exc(), encoding="utf-8")
 
     try:
         raw_pose = suggest_anatomical_points(working_img, return_confidence=True)
     except (ImportError, OSError, RuntimeError, ValueError):
         raw_pose = {}
+        if cancelled is not None:
+            (work / "pose-fallback.log").write_text(traceback.format_exc(), encoding="utf-8")
     pose_points = {}
     pose_weights = {}
     # Filter landmarks against a mildly dilated foreground silhouette to discard background hallucinations.
     dilated = cv2.dilate(fg_arr.astype(np.uint8), np.ones((max(5, rgba.height // 35), max(5, rgba.height // 35)), np.uint8)) > 0
     for joint, entry in raw_pose.items():
         px, py = entry["xy"]
+        if not np.isfinite([px, py, entry["visibility"]]).all() or not (0 <= px < rgba.width and 0 <= py < rgba.height):
+            continue
         ix, iy = int(np.clip(round(px), 0, rgba.width - 1)), int(np.clip(round(py), 0, rgba.height - 1))
         if dilated[iy, ix]:
             pose_points[joint] = [px, py]
@@ -785,13 +850,32 @@ def build_auto_front_setup(image_path, *, work_dir=None, use_see_through=False, 
         source_by_joint.setdefault(j, "silhouette_inference")
 
     # Detect facial anchor refinements if face_landmarker is available.
-    face_bbox = None
+    (_, floor), crown = calibration
+    head_bottom = int(crown + .28 * (floor - crown))
+    head = fg_arr.copy()
+    head[head_bottom + 1:] = False
+    fy, fx = np.where(head)
+    head_bounds = (int(fx.min()), int(fy.min()), int(fx.max()) + 1, int(fy.max()) + 1)
+    face_bbox = head_bounds
     if semantic_mask is not None:
-        face_sel = np.all(np.asarray(semantic_mask) == SEE_THROUGH_COLORS["face"], axis=2) & fg_arr
+        face_sel = np.all(np.asarray(semantic_mask) == SEE_THROUGH_COLORS["face"], axis=2) & head
         if face_sel.sum() >= 24:
             fy, fx = np.where(face_sel)
             face_bbox = (int(fx.min()), int(fy.min()), int(fx.max()) + 1, int(fy.max()) + 1)
-    face_points = suggest_facial_points(working_img, face_bbox=face_bbox)
+    try:
+        face_points = suggest_facial_points(working_img, face_bbox=face_bbox)
+    except (ImportError, OSError, RuntimeError, ValueError):
+        face_points = {}
+        if cancelled is not None:
+            (work / "face-fallback.log").write_text(traceback.format_exc(), encoding="utf-8")
+    if face_points:
+        nose_x, nose_y = face_points["nose_tip"]
+        eye_y = max(face_points["left_eye"][1], face_points["right_eye"][1])
+        if (not np.isfinite(list(face_points.values())).all()
+                or not (head_bounds[0] <= nose_x < head_bounds[2] and crown <= eye_y < nose_y < head_bottom
+                        and nose_y < face_points["mouth_center"][1] <= head_bottom)
+                or not head[int(nose_y), int(nose_x)]):
+            face_points = {}
     if "nose_tip" in face_points and 0 not in pose_points:
         pose_points[0] = face_points["nose_tip"]
         pose_weights[0] = 0.75
@@ -893,4 +977,5 @@ def build_auto_front_setup(image_path, *, work_dir=None, use_see_through=False, 
         "pre_pose": pre_pose,
         "appearance": appearance,
         "auto_generated": True,
+        **({"detected_sheet_panel": list(panel_box)} if panel_box is not None else {}),
     }

@@ -18,7 +18,7 @@ from aethryx_materials import bake_reference_basecolor, pbr_map_images
 from aethryx_modular import BODY, ModularAvatar
 from aethryx_neural_review import require_neural_review
 from aethryx_rig import export_rigged_avatar
-from studio_project import load_project, save_project
+from studio_project import load_project, save_project, validate_finite_json
 
 
 def package_for_unity(avatar, output, *, hair_chains=None):
@@ -95,6 +95,12 @@ def _portable_references(source, anatomy, output):
         for key in ("image", "mask", "body_mask"):
             if key in state:
                 state[key] = copy_resource(state[key])
+    for key in ("review_references", "observed_reference_paths"):
+        if key in anatomy:
+            anatomy[key] = {name: copy_resource(path) for name, path in anatomy[key].items()}
+    if anatomy.get("automatic_quality") == "draft":
+        for key in ("source_hashes", "prepared_hashes"):
+            anatomy.pop(key, None)
     if not anatomy.get("bundled_template") and anatomy.get("template"):
         anatomy["template"] = copy_resource(anatomy["template"])
     for region in references:
@@ -111,8 +117,8 @@ class DeliveryCancelled(Exception):
 
 DELIVERY_STAGES = (
     "Validar proyecto", "Preparar geometría", "Optimizar geometría con validación",
-    "Proyectar referencias y crear Base Color", "Generar rig y variantes",
-    "Empaquetar para Unity", "Guardar proyecto y auditoría",
+    "Proyectar referencias y crear Base Color", "Generar rig principal",
+    "Generar variantes del avatar", "Empaquetar para Unity y verificar archivos",
 )
 
 DELIVERY_PROFILES = {
@@ -204,6 +210,8 @@ def delivery_inputs(project, source):
     paths.extend(region["path"] for region in source["references"])
     paths.extend(view.get(key) for view in anatomy.get("views", {}).values()
                  for key in ("image", "mask", "body_mask"))
+    for key in ("review_references", "observed_reference_paths"):
+        paths.extend(anatomy.get(key, {}).values())
     return {str(path): _hash_file(path)
             for path in dict.fromkeys(Path(value).resolve() for value in paths if value)}
 
@@ -248,7 +256,8 @@ def build_reviewed_delivery(project, folder, *, profile="Studio Quality", on_sta
     if not data or not data.get("views"):
         raise ValueError("El proyecto necesita un ajuste de Genesis guardado y revisado.")
     require_neural_review(data, source.get("model"))
-    if any(view.get("suggested") for view in data["views"].values()):
+    quality = data.get("automatic_quality")
+    if quality != "draft" and any(view.get("suggested") for view in data["views"].values()):
         # A saved setup can contain reviewed suggestions. The caller confirms reuse explicitly.
         data = {**data, "reviewed_suggestions_reused": True}
     data = {**data, "export_hybrid": True, "export_rig": True, "repair_hair_in_poses": True}
@@ -266,7 +275,10 @@ def build_reviewed_delivery(project, folder, *, profile="Studio Quality", on_sta
     else:
         report = {}
         body, patches, errors = reconstruct_data(data, deformation_report=report)
-        base, _ = export_studio_reconstruction(folder, data, body, patches, report, errors)
+        base, _ = export_studio_reconstruction(
+            folder, data, body, patches, report, errors, check_cancelled=check_cancelled,
+            preserve_partial=quality == "draft",
+        )
         output = base.parent
         if on_output is not None:
             on_output(output)
@@ -316,8 +328,9 @@ def build_reviewed_delivery(project, folder, *, profile="Studio Quality", on_sta
     save_project(output / "Avatar.aeth", image=image, model=modular, output=articulated,
                  **source["settings"], references=references, anatomy_setup=data,
                  hidden_components=hidden)
-    (output / "procedencia.json").write_text(json.dumps({
-        "geometry": "saved_modular_project" if source.get("model") else "reviewed_genesis_reconstruction",
+    provenance = {
+        "geometry": ("saved_modular_project" if source.get("model") else
+                     "automatic_genesis_draft" if quality == "draft" else "reviewed_genesis_reconstruction"),
         "geometry_source": data.get("geometry_source", "legacy_saved_mesh" if source.get("model") else "fitted_template"),
         "reference_processing": data.get("reference_processing", "legacy_unspecified"),
         "source_front_axis": data.get("source_front_axis"),
@@ -333,12 +346,21 @@ def build_reviewed_delivery(project, folder, *, profile="Studio Quality", on_sta
         "rigging": "native_genesis",
         "facial_channels": "estimated" if estimate_face else "absent_unverified",
         "generation_profile": profile,
+        "automatic_quality": quality,
+        "automatic_evidence": data.get("automatic_evidence"),
+        "unity_import_verified": False,
+        "unity_humanoid_validated": False,
+        "vrchat_certified": False,
         "geometry_optimization": optimization,
         "textures": texture_reports,
         "texture_files": texture_files,
         "hair_chain_variant_profile": "VRChat PC Adaptive Hair Chains",
         "variants": ["editable", "articulated", "pc", "hair_chains"],
-    }, ensure_ascii=False, indent=2), encoding="utf-8")
+    }
+    validate_finite_json(provenance, "Procedencia")
+    (output / "procedencia.json").write_text(json.dumps(
+        provenance, ensure_ascii=False, indent=2, allow_nan=False,
+    ), encoding="utf-8")
     check_cancelled()
     if delivery_inputs(project, source) != inputs:
         raise ValueError("Las entradas cambiaron durante la preparación.")
@@ -352,9 +374,13 @@ def build_reviewed_delivery(project, folder, *, profile="Studio Quality", on_sta
             raise ValueError("Falló la verificación del ZIP de Unity.")
     files = {path.relative_to(output).as_posix(): _hash_file(path)
              for path in output.rglob("*") if path.is_file()}
-    (output / "integridad.json").write_text(json.dumps({
+    integrity = {
         "inputs": inputs, "files": files, "audits": audits, "seconds": perf_counter() - started,
-    }, ensure_ascii=False, indent=2), encoding="utf-8")
+    }
+    validate_finite_json(integrity, "Integridad")
+    (output / "integridad.json").write_text(json.dumps(
+        integrity, ensure_ascii=False, indent=2, allow_nan=False,
+    ), encoding="utf-8")
     verify_delivery(output)
     check_cancelled()
     return output

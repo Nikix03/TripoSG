@@ -15,6 +15,7 @@ import time
 
 import numpy as np
 import trimesh
+from studio_project import validate_finite_json
 
 
 DEFAULT_FACE_TARGETS = (300_000, 150_000, 70_000)
@@ -868,6 +869,7 @@ def render_comparison_board(source_views, candidate_views, output_path, candidat
 
 
 def _write_json_new(path, document):
+    validate_finite_json(document, str(path.name))
     path = Path(path)
     if path.exists():
         raise FileExistsError(f"No se sobrescribirá la evidencia existente: {path}")

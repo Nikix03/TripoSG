@@ -8,6 +8,19 @@ from PIL import Image
 from studio_project import save_project, load_project, validate_settings, validate_glb, newer_recovery, recovery_path
 
 class ProjectTests(unittest.TestCase):
+    def test_nonfinite_project_fields_identify_origin_and_preserve_snapshot(self):
+        with tempfile.TemporaryDirectory() as folder:
+            project = Path(folder) / "recovery.aeth"
+            settings = dict(image="", model=None, output="", steps=50, faces=-1, seed=42, guidance=7)
+            save_project(project, **settings)
+            previous = project.read_bytes()
+            for invalid in (float("nan"), float("inf"), float("-inf")):
+                with self.subTest(invalid=invalid):
+                    anatomy = {"views": {"front": {"projection": [[1, invalid]]}}}
+                    with self.assertRaisesRegex(ValueError, r"projection.*\[0\]\[1\].*no finito"):
+                        save_project(project, anatomy_setup=anatomy, **settings)
+                    self.assertEqual(project.read_bytes(), previous)
+
     def test_recovery_sidecar_never_overwrites_main_project_and_ignores_older_copy(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "main.aeth"
