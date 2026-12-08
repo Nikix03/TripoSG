@@ -173,3 +173,7 @@ La entrada de OneClick usa botones y conserva la frontal del trabajo para revisi
 El recorrido Automático se ejercitó en Tk con `nikifinal.png` y produjo un borrador ajustado desde una frontal con paquete Unity verificado localmente. El siguiente hito artístico requiere un candidato neuronal multivista con evidencia de identidad, manos, prendas y deformación. La importación Unity, Humanoid, VRChat y la aceptación de distribución conservan sus criterios de cierre. [Informe OneClick](AETHRYX_ONECLICK_REPORT.md)
 
 En Fase II, Automático inicia CharacterGen y la plantilla queda como elección explícita. La aceptación neuronal exige una nueva ejecución con recursos disponibles, revisión anatómica, rig y una importación funcional del mismo candidato en Unity. [Informe OneClick](AETHRYX_ONECLICK_REPORT.md)
+
+### Genesis Ascension
+
+La admisión CharacterGen registra sus límites y mediciones por etapa. La evidencia gráfica local compara los tres candidatos previos y mantiene abierta la aceptación de identidad. El siguiente cruce de hitos para la malla neuronal sigue siendo inferencia con recursos disponibles, revisión anatómica y verificación del mismo candidato mediante la importación aislada. [Informe Ascension](AETHRYX_ASCENSION_REPORT.md)

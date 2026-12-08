@@ -1,5 +1,12 @@
 # Continuidad de AETHRYX Studio
 
+## Genesis Ascension · 8 de diciembre de 2026
+
+- Continuación en `fork/kiria/genesis-rebirth` desde `ab38ae582564c8b3d6b7b129f3e117cc82bfd139`. La modificación manual preexistente del diálogo de hojas y la carpeta local de editor se preservan fuera de este checkpoint.
+- Revisar `resources.json` junto a `worker.log` y `metrics.json` en cada etapa. Reintentar desde la cola con recursos disponibles. No promocionar una malla por cierre o tamaño sin evidencia anatómica.
+- El botón Importar en Unity trabaja sobre una copia en un proyecto nuevo. El comando de prueba valida el prefab, Humanoid y deformación; el resultado de la plantilla conserva su propia procedencia.
+- Las capturas y fuentes de referencia permanecen privadas en el área local de evaluación. [Informe Ascension](AETHRYX_ASCENSION_REPORT.md)
+
 ## Checkpoint y tarea actual
 
 - Rama de integración `codex/development`. Base `212e55f`. Checkpoints de Studio `1f7f2bd` y de mirada `8a59904`. El encabezado remoto validado se obtiene con `git log -1 fork/codex/development`.

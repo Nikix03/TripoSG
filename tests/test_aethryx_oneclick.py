@@ -11,7 +11,7 @@ from trimesh.visual.material import PBRMaterial
 from trimesh.visual.texture import TextureVisuals
 
 from aethryx_avatar import split_disconnected_components
-from aethryx_neural_review import REVIEW_LABELS, require_neural_review
+from aethryx_neural_review import REVIEW_LABELS, require_neural_review, suggest_body_candidate
 from aethryx_delivery import DeliveryCancelled
 from aethryx_oneclick import OneClickCancelled, create_mesh_project, run_automatic_avatar, run_neural_avatar
 from studio_project import load_project
@@ -68,6 +68,12 @@ class OneClickRecoveryTests(unittest.TestCase):
 
 
 class OneClickMeshProjectTests(unittest.TestCase):
+    def test_body_suggestion_uses_span_and_abstains_for_ambiguous_geometry(self):
+        body = {"id": "body", "faces": 120, "bounds": [[-.3, 0, -.2], [.3, 1.6, .2]]}
+        detail = {"id": "detail", "faces": 20_000, "bounds": [[-.3, 1.4, -.3], [.3, 1.7, .3]]}
+        self.assertEqual(suggest_body_candidate([detail, body]), "body")
+        self.assertIsNone(suggest_body_candidate([detail, body, {**body, "id": "second"}]))
+
     def test_neural_uv_seams_do_not_split_the_body_or_remove_uvs(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

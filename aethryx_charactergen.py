@@ -1,17 +1,20 @@
 """Offline orchestration for the separately installed CharacterGen research runtime."""
 
 from hashlib import sha256
+import json
+import math
 import os
 from pathlib import Path
 import re
 from shutil import copyfile, disk_usage
 import subprocess
 from tempfile import mkdtemp
+from time import perf_counter
 
 from PIL import Image
 import psutil
 
-from aethryx_adaptive import _nvidia_adapters
+from aethryx_adaptive import TARGETS, _nvidia_adapters
 from aethryx_runtime import heavy_resources_root, install_root
 from aethryx_workers import terminate_worker
 from studio_project import validate_glb
@@ -19,6 +22,51 @@ from studio_project import validate_glb
 
 class CharacterGenCancelled(Exception):
     pass
+
+
+class CharacterGenMemoryError(ValueError):
+    """The stage can be retried after resource conditions change."""
+
+
+GiB = 1024**3
+_PEAKS = ("peak_process_rss_bytes", "peak_cuda_reserved_bytes", "peak_cuda_allocated_bytes")
+
+
+def _worker_measurements(folder):
+    try:
+        metrics = json.loads((folder / "metrics.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(metrics, dict):
+        return {}
+    return {key: metrics[key] for key in (*_PEAKS, "loading_seconds", "total_seconds")
+            if type(metrics.get(key)) in (int, float) and 0 <= metrics[key] < math.inf}
+
+
+def latest_resource_evidence(folder):
+    """Return allowlisted evidence from a local job, without logs or filesystem paths."""
+    paths = list(Path(folder).glob("*/resources.json"))
+    try:
+        path = max(paths, key=lambda entry: entry.stat().st_mtime_ns)
+        with path.open(encoding="utf-8") as stream:
+            data = json.loads(stream.read(16385))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    stage = data.get("stage")
+    status = data.get("status")
+    if stage not in ("first-life-2d.py", "first-life-3d.py"):
+        return None
+    if status not in ("validated", "failed", "memory", "cancelled"):
+        return None
+    evidence = {"stage": "2D" if stage == "first-life-2d.py" else "3D", "status": status}
+    for key in ("ram_available_gib", "ram_required_gib", "vram_available_mib", "vram_required_mib",
+                "elapsed_seconds"):
+        value = data.get(key)
+        if type(value) in (int, float) and 0 <= value < math.inf:
+            evidence[key] = value
+    return evidence
 
 
 def fingerprint(path):
@@ -75,19 +123,32 @@ def native_review_mesh(folder):
     return str(target)
 
 
-def _admit(folder, policy):
-    free_ram = psutil.virtual_memory().available / 1024**3
+def _admit(folder, policy, telemetry=None, *, history=None):
+    history = history or {}
+    free_ram = psutil.virtual_memory().available / GiB
     minimum_ram = max(8, policy.minimum_available_ram_gib if policy else 0)
-    if free_ram < minimum_ram:
-        raise ValueError(f"Trabajo aplazado por memoria RAM disponible insuficiente ({free_ram:.1f} GiB).")
+    minimum_ram = max(minimum_ram, history.get("peak_process_rss_bytes", 0) / GiB)
     adapters = _nvidia_adapters()
     free_vram = adapters[0]["vram_free_mib"] if adapters else None
-    minimum_vram = 5 * 1024
-    if free_vram is None or free_vram < minimum_vram:
-        raise ValueError("CharacterGen requiere al menos 5 GiB de VRAM NVIDIA libre para iniciar esta etapa.")
-    if policy and (policy.budget_gib < 4.5 or free_vram < (4.5 + policy.reserve_gib) * 1024):
-        raise ValueError("El perfil VRAM elegido no deja suficiente memoria para CharacterGen.")
-    if disk_usage(folder).free < 1024**3:
+    engine_vram = max(4.5, history.get("peak_cuda_reserved_bytes", 0) / GiB)
+    minimum_vram = max(5, engine_vram + (policy.reserve_gib if policy else 0)) * 1024
+    if telemetry is not None:
+        telemetry.update(ram_available_gib=free_ram, ram_required_gib=minimum_ram,
+                         vram_available_mib=free_vram, vram_required_mib=minimum_vram,
+                         nominal_profiles_gib=list(TARGETS), prior_worker_peaks_bytes=history,
+                         configured_vram_budget_gib=policy.budget_gib if policy else None)
+    shortages = []
+    if free_ram < minimum_ram:
+        shortages.append(f"memoria RAM disponible insuficiente ({free_ram:.1f}/{minimum_ram:.1f} GiB)")
+    if free_vram is None:
+        shortages.append("VRAM NVIDIA libre sin lectura")
+    elif free_vram < minimum_vram:
+        shortages.append(f"VRAM NVIDIA libre insuficiente ({free_vram / 1024:.1f}/{minimum_vram / 1024:.1f} GiB)")
+    if policy and policy.budget_gib < engine_vram:
+        shortages.append(f"presupuesto VRAM insuficiente ({policy.budget_gib:g}/{engine_vram:.1f} GiB)")
+    if shortages:
+        raise CharacterGenMemoryError("Trabajo aplazado por " + " · ".join(shortages) + ".")
+    if disk_usage(folder).free < GiB:
         raise ValueError("La carpeta de trabajo necesita al menos 1 GiB libre.")
 
 
@@ -130,6 +191,12 @@ def _execute(command, folder, cancel, *, on_progress=None, steps=None):
             with (folder / "worker.log").open("rb") as stream:
                 stream.seek(max(0, stream.seek(0, 2) - 2000))
                 tail = stream.read().decode("utf-8", errors="replace")
+            if any(marker in tail.casefold() for marker in ("cuda out of memory", "outofmemoryerror",
+                                                           "not enough memory", "memoryerror")):
+                raise CharacterGenMemoryError(
+                    f"CharacterGen informó memoria insuficiente. Se conservaron las etapas válidas. "
+                    f"Reintenta cuando haya recursos. Registro: {folder}\n{tail}"
+                )
             raise ValueError(f"CharacterGen salió con código {process.returncode}. Registro: {folder}\n{tail}")
 
 
@@ -153,18 +220,36 @@ def run_character_gen(folder, data, cancel, on_stage, policy=None, *, on_progres
         if not python.is_file() or not (tools / script).is_file():
             raise ValueError("Falta el runtime privado CharacterGen. Configura AETHRYX_CHARACTERGEN_ROOT.")
         on_stage(number, label)
-        _admit(folder, policy)
         scratch = Path(mkdtemp(prefix=output.name + "-intento-", dir=folder))
-        command = [str(python), "-u", str(tools / script), *arguments(scratch)]
-        if output == views and on_progress is not None:
-            _execute(command, scratch, cancel, on_progress=on_progress, steps=data["settings"]["steps"])
-        else:
-            _execute(command, scratch, cancel)
-        check_cancel()
-        if output == views:
-            _check_views(scratch)
-        else:
-            reviewable_mesh(scratch / "output.glb")
+        started = perf_counter()
+        evidence = {"stage": script, "status": "failed"}
+        previous = {}
+        for attempt in folder.glob(output.name + "-intento-*"):
+            for key, value in _worker_measurements(attempt).items():
+                if key in _PEAKS:
+                    previous[key] = max(previous.get(key, 0), value)
+        try:
+            _admit(folder, policy, evidence, history=previous)
+            command = [str(python), "-u", str(tools / script), *arguments(scratch)]
+            if output == views and on_progress is not None:
+                _execute(command, scratch, cancel, on_progress=on_progress, steps=data["settings"]["steps"])
+            else:
+                _execute(command, scratch, cancel)
+            check_cancel()
+            if output == views:
+                _check_views(scratch)
+            else:
+                reviewable_mesh(scratch / "output.glb")
+            evidence["status"] = "validated"
+        except CharacterGenMemoryError:
+            evidence["status"] = "memory"
+            raise
+        except CharacterGenCancelled:
+            evidence["status"] = "cancelled"
+            raise
+        finally:
+            evidence.update(elapsed_seconds=perf_counter() - started, worker=_worker_measurements(scratch))
+            (scratch / "resources.json").write_text(json.dumps(evidence, indent=2, allow_nan=False), encoding="utf-8")
         scratch.rename(output)
 
     check_cancel()

@@ -426,6 +426,8 @@ def execute_tool(name, inputs, project_context=None, write_allowed=False):
                 result = {"status": "available", "counts": counts}
                 if isinstance(context.get("charactergen_job_counts"), dict):
                     result["charactergen"] = context["charactergen_job_counts"]
+                if isinstance(context.get("charactergen_resource_evidence"), dict):
+                    result["charactergen_resources"] = context["charactergen_resource_evidence"]
                 if context.get("oneclick_status"):
                     result["oneclick_stage"] = context["oneclick_status"]
                 return result

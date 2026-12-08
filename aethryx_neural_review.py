@@ -12,6 +12,27 @@ REVIEW_LABELS = {
 }
 
 
+def suggest_body_candidate(components):
+    """Suggest a tall, centered component when the spatial evidence is unambiguous."""
+    if not components:
+        return None
+    bounds = np.asarray([component["bounds"] for component in components], dtype=float)
+    if bounds.shape != (len(components), 2, 3) or not np.isfinite(bounds).all():
+        return None
+    extents = bounds[:, 1] - bounds[:, 0]
+    minimum, maximum = bounds[:, 0].min(axis=0), bounds[:, 1].max(axis=0)
+    height = maximum[1] - minimum[1]
+    if height <= 0:
+        return None
+    center_x = (minimum[0] + maximum[0]) * .5
+    candidates = [
+        component["id"] for component, box, extent in zip(components, bounds, extents)
+        if extent[1] >= .80 * height and extent[1] > max(extent[0], extent[2])
+        and box[0, 0] <= center_x <= box[1, 0] and box[0, 1] <= minimum[1] + .12 * height
+    ]
+    return candidates[0] if len(candidates) == 1 else None
+
+
 def body_topology(mesh):
     """Measure welded topology without editing the render mesh or its UVs."""
     probe = mesh.copy()

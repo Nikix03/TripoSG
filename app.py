@@ -1,6 +1,5 @@
 import json
 import os
-import re
 from pathlib import Path
 import shutil
 import sqlite3
@@ -43,6 +42,7 @@ from aethryx_sentinel import set_capture_enabled, sentinel_directory
 from aethryx_feedback import (CATEGORIES, FINDINGS, REPORT_PRIORITIES, RESOLUTION_STATES, LocalFeedback,
                              classify_worker_error)
 from aethryx_delivery import DELIVERY_PROFILES, DELIVERY_STAGES, DeliveryCancelled, build_reviewed_delivery
+from aethryx_unity import import_in_isolated_unity
 from aethryx_generation import ENGINES, TRIPOSR_FILES, choose_engine, generation_command, save_engine_settings
 from jobs_dialog import JobsDialog
 from studio_project import (
@@ -66,8 +66,8 @@ from aethryx_avatar import (
     transform_scene_object,
 )
 from aethryx_oneclick import OneClickCancelled, create_mesh_project, run_automatic_avatar, run_neural_avatar
-from aethryx_neural_review import REVIEW_LABELS
-from aethryx_charactergen import CharacterGenCancelled, fingerprint, run_character_gen
+from aethryx_neural_review import REVIEW_LABELS, suggest_body_candidate
+from aethryx_charactergen import CharacterGenCancelled, fingerprint, latest_resource_evidence, run_character_gen
 from aethryx_rig import PosePreview, demo_rotations, export_rigged_avatar
 from aethryx_bridge import inspect_avatar_glb
 
@@ -540,7 +540,7 @@ class AethryxStudio(tk.Tk):
         self.oneclick_save_button = ttk.Button(quickbar, text="Guardar avatar…",
                                               command=self._save_oneclick_result, state="disabled")
         self.oneclick_save_button.pack(side="left", padx=6)
-        self.oneclick_unity_button = ttk.Button(quickbar, text="Abrir en Unity…",
+        self.oneclick_unity_button = ttk.Button(quickbar, text="Importar en Unity",
                                                command=self._open_oneclick_unity, state="disabled")
         self.oneclick_unity_button.pack(side="left", padx=6)
 
@@ -562,6 +562,8 @@ class AethryxStudio(tk.Tk):
         console_header.pack(fill="x")
         ttk.Label(console_header, text="CONSOLA", style="Section.TLabel").pack(side="left")
         ttk.Button(console_header, text="Limpiar", command=self.clear_log).pack(side="right")
+        ttk.Button(console_header, text="Copiar registro", command=self._copy_console).pack(side="right")
+        ttk.Button(console_header, text="Guardar diagnóstico…", command=self._save_console_diagnostic).pack(side="right")
         ttk.Button(console_header, text="Expandir / reducir", command=self._resize_console).pack(side="right")
         self.log_filters = {level: tk.BooleanVar(value=True) for level in ("INFO", "WARNING", "ERROR", "DEBUG")}
         for level, enabled in self.log_filters.items():
@@ -872,6 +874,9 @@ class AethryxStudio(tk.Tk):
             self.append_log(f"No se pudo guardar la recuperación: {exc}\n{traceback.format_exc()}")
 
     def close_window(self):
+        if self.engine_probe_active:
+            self.status.set("Espera a que termine la operación externa antes de cerrar Studio.")
+            return
         if self.generation_active:
             messagebox.showinfo("Generación activa", "Cancela la generación y espera a que termine antes de cerrar.")
             return
@@ -1138,7 +1143,7 @@ class AethryxStudio(tk.Tk):
             messagebox.showerror("Genesis OneClick", str(exc), parent=self)
 
     def _open_oneclick_result(self):
-        folder = self.oneclick_result or self.oneclick_workfolder
+        folder = self.oneclick_workfolder or self.oneclick_result
         if folder is not None and folder.is_dir():
             os.startfile(folder)
 
@@ -1158,29 +1163,45 @@ class AethryxStudio(tk.Tk):
     def _open_oneclick_unity(self):
         if self.oneclick_result is None or not self._workspace_available():
             return
-        selected = filedialog.askdirectory(parent=self, title="Seleccionar un proyecto de Unity")
-        if not selected:
-            return
-        project = Path(selected)
-        try:
-            version_line = (project / "ProjectSettings" / "ProjectVersion.txt").read_text(
-                encoding="utf-8-sig"
-            ).splitlines()[0]
-            version = version_line.removeprefix("m_EditorVersion: ").strip()
-            if not re.fullmatch(r"\d+\.\d+\.\d+[abfp]\d+", version):
-                raise ValueError("No se pudo identificar la versión del proyecto Unity.")
-            roots = [Path(os.environ.get(name, r"C:\Program Files")) for name in ("ProgramFiles", "ProgramW6432")]
-            editor = next((root / "Unity" / "Hub" / "Editor" / version / "Editor" / "Unity.exe"
-                           for root in roots
-                           if (root / "Unity" / "Hub" / "Editor" / version / "Editor" / "Unity.exe").is_file()), None)
-            if editor is None:
-                raise FileNotFoundError(f"No se encontró Unity {version} en las rutas de Unity Hub.")
-            subprocess.Popen([str(editor), "-projectPath", str(project.resolve())])
-        except (OSError, ValueError, IndexError) as exc:
-            messagebox.showwarning("Abrir en Unity", f"{exc}\nEl ZIP sigue disponible en Resultados OneClick.",
-                                   parent=self)
-        else:
-            self.status.set("Unity iniciado · sigue IMPORTAR.txt dentro del ZIP para importar el borrador")
+        delivery = self.oneclick_result
+        self.engine_probe_active = True
+        self.oneclick_unity_button.state(["disabled"])
+        events = Queue()
+        started = monotonic()
+        self.progress.configure(mode="indeterminate")
+        self.progress.start(12)
+
+        def work():
+            try:
+                result = import_in_isolated_unity(delivery, generation_recovery_directory() / "Unity")
+            except Exception as exc:
+                events.put(("error", str(exc)))
+            else:
+                events.put(("ok", result))
+
+        def poll():
+            try:
+                state, value = events.get_nowait()
+            except Empty:
+                self.status.set(f"Unity · importando en proyecto aislado · {int(monotonic() - started)} s")
+                self.after(200, poll)
+                return
+            self.engine_probe_active = False
+            self.oneclick_unity_button.state(["!disabled"])
+            self.progress.stop()
+            self.progress.configure(mode="determinate", value=100 if state == "ok" else 0)
+            if state == "error":
+                self.status.set("Unity · importación pendiente")
+                self.append_log(value, level="ERROR")
+                messagebox.showwarning("Importar en Unity", value, parent=self)
+            else:
+                project, prefab = value
+                self.oneclick_workfolder = project
+                self.append_log(f"Unity validó el prefab humanoide: {prefab}")
+                self.status.set("Prefab Humanoid verificado · consulta la ruta en la consola")
+
+        threading.Thread(target=work, daemon=True).start()
+        self.after(100, poll)
 
     def _run_automatic_avatar_job(self, identifier, data):
         neural = data["engine"] == "genesis_neural"
@@ -1313,6 +1334,7 @@ class AethryxStudio(tk.Tk):
                     self.status.set("Malla CharacterGen lista · abre la cola para revisar antes del rig")
                 else:
                     self.oneclick_result = value
+                    self.oneclick_workfolder = value
                     self.oneclick_save_button.state(["!disabled"])
                     self.oneclick_unity_button.state(["!disabled"])
                     model = str(value / "avatar-modular.glb")
@@ -1445,6 +1467,7 @@ class AethryxStudio(tk.Tk):
         self.after(100, poll)
 
     def _choose_autorig_component(self, components):
+        suggestion = suggest_body_candidate(components)
         dialog = tk.Toplevel(self)
         dialog.title("Revisar candidato del cuerpo")
         dialog.geometry("760x560")
@@ -1473,12 +1496,15 @@ class AethryxStudio(tk.Tk):
             tree.insert(
                 "", "end", iid=str(index),
                 values=(
-                    component["name"],
+                    component["name"] + (" · candidato geométrico" if component["id"] == suggestion else ""),
                     f"{component['vertices']:,}",
                     f"{component['faces']:,}",
                     " × ".join(f"{value:.4g}" for value in dimensions),
                 ),
             )
+            if component["id"] == suggestion:
+                tree.selection_set(str(index))
+                tree.see(str(index))
         result = []
         buttons = ttk.Frame(dialog, padding=12)
         buttons.pack(fill="x")
@@ -1765,6 +1791,21 @@ class AethryxStudio(tk.Tk):
             self._apply_hidden_component_nodes(hidden)
 
     def open_kiria_tools(self):
+        if self.generation_active or self.engine_probe_active:
+            window = getattr(self, "_kiria_activity_window", None)
+            if window is not None and window.winfo_exists():
+                window.lift()
+                return
+            window = self._kiria_activity_window = tk.Toplevel(self)
+            window.title("KIRIA · Actividad local")
+            window.transient(self)
+            window.configure(background=BG)
+            panel = ttk.Frame(window, padding=16)
+            panel.pack(fill="both", expand=True)
+            ttk.Label(panel, textvariable=self.status, wraplength=550).pack(anchor="w")
+            ttk.Label(panel, textvariable=self.oneclick_resources, wraplength=550).pack(anchor="w", pady=(6, 0))
+            ttk.Button(panel, text="Cerrar", command=window.destroy).pack(anchor="e", pady=(8, 0))
+            return
         if not self._workspace_available():
             return
         nodes = [self.model_parts[index]["node"] for index in self._selected_part_indices()]
@@ -2280,6 +2321,7 @@ class AethryxStudio(tk.Tk):
         hidden_components = set(self._hidden_component_nodes())
         queue = None
         neural_queue = None
+        neural_resources = None
         jobs_path = generation_recovery_directory() / "components.sqlite3"
         if jobs_path.is_file():
             try:
@@ -2290,6 +2332,12 @@ class AethryxStudio(tk.Tk):
                     queue[state] = queue.get(state, 0) + 1
                     if row["parameters"].get("engine") in ("charactergen", "genesis_neural"):
                         neural_queue[state] = neural_queue.get(state, 0) + 1
+                        identifier = row["id"]
+                        if len(identifier) == 32 and all(char in "0123456789abcdef" for char in identifier):
+                            group = "Genesis" if row["parameters"]["engine"] == "genesis_neural" else "CharacterGen"
+                            resources = latest_resource_evidence(jobs_path.parent / group / identifier)
+                            if resources:
+                                neural_resources = resources
             except (OSError, sqlite3.Error):
                 queue = None
                 neural_queue = None
@@ -2302,6 +2350,7 @@ class AethryxStudio(tk.Tk):
             "image": self.image_path.get(),
             "component_job_counts": queue,
             "charactergen_job_counts": neural_queue,
+            "charactergen_resource_evidence": neural_resources,
             "oneclick_status": self.oneclick_status.get() if hasattr(self, "oneclick_status") else None,
             "anatomy_setup": getattr(self, "anatomy_setup", None),
             "last_worker_finding": getattr(self, "last_worker_finding", None),
@@ -3200,6 +3249,30 @@ class AethryxStudio(tk.Tk):
         self.log.configure(state="disabled")
         self.log_line_count = 0
 
+    def _copy_console(self):
+        self.clipboard_clear()
+        self.clipboard_append(self.log.get("1.0", "end-1c"))
+        self.status.set("Registro copiado al portapapeles local.")
+
+    def _save_console_diagnostic(self):
+        from aethryx_feedback import diagnostic_summary
+
+        path = filedialog.asksaveasfilename(parent=self, title="Guardar diagnóstico sanitizado",
+                                           defaultextension=".json", filetypes=[("JSON", "*.json")])
+        if not path:
+            return
+        fields = {
+            "studio_version": VERSION_LABEL,
+            "generation_active": self.generation_active,
+            "last_failure": diagnostic_summary(getattr(self, "last_worker_finding", None)),
+        }
+        try:
+            Path(path).write_text(json.dumps(fields, ensure_ascii=False, indent=2), encoding="utf-8")
+        except OSError as exc:
+            messagebox.showerror("Guardar diagnóstico", str(exc), parent=self)
+        else:
+            self.status.set("Diagnóstico sanitizado guardado.")
+
     def configure_resources(self):
         if not self._workspace_available():
             return
@@ -3431,6 +3504,10 @@ class AethryxStudio(tk.Tk):
                     self._generation_cancelled(detail=detail)
                 elif status == "complete":
                     self._generation_finished(value)
+                    self.oneclick_result = Path(value).parent
+                    self.oneclick_workfolder = self.oneclick_result
+                    for button in (self.oneclick_folder_button, self.oneclick_save_button, self.oneclick_unity_button):
+                        button.state(["!disabled"])
                     self.status.set("Entrega lista para revisar en la cola.")
                 else:
                     self._generation_failed(value)

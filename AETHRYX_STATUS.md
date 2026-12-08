@@ -773,3 +773,9 @@ El Studio incorpora el recorrido mínimo Genesis AutoRig: selección manual de c
 - Automático dirige los trabajos a CharacterGen. El borrador de plantilla requiere selección explícita. Studio conserva referencias, malla y texturas nativas y mantiene la revisión anatómica previa al rig.
 - La prueba Tk con `nikifinal.png` llegó a la admisión neuronal y quedó aplazada por RAM local. Las lecturas de VRAM también están bajo el mínimo del motor. Unity 2022.3.22f1 arrancó fuera del sandbox con código 0 en un proyecto vacío y con el cliente de licencias oficial. [Evidencia y pendientes](AETHRYX_ONECLICK_REPORT.md)
 - Unity importó el borrador de Fase I en un proyecto aislado, con 41 renderers de malla con piel, Humanoid válido y deformación del brazo comprobada. La aceptación de la malla neuronal y la prueba de VRChat siguen pendientes.
+
+## Genesis Ascension · 8 de diciembre de 2026
+
+- Nueva admisión CharacterGen con evidencia de RAM y VRAM por fase, historial de picos y reintento desde el último punto válido. El ensayo Tk con `nikifinal.png` se aplazó con 5,01 GiB de RAM y 1.602 MiB de VRAM libres.
+- Capturas privadas comparables de First Life, TripoSG y el borrador. La identidad facial y los detalles de ojos, dedos y vestuario conservan sus criterios pendientes.
+- Sugerencia geométrica conservadora de cuerpo, métricas sanitizadas para KIRIA y flujo de importación en proyecto Unity aislado. [Evidencia y pendientes](AETHRYX_ASCENSION_REPORT.md)

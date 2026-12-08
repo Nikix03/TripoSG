@@ -1,0 +1,79 @@
+"""Import a verified AETHRYX delivery into a fresh Unity project."""
+
+import json
+import os
+from pathlib import Path
+import re
+from shutil import copyfile, copytree
+import subprocess
+from tempfile import mkdtemp
+from zipfile import ZipFile
+
+from aethryx_delivery import verify_delivery
+from aethryx_geometry_recovery import sha256_file
+from aethryx_runtime import find_script, find_unity_package
+
+
+def unity_editors():
+    installs = {}
+    for variable in ("ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"):
+        base = os.environ.get(variable)
+        if not base:
+            continue
+        for editor in (Path(base) / "Unity" / "Hub" / "Editor").glob("*/Editor/Unity.exe"):
+            if editor.is_file():
+                installs.setdefault(editor.parent.parent.name, editor)
+    return installs
+
+
+def import_in_isolated_unity(delivery, project_root, *, on_project=None):
+    delivery = Path(delivery).resolve()
+    integrity = verify_delivery(delivery)
+    with ZipFile(delivery / "Unity-AETHRYX.zip") as archive:
+        with archive.open("manifest.json") as stream:
+            manifest = json.loads(stream.read(65537))
+    version = manifest["dependencies"]["unity_reference"]
+    if not re.fullmatch(r"\d+\.\d+\.\d+[abfp]\d+", version):
+        raise ValueError("La entrega declara una versión de Unity inválida.")
+    editor = unity_editors().get(version)
+    if editor is None:
+        raise FileNotFoundError(f"Unity {version} no está en las rutas de instalación de Unity Hub.")
+    package = find_unity_package()
+    smoke = find_script("scripts/AethryxBridgeSmoke.cs")
+    if package is None or smoke is None:
+        raise FileNotFoundError("Falta el puente Unity o el ensayo de importación de Studio.")
+    project_root = Path(project_root).resolve()
+    project_root.mkdir(parents=True, exist_ok=True)
+    project = Path(mkdtemp(prefix="genesis-unity-", dir=project_root))
+    if on_project:
+        on_project(project)
+    (project / "Assets" / "Editor").mkdir(parents=True)
+    (project / "ProjectSettings").mkdir()
+    source = project / "avatar-articulado.glb"
+    copyfile(delivery / source.name, source)
+    if sha256_file(source) != integrity["files"][source.name]:
+        raise ValueError("El GLB cambió mientras se preparaba el proyecto aislado.")
+    copyfile(smoke, project / "Assets" / "Editor" / smoke.name)
+    copytree(package, project / "Packages" / package.name)
+    (project / "Packages" / "manifest.json").write_text('{"dependencies":{}}\n', encoding="utf-8")
+    (project / "ProjectSettings" / "ProjectVersion.txt").write_text(
+        f"m_EditorVersion: {version}\n", encoding="utf-8",
+    )
+    log = project / "Editor.log"
+    environment = {**os.environ, "AETHRYX_UNITY_FIXTURE": str(source)}
+    try:
+        result = subprocess.run(
+            [str(editor), "-batchmode", "-nographics", "-projectPath", str(project),
+             "-executeMethod", "AethryxBridgeSmoke.TestGeneratedAvatar", "-logFile", str(log)],
+            env=environment, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=240,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f"Unity superó el tiempo límite. Consulta {log}.") from exc
+    if result.returncode == 199:
+        raise RuntimeError(f"Unity abortó en el cliente de licencias (199). Consulta {log}.")
+    if result.returncode:
+        raise RuntimeError(f"Unity terminó con código {result.returncode}. Consulta {log}.")
+    prefabs = list((project / "Assets" / "AETHRYX").glob("*/GenesisAvatar.prefab"))
+    if len(prefabs) != 1 or "AETHRYX_GENERATED_IMPORT" not in log.read_text(encoding="utf-8", errors="replace"):
+        raise ValueError(f"Unity terminó sin una importación Humanoid verificada. Consulta {log}.")
+    return project, prefabs[0]
