@@ -21,3 +21,11 @@ Los permisos de modificación de código y operaciones Git quedan fuera de KIRIA
 La suite específica de KIRIA Developer pasó 4 pruebas; el runner aislado se verificó también desde el checkout. La suite completa pasó 223 pruebas. Pylance no encontró diagnósticos en `aethryx_kiria_developer.py` ni `aethryx_kiria_memory.py`. La inferencia CharacterGen permanece aplazada por la admisión física documentada arriba.
 
 La comprobación de continuidad encontró 3,61 GiB de RAM y 4.368 MiB de VRAM NVIDIA libres, por debajo de los mínimos de admisión de CharacterGen (8 GiB y 5.120 MiB); no se lanzó el worker. El runtime local existente contiene OpenVINO GenAI 2026.1 y enumera CPU, GPU y NPU. La ruta de conversación KIRIA sigue seleccionando CPU explícitamente; la compatibilidad e inferencia real del modelo en NPU aún no se han verificado, por lo que no se cambió la selección ni se instaló nada.
+
+## Continuidad tras Genesis Sentinel
+
+Se verificaron de nuevo las cuatro vistas sintéticas guardadas. La admisión con Máximo rendimiento registró 5,53 GiB de RAM disponible y 6.025 MiB de VRAM libre. La GPU pasó el mínimo de 5.120 MiB y la RAM quedó por debajo de 8 GiB. Se conservaron imagen, vistas y reconstrucciones previas. Las pruebas de fidelidad, rig e importación de una malla neuronal nueva siguen pendientes.
+
+**Para revisión de KIRIA.** Antigravity publicó el checkpoint independiente `86b4ecd75673d6d94064df90388710da000672b6` en `antigravity/genesis-singularity`. Pasaron 230 pruebas en la copia aislada. La selección excluye la automatización de parches y el prototipo de cola hasta que se revisen sus límites. El informe recuperado distingue las correcciones verificadas, la evidencia física histórica y las funciones pendientes. [Informe Genesis Sentinel](https://github.com/Nikix03/TripoSG/blob/86b4ecd75673d6d94064df90388710da000672b6/AETHRYX_RESURRECTION_REPORT.md)
+
+En el worktree independiente de Copilot se corrigió la bitácora de permisos. Una prueba Tk comprobó el registro al denegar una operación y pasaron 24 pruebas dirigidas. Ese avance permanece local, pendiente de revisar las demás modificaciones del mismo worktree. Todavía no se han integrado cambios entre ramas.

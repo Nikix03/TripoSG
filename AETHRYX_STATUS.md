@@ -787,6 +787,8 @@ El Studio incorpora el recorrido mínimo Genesis AutoRig: selección manual de c
 
 ## Genesis True Avatar
 
+- Resurrection recuperó la auditoría independiente en `antigravity/genesis-singularity`, checkpoint `86b4ecd75673d6d94064df90388710da000672b6`, con 230 pruebas aprobadas. La integración queda pendiente de revisión por KIRIA. El nuevo intento de admisión de CharacterGen quedó aplazado por RAM. [Continuidad True Avatar](AETHRYX_TRUE_AVATAR_REPORT.md)
+
 - Máximo rendimiento aplazó la inferencia con 3,37 GiB de RAM y 2.669 MiB de VRAM libres. Pasaron la verificación de archivo las cuatro perspectivas sintéticas guardadas de `nikifinal.png`.
 - KIRIA Developer incorpora navegación de fuentes rastreadas, fragmentos documentales, diagnósticos revisables, ejecución explícita de suites permitidas y memoria local de tareas y decisiones. [Informe True Avatar](AETHRYX_TRUE_AVATAR_REPORT.md)
 - Verificación de continuidad: 4 pruebas de KIRIA Developer y 223 pruebas de la suite completa pasaron; el runner aislado devolvió código 0. Pylance no encontró diagnósticos en el módulo Developer ni en la memoria.
