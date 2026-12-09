@@ -13,16 +13,16 @@ namespace Nikix.Aethryx
         [Serializable] class Root { public Node[] nodes; public MeshDef[] meshes; public Skin[] skins;
             public Accessor[] accessors; public View[] bufferViews; public MaterialDef[] materials;
             public TextureDef[] textures; public ImageDef[] images; public AnimationDef[] animations; }
-        [Serializable] class Node { public string name; public int[] children; public float[] translation;
+        [Serializable] class Node { public string name; public int[] children; public float[] translation, rotation, scale;
             public int mesh = -1; public int skin = -1; public float[] matrix; }
         [Serializable] class MeshDef { public Primitive[] primitives; public Extras extras; }
         [Serializable] class Primitive { public Attributes attributes; public int indices = -1;
             public int material = -1; public Morph[] targets; }
-        [Serializable] class Attributes { public int POSITION = -1, NORMAL = -1, TEXCOORD_0 = -1, JOINTS_0 = -1, WEIGHTS_0 = -1; }
+        [Serializable] class Attributes { public int POSITION = -1, NORMAL = -1, TEXCOORD_0 = -1, JOINTS_0 = -1, WEIGHTS_0 = -1, COLOR_0 = -1; }
         [Serializable] class Extras { public string[] targetNames; }
         [Serializable] class Morph { public int POSITION; }
         [Serializable] class Skin { public int[] joints; public int inverseBindMatrices; public int skeleton; }
-        [Serializable] class Accessor { public int bufferView, byteOffset, count, componentType; public string type; }
+        [Serializable] class Accessor { public int bufferView, byteOffset, count, componentType; public string type; public bool normalized; }
         [Serializable] class View { public int byteOffset, byteLength, byteStride; }
         [Serializable] class MaterialDef { public Pbr pbrMetallicRoughness; public string alphaMode;
             public float alphaCutoff = .5f; public float[] emissiveFactor;
@@ -87,6 +87,17 @@ namespace Nikix.Aethryx
             {
                 return new Vector3(Float(index, row, 0, 3), Float(index, row, 1, 3), -Float(index, row, 2, 3));
             }
+            public Color VertexColor(int index, int row)
+            {
+                var accessor = Get(index);
+                int columns = accessor.type == "VEC4" ? 4 : accessor.type == "VEC3" ? 3 : 0;
+                if (columns == 0 || (accessor.componentType != 5126 &&
+                    (!accessor.normalized || (accessor.componentType != 5121 && accessor.componentType != 5123))))
+                    throw new InvalidDataException("Color de vértice GLB no compatible.");
+                float Channel(int column) => accessor.componentType == 5126 ? Float(index, row, column, columns) :
+                    Index(index, row, column, columns) / (accessor.componentType == 5121 ? 255f : 65535f);
+                return new Color(Channel(0), Channel(1), Channel(2), columns == 4 ? Channel(3) : 1);
+            }
             public byte[] Image(int index)
             {
                 var view = Data.bufferViews[Data.images[index].bufferView];
@@ -103,6 +114,80 @@ namespace Nikix.Aethryx
             if (string.IsNullOrEmpty(path)) return;
             try { Import(path); }
             catch (Exception exc) { Debug.LogError("AETHRYX: " + exc.Message); }
+        }
+
+        [MenuItem("Tools/AETHRYX/Importar candidato estático")]
+        public static void ImportStaticFromMenu()
+        {
+            var path = EditorUtility.OpenFilePanel("Importar candidato GLB sin rig", "", "glb");
+            if (string.IsNullOrEmpty(path)) return;
+            try { ImportStatic(path); }
+            catch (Exception exc) { Debug.LogError("AETHRYX: " + exc.Message); }
+        }
+
+        public static GameObject ImportStatic(string path)
+        {
+            var file = new Binary(path);
+            var doc = file.Data;
+            if (doc.skins?.Length > 0 || doc.nodes.Any(node => node.matrix != null))
+                throw new InvalidDataException("La revisión estática requiere un GLB sin skin y con transformaciones TRS.");
+            if (!AssetDatabase.IsValidFolder("Assets/AETHRYX")) AssetDatabase.CreateFolder("Assets", "AETHRYX");
+            var folder = AssetDatabase.GenerateUniqueAssetPath("Assets/AETHRYX/StaticReview");
+            AssetDatabase.CreateFolder("Assets/AETHRYX", Path.GetFileName(folder));
+            var root = new GameObject("GenesisStaticReview");
+            try
+            {
+                var transforms = doc.nodes.Select(node => new GameObject(node.name).transform).ToArray();
+                foreach (var transform in transforms) transform.SetParent(root.transform, false);
+                for (int i = 0; i < transforms.Length; i++)
+                {
+                    var node = doc.nodes[i];
+                    var transform = transforms[i];
+                    if (node.children != null)
+                        foreach (var child in node.children) transforms[child].SetParent(transform, false);
+                    if (node.translation is float[] t) transform.localPosition = new Vector3(t[0], t[1], -t[2]);
+                    if (node.rotation is float[] r) transform.localRotation = new Quaternion(-r[0], -r[1], r[2], r[3]);
+                    if (node.scale is float[] s) transform.localScale = new Vector3(s[0], s[1], s[2]);
+                }
+                var materials = new Dictionary<(int, bool), Material>();
+                for (int i = 0; i < transforms.Length; i++)
+                {
+                    if (doc.nodes[i].mesh < 0) continue;
+                    var primitives = doc.meshes[doc.nodes[i].mesh].primitives;
+                    for (int j = 0; j < primitives.Length; j++)
+                    {
+                        var primitive = primitives[j];
+                        bool vertexColor = primitive.attributes.COLOR_0 >= 0;
+                        var key = (primitive.material, vertexColor);
+                        if (!materials.TryGetValue(key, out var material))
+                        {
+                            var def = primitive.material < 0 ? new MaterialDef() : doc.materials[primitive.material];
+                            material = BuildMaterial(file, def, folder, materials.Count, vertexColor);
+                            materials.Add(key, material);
+                        }
+                        var asset = BuildMesh(file, primitive, null, null);
+                        AssetDatabase.CreateAsset(asset, $"{folder}/mesh-{i}-{j}.asset");
+                        var part = transforms[i].gameObject;
+                        if (primitives.Length > 1)
+                        {
+                            part = new GameObject($"Primitive-{j}");
+                            part.transform.SetParent(transforms[i], false);
+                        }
+                        part.AddComponent<MeshFilter>().sharedMesh = asset;
+                        part.AddComponent<MeshRenderer>().sharedMaterial = material;
+                    }
+                }
+                PrefabUtility.SaveAsPrefabAsset(root, folder + "/GenesisStaticReview.prefab");
+                AssetDatabase.SaveAssets();
+                Selection.activeGameObject = root;
+                return root;
+            }
+            catch
+            {
+                UnityEngine.Object.DestroyImmediate(root);
+                AssetDatabase.DeleteAsset(folder);
+                throw;
+            }
         }
 
         [MenuItem("Tools/AETHRYX/Diagnosticar avatar seleccionado")]
@@ -308,14 +393,19 @@ namespace Nikix.Aethryx
             }
             mesh.triangles = indices;
             if (a.NORMAL < 0) mesh.RecalculateNormals();
-            mesh.bindposes = bind;
-            mesh.boneWeights = Enumerable.Range(0, count).Select(i => new BoneWeight {
+            if (a.COLOR_0 >= 0)
+                mesh.colors = Enumerable.Range(0, count).Select(i => file.VertexColor(a.COLOR_0, i)).ToArray();
+            if (bind != null)
+            {
+                mesh.bindposes = bind;
+                mesh.boneWeights = Enumerable.Range(0, count).Select(i => new BoneWeight {
                 boneIndex0 = file.Index(a.JOINTS_0, i, 0, 4), boneIndex1 = file.Index(a.JOINTS_0, i, 1, 4),
                 boneIndex2 = file.Index(a.JOINTS_0, i, 2, 4), boneIndex3 = file.Index(a.JOINTS_0, i, 3, 4),
                 weight0 = file.Float(a.WEIGHTS_0, i, 0, 4), weight1 = file.Float(a.WEIGHTS_0, i, 1, 4),
                 weight2 = file.Float(a.WEIGHTS_0, i, 2, 4), weight3 = file.Float(a.WEIGHTS_0, i, 3, 4),
-            }).ToArray();
-            if (block.targets != null)
+                }).ToArray();
+            }
+            if (extras != null && block.targets != null)
                 for (int i = 0; i < block.targets.Length; i++)
                 {
                     var delta = Enumerable.Range(0, count).Select(j => file.Vector(block.targets[i].POSITION, j)).ToArray();
@@ -326,11 +416,12 @@ namespace Nikix.Aethryx
             return mesh;
         }
 
-        static Material BuildMaterial(Binary file, MaterialDef def, string folder, int index)
+        static Material BuildMaterial(Binary file, MaterialDef def, string folder, int index, bool vertexColor = false)
         {
-            var shader = Shader.Find("Standard");
+            var shader = Shader.Find(vertexColor ? "AETHRYX/Toon" : "Standard");
             if (shader == null) throw new InvalidOperationException("El puente inicial requiere el shader Standard.");
             var material = new Material(shader);
+            if (vertexColor) material.SetFloat("_UseVertexColor", 1);
             var pbr = def.pbrMetallicRoughness;
             if (pbr != null)
             {
