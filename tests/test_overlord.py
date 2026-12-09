@@ -1,3 +1,5 @@
+import csv
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -6,7 +8,7 @@ import numpy as np
 from PIL import Image
 import trimesh
 
-from aethryx_analytics import summarize_attempts
+from aethryx_analytics import export_attempts, summarize_attempts
 from aethryx_jobs import ComponentJobs
 from scripts.attach_floor_extension import attach_floor_extension
 
@@ -45,3 +47,33 @@ class OverlordTests(unittest.TestCase):
             self.assertEqual(row["measured_attempts"], 0)
             self.assertIsNone(row["elapsed_seconds"])
             self.assertIsNone(row["peak_cuda_mib"])
+
+    def test_cancel_failure_and_retry_survive_both_export_formats(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            database = ComponentJobs(root / "components.sqlite3")
+            job = database.add("Fixture", {"engine": "instantmesh_mesh"})
+            for status in ("cancelled", "failed", "complete"):
+                attempt = database.start(job)
+                database.transition(job, status, attempt=attempt)
+            orchestra = root / "Orchestra"
+            artifact = orchestra / job / f"attempt-{attempt}"
+            artifact.mkdir(parents=True)
+            (artifact / "provenance.json").write_text('{"elapsed_seconds": 2.5}', encoding="utf-8")
+            (artifact / "worker.log").write_text('{"peak_allocated_mib": 150}', encoding="utf-8")
+            rows = summarize_attempts(database.path, orchestra)
+            statuses = {"cancelled": 1, "failed": 1, "complete": 1}
+            self.assertEqual(rows[0]["statuses"], statuses)
+            self.assertEqual(rows[0]["measured_attempts"], 1)
+            self.assertEqual(rows[0]["elapsed_seconds"], 2.5)
+            self.assertEqual(rows[0]["peak_cuda_mib"], 150)
+            json_path, csv_path = root / "report.json", root / "report.csv"
+            export_attempts(rows, json_path)
+            export_attempts(rows, csv_path)
+            self.assertEqual(json.loads(json_path.read_text(encoding="utf-8")), rows)
+            with csv_path.open(encoding="utf-8", newline="") as stream:
+                (row,) = csv.DictReader(stream)
+            self.assertEqual(json.loads(row["statuses"]), statuses)
+            self.assertEqual(row["elapsed_seconds"], "2.5")
+            with self.assertRaises(FileExistsError):
+                export_attempts(rows, csv_path)

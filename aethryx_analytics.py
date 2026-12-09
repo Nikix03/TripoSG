@@ -46,6 +46,20 @@ def summarize_attempts(db_path, orchestra_root):
     return sorted(totals.values(), key=lambda record: record["engine"])
 
 
+def export_attempts(rows, path):
+    suffix = path.suffix.lower()
+    if suffix not in (".json", ".csv"):
+        raise ValueError("Elige JSON o CSV.")
+    with path.open("x", encoding="utf-8", newline="") as stream:
+        if suffix == ".json":
+            json.dump(rows, stream, ensure_ascii=False, indent=2)
+        else:
+            writer = csv.DictWriter(stream, fieldnames=("engine", "measured_attempts",
+                "elapsed_seconds", "peak_cuda_mib", "statuses"))
+            writer.writeheader()
+            writer.writerows({**row, "statuses": json.dumps(row["statuses"])} for row in rows)
+
+
 def open_analytics(studio):
     from studio_project import generation_recovery_directory
 
@@ -58,11 +72,11 @@ def open_analytics(studio):
     dialog = tk.Toplevel(studio)
     dialog.title("Estadísticas locales de trabajos")
     dialog.transient(studio)
-    columns = ("engine", "attempts", "complete", "failed", "seconds", "cuda")
+    columns = ("engine", "attempts", "complete", "failed", "cancelled", "interrupted", "seconds", "cuda")
     table = ttk.Treeview(dialog, columns=columns, show="headings", height=10)
     for key, title, width in zip(columns, ("Motor", "Intentos", "Completos", "Fallidos",
-                                          "Tiempo medido (s)", "Pico CUDA (MiB)"),
-                                 (175, 75, 80, 65, 120, 130)):
+                                          "Cancelados", "Interrumpidos", "Tiempo medido (s)", "Pico CUDA (MiB)"),
+                                 (175, 75, 80, 65, 85, 90, 120, 130)):
         table.heading(key, text=title)
         table.column(key, width=width)
     table.pack(fill="both", expand=True, padx=8, pady=8)
@@ -72,7 +86,7 @@ def open_analytics(studio):
                     for k in ("elapsed_seconds", "peak_cuda_mib")]
         table.insert("", "end", values=(row["engine"], sum(counts.values()),
                      sum(counts[key] for key in ("complete", "accepted", "rejected")),
-                     counts["failed"], *measured))
+                     counts["failed"], counts["cancelled"], counts["interrupted"], *measured))
     if rows:
         height = 25 * len(rows) + 6
         chart = tk.Canvas(dialog, width=656, height=height, background="#202631", highlightthickness=0)
@@ -92,17 +106,7 @@ def open_analytics(studio):
         if not output:
             return
         try:
-            path = Path(output)
-            if path.suffix.lower() not in (".json", ".csv"):
-                raise ValueError("Elige JSON o CSV.")
-            with path.open("x", encoding="utf-8", newline="") as stream:
-                if path.suffix.lower() == ".csv":
-                    writer = csv.DictWriter(stream, fieldnames=("engine", "measured_attempts",
-                        "elapsed_seconds", "peak_cuda_mib", "statuses"))
-                    writer.writeheader()
-                    writer.writerows({**row, "statuses": json.dumps(row["statuses"])} for row in rows)
-                else:
-                    json.dump(rows, stream, ensure_ascii=False, indent=2)
+            export_attempts(rows, Path(output))
         except (OSError, ValueError) as exc:
             messagebox.showerror(dialog.title(), str(exc), parent=dialog)
 

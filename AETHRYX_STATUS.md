@@ -906,3 +906,11 @@ El GLB de esa lámina tiene 49.212 triángulos, atlas de 1.024², 56 bordes abie
 **Propiedad y distribución.** Los scripts y la interfaz de esta rama corresponden al adaptador AETHRYX. TripoSG, InstantMesh, Zero123++, CharacterGen, Hunyuan y sus pesos se mantienen como recursos upstream separados. La licencia Apache 2.0 de InstantMesh constituye evidencia para su código y ficha de pesos, con Zero123++ y nvdiffrast pendientes de revisión individual. Hunyuan usa licencia comunitaria de Tencent y su ensayo local sólo cubre forma. Tampoco se amplió la autorización del runtime privado de CharacterGen. La aprobación de distribución comercial, el instalador y el inventario de dependencias redistribuibles siguen pendientes.
 
 El manifiesto local de cierre verificó 62 artefactos. Se conservan la cola, el historial de intentos y las decisiones de revisión técnica. Los pesos, las referencias y los artefactos se mantienen fuera del commit.
+
+## Genesis Sovereign · recuperación y estadísticas
+
+El fork confirmó que la rama de trabajo parte de `a00b937330f475bd05a227466eada5a115581649`. El worktree de Awakening estaba limpio. La rama local contigua de Copilot contiene cambios sin commit en KIRIA Developer Local, el analizador de fichas y sus pruebas, incluida infraestructura para proponer parches. Se conservaron en su lugar. Nexus y Nexus X2 constan en el historial de estado. No apareció un commit adicional identificado como Genesis Nexus al buscar en referencias y reflogs locales.
+
+Estadísticas de Studio muestra cancelaciones e interrupciones junto con los intentos fallidos y completos. Tres pruebas ligeras de Overlord verificaron el parche inferior sobre una caja sintética, las métricas ausentes de registros anteriores y la secuencia cancelar → fallar → completar con exportación JSON y CSV y protección contra sobrescritura.
+
+La admisión de avatar sigue pendiente. El GLB de Overlord es un candidato corporal experimental. La reconstrucción facial Hunyuan quedó rechazada para injerto. Quedan pendientes anclas 3D de rostro y manos con puntos de control independientes, revisión de párpados y parpadeo, y validación de Unity tras recuperar el IPC de Licensing Client. Se mantienen los resultados históricos de ISNet y sus límites de atribución. Esta sesión emplea únicamente verificación ligera.
