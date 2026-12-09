@@ -143,7 +143,7 @@ def prepare_alpha(studio, parent, button, mode):
         start = perf_counter()
         try:
             image, _ = reference_image(source)
-            segmenter = AnimeSilhouette()
+            segmenter = AnimeSilhouette(defer_cpu=mode == "NPU")
             segmenter.backend.mode = {"Automático": "auto", "CPU": "off", "NPU": "prefer-npu"}[mode]
             segmenter.backend.python = default_openvino_python()
             mask = segmenter.predict(image)
@@ -159,6 +159,9 @@ def prepare_alpha(studio, parent, button, mode):
         else:
             elapsed = perf_counter() - start
             summary = f"{report.get('device')} · {elapsed:.2f} s totales\n{report.get('npu_status')}"
+            if report.get("npu_status") == "verified":
+                summary += (f"\nPreparación NPU {report['compile_seconds']:.3f} s"
+                            f" · inferencia {report['first_seconds']:.3f} s")
             studio.after(0, studio.append_log, f"ISNet · {summary}")
             studio.after(0, finish, summary + "\nRevisa el alfa antes de generar.")
 

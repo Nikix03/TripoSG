@@ -4,10 +4,42 @@ import subprocess
 import unittest
 from unittest.mock import Mock, patch
 
+import numpy as np
+from PIL import Image
+
 from aethryx_inference_backend import SegmentationBackend
+from aethryx_reference import AnimeSilhouette
 
 
 class SegmentationBackendTests(unittest.TestCase):
+    def test_explicit_npu_defers_cpu_session_until_fallback(self):
+        with TemporaryDirectory() as folder:
+            model = Path(folder) / "model.onnx"
+            model.touch()
+            segmenter = AnimeSilhouette(path=model, defer_cpu=True)
+            segmenter.backend.mode = "prefer-npu"
+            segmenter.backend.python = __file__
+            scores = np.ones((1, 1, 1024, 1024), dtype=np.float32)
+            image = Image.new("RGB", (2, 2))
+            session = Mock()
+            session.run.return_value = (scores,)
+            report = {"devices": ["NPU"], "compile_seconds": 0.1, "first_seconds": 0.2}
+
+            def load_cpu():
+                segmenter.session = session
+                segmenter.input = Mock()
+
+            with patch.object(segmenter, "_load_session", side_effect=load_cpu) as load, \
+                    patch.object(segmenter.backend, "_isolated_run", side_effect=[
+                        (scores, report), OSError("fixture failure"), OSError("fixture failure"),
+                    ]):
+                self.assertEqual(segmenter.predict(image).getextrema(), (255, 255))
+                load.assert_not_called()
+                self.assertEqual(segmenter.predict(image).getextrema(), (255, 255))
+                self.assertEqual(segmenter.predict(image).getextrema(), (255, 255))
+                load.assert_called_once()
+                self.assertEqual(session.run.call_count, 2)
+
     def test_missing_runtime_keeps_cpu_available(self):
         backend = SegmentationBackend("model.onnx", mode="auto", python="missing-runtime.exe")
         run_cpu = Mock(return_value="cpu result")

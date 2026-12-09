@@ -91,8 +91,7 @@ class AnimeSilhouette:
 
     backend = None
 
-    def __init__(self, provider="CPUExecutionProvider", path=ISNET_MODEL):
-        import onnxruntime as ort
+    def __init__(self, provider="CPUExecutionProvider", path=ISNET_MODEL, *, defer_cpu=False):
         from aethryx_runtime import find_model
 
         resolved = Path(path)
@@ -102,24 +101,37 @@ class AnimeSilhouette:
                 resolved = found
         if not resolved.is_file():
             raise ValueError("No se encontró el modelo local ISNet.")
-        path = resolved
+        self._model_path = resolved
+        self._provider = provider
+        self.session = None
+        if provider == "CPUExecutionProvider":
+            from aethryx_inference_backend import SegmentationBackend
+            self.backend = SegmentationBackend(resolved)
+        if not defer_cpu or self.backend is None:
+            self._load_session()
+
+    def _load_session(self):
+        import onnxruntime as ort
+
+        provider = self._provider
         if provider == "CUDAExecutionProvider" and hasattr(ort, "preload_dlls"):
             ort.preload_dlls()
         options = ort.SessionOptions()
         options.intra_op_num_threads = 2
-        if provider == "CPUExecutionProvider":
-            from aethryx_inference_backend import SegmentationBackend
-            self.backend = SegmentationBackend(path)
-        self.session = ort.InferenceSession(str(path), sess_options=options, providers=[provider])
-        if self.session.get_providers()[0] != provider:
+        session = ort.InferenceSession(str(self._model_path), sess_options=options, providers=[provider])
+        if session.get_providers()[0] != provider:
             raise RuntimeError(f"ONNX Runtime no pudo iniciar {provider}.")
-        (self.input,) = self.session.get_inputs()
-        if self.input.type != "tensor(float)" or self.input.shape[1:] != [3, 1024, 1024]:
+        (model_input,) = session.get_inputs()
+        if model_input.type != "tensor(float)" or model_input.shape[1:] != [3, 1024, 1024]:
             raise ValueError("ISNet requiere una entrada float32 con forma [N,3,1024,1024].")
+        self.input = model_input
+        self.session = session
 
     def predict(self, image):
         tensor, (x, y, w, h) = isnet_input(image)
         def run_session(data):
+            if self.session is None:
+                self._load_session()
             (scores,) = self.session.run(None, {self.input.name: data})
             return scores
 
