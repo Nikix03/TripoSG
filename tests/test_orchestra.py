@@ -1,0 +1,62 @@
+from pathlib import Path
+import sys
+import tempfile
+from threading import Event
+import unittest
+
+from PIL import Image
+import trimesh
+
+from aethryx_adaptive import HardwareSnapshot, RESOURCE_PRESETS
+from aethryx_geometry_recovery import review_boundary_groups, sha256_file
+from aethryx_orchestra import MODES, admission, job_parameters, run_stage, select_engine
+
+
+class OrchestraTests(unittest.TestCase):
+    def test_gaming_uses_real_capacity_and_budget(self):
+        hardware = HardwareSnapshot(32, 12227 / 1024, 8, "GPU", 100, ram_available_gib=24,
+                                    nvidia_adapters=({"vram_total_mib": 12227, "vram_free_mib": 10000,
+                                                      "compute_utilization_percent": 3},))
+        self.assertTrue(admission("instantmesh_views", RESOURCE_PRESETS["gaming"], hardware, 100))
+        self.assertEqual(admission("instantmesh_mesh", RESOURCE_PRESETS["gaming"], hardware, 100), [])
+        self.assertIsNone(select_engine(MODES[0], {}, reviewed_views=True))
+        self.assertEqual(select_engine(MODES[3], {"instantmesh_views": True}), "instantmesh_views")
+
+    def test_reviewed_sheet_is_bound_to_exact_bytes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            sheet = root / "sheet.png"
+            Image.new("RGB", (640, 960), "white").save(sheet)
+            digest = sha256_file(sheet)
+            job = job_parameters("instantmesh_mesh", sheet, accepted_views=digest)
+            Image.new("RGB", (640, 960), "black").save(sheet)
+            with self.assertRaisesRegex(ValueError, "Cambió"):
+                run_stage(job, {}, root / "attempt", RESOURCE_PRESETS["gaming"], Event())
+
+    def test_lightweight_worker_creates_reviewable_sheet_and_provenance(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source, runner = root / "source.png", root / "worker.py"
+            image = Image.new("RGBA", (4, 4))
+            image.putpixel((1, 1), (255, 0, 0, 255))
+            image.save(source)
+            runner.write_text("import sys\nfrom PIL import Image\n"
+                              "Image.new('RGB', (640, 960)).save(sys.argv[3])\n", encoding="utf-8")
+            data = job_parameters("instantmesh_views", source)
+            runtime = {"python": sys.executable, "runner": str(runner), "source": folder,
+                       "weights": folder, "overlay": ""}
+            policy = RESOURCE_PRESETS["gaming"]
+            result = run_stage(data, runtime, root / "attempt", policy, Event())
+            self.assertEqual(result.name, "views.png")
+            self.assertTrue((result.parent / "provenance.json").is_file())
+            cancelled = Event()
+            cancelled.set()
+            self.assertIsNone(run_stage(data, runtime, root / "cancelled", policy, cancelled))
+
+    def test_closed_fixture_has_no_geometric_boundaries(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "box.glb"
+            trimesh.creation.box().export(path)
+            report = review_boundary_groups(path)
+            self.assertEqual(report["geometric"]["boundary_edges"], 0)
+            self.assertEqual(report["groups"], [])

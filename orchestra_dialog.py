@@ -1,0 +1,303 @@
+"""Studio entry points for planning neural jobs and reviewing synthesized views."""
+
+import os
+import sqlite3
+import tkinter as tk
+from pathlib import Path
+from threading import Thread
+from time import perf_counter
+from tkinter import filedialog, messagebox, simpledialog, ttk
+
+from PIL import Image, ImageTk
+
+from aethryx_identity_lock import reference_image
+from aethryx_adaptive import detect_hardware
+from aethryx_orchestra import MODES, STAGES, admission, inspect_stage, job_parameters, select_engine
+from aethryx_runtime import find_resource
+from identity_lock_dialog import IdentityLockDialog
+from studio_project import validate_settings
+
+
+def open_orchestra(studio):
+    dialog = tk.Toplevel(studio)
+    dialog.title("Neural Orchestra")
+    dialog.transient(studio)
+    frame = ttk.Frame(dialog, padding=12)
+    frame.pack(fill="both", expand=True)
+    runtime = studio._resolve_worker_python()
+    installed = {}
+    for stage, (label, ram, vram, disk, seconds) in STAGES.items():
+        config, missing = inspect_stage(stage, runtime)
+        installed[stage] = bool(config)
+        detail = (f"~{seconds} s · RAM {ram} GiB · VRAM utilizable {vram:g} GiB · disco libre {disk} GiB"
+                  if config else "Falta " + ", ".join(missing))
+        ttk.Label(frame, text=f"{label} · {detail}", wraplength=675).pack(anchor="w", pady=4)
+    ttk.Label(frame, text=f"Perfil activo · {studio.resource_policy.mode.title()}").pack(anchor="w")
+    stages_by_label = {profile[0]: stage for stage, profile in STAGES.items()}
+    stages_by_label.update({"TripoSG": "triposg", "TripoSR": "triposr", "CharacterGen": "charactergen"})
+    selection = tk.StringVar(value=MODES[0])
+    ttk.Combobox(frame, values=MODES + tuple(stages_by_label), textvariable=selection, state="readonly",
+                 width=33).pack(anchor="w", pady=8)
+
+    def register():
+        choice = stages_by_label.get(selection.get(), selection.get())
+        if choice in MODES:
+            availability = {
+                **installed, "triposg": bool(runtime),
+                "triposr": bool(runtime and all(Path(studio.triposr_options.get(key) or "_").exists()
+                                                for key in ("source", "checkpoint", "config", "dino-config"))),
+                "charactergen": bool(os.environ.get("AETHRYX_CHARACTERGEN_ROOT") or
+                                     find_resource("external/charactergen-experiment")),
+            }
+            if choice == MODES[0]:
+                hardware = detect_hardware()
+                policy = studio.resource_policy
+                availability["hunyuan_shape"] &= not admission(
+                    "hunyuan_shape", policy, hardware, hardware.storage_free_gib,
+                )
+                # The historical full TripoSG path exceeded the Gaming allocator.
+                if policy.budget_gib < 7:
+                    availability["triposg"] = False
+            choice = select_engine(choice, availability)
+        if choice == "charactergen":
+            dialog.destroy()
+            studio._queue_character_gen(queue_only=True)
+            return
+        if choice in ("triposg", "triposr"):
+            register_legacy(studio, dialog, choice)
+            return
+        if not choice or not installed.get(choice):
+            messagebox.showerror(dialog.title(), "Faltan los recursos locales de este motor.", parent=dialog)
+            return
+        if choice == "instantmesh_mesh":
+            sheet = filedialog.askopenfilename(parent=dialog, title="Lámina InstantMesh", filetypes=[("PNG", "*.png")])
+            if sheet:
+                review_views(studio, sheet)
+            return
+        source = filedialog.askopenfilename(parent=dialog, title="Referencia o recorte con alfa revisado",
+                                            filetypes=[("PNG", "*.png")])
+        if source:
+            queue_stage(studio, dialog, choice, source)
+
+    ttk.Button(frame, text="Preparar trabajo…", command=register).pack(anchor="w")
+    ttk.Button(frame, text="Cola de componentes…", command=studio.open_component_jobs).pack(anchor="w", pady=4)
+    ttk.Button(frame, text="CharacterGen…",
+               command=lambda: studio._queue_character_gen(queue_only=True)).pack(anchor="w", pady=4)
+    ttk.Button(frame, text="Inspeccionar bordes geométricos…",
+               command=lambda: inspect_geometry(dialog)).pack(anchor="w", pady=4)
+    ttk.Button(frame, text="Inspeccionar capas en profundidad…",
+               command=lambda: inspect_geometry(dialog, depth=True)).pack(anchor="w")
+    npu_mode = tk.StringVar(value="Automático")
+    ttk.Combobox(frame, values=("Automático", "CPU", "NPU"), textvariable=npu_mode,
+                 state="readonly", width=15).pack(anchor="w", pady=(8, 0))
+    prepare = ttk.Button(frame, text="Preparar referencia con alfa…",
+                         command=lambda: prepare_alpha(studio, dialog, prepare, npu_mode.get()))
+    prepare.pack(anchor="w")
+
+
+def prepare_alpha(studio, parent, button, mode):
+    from aethryx_inference_backend import default_openvino_python
+    from aethryx_reference import AnimeSilhouette
+
+    source = filedialog.askopenfilename(parent=parent, title="Referencia original")
+    if not source:
+        return
+    target = filedialog.asksaveasfilename(parent=parent, title="Nueva referencia RGBA",
+                                          defaultextension=".png", filetypes=[("PNG", "*.png")])
+    if not target:
+        return
+    if Path(target).suffix.lower() != ".png" or Path(target).exists():
+        messagebox.showerror("Máscara alfa", "Elige un archivo PNG nuevo.", parent=parent)
+        return
+    button.state(["disabled"])
+
+    def finish(message, error=False):
+        if not button.winfo_exists():
+            return
+        button.state(["!disabled"])
+        (messagebox.showerror if error else messagebox.showinfo)("Máscara alfa", message, parent=parent)
+
+    def work():
+        start = perf_counter()
+        try:
+            image, _ = reference_image(source)
+            segmenter = AnimeSilhouette()
+            segmenter.backend.mode = {"Automático": "auto", "CPU": "off", "NPU": "prefer-npu"}[mode]
+            segmenter.backend.python = default_openvino_python()
+            mask = segmenter.predict(image)
+            if mask.getextrema() != (0, 255):
+                raise ValueError("La máscara necesita fondo y primer plano para revisión.")
+            rgba = image.convert("RGBA")
+            rgba.putalpha(mask)
+            with Path(target).open("xb") as stream:
+                rgba.save(stream, format="PNG")
+            report = segmenter.backend.last_run
+        except Exception as exc:
+            studio.after(0, finish, str(exc), True)
+        else:
+            elapsed = perf_counter() - start
+            summary = f"{report.get('device')} · {elapsed:.2f} s totales\n{report.get('npu_status')}"
+            studio.after(0, studio.append_log, f"ISNet · {summary}")
+            studio.after(0, finish, summary + "\nRevisa el alfa antes de generar.")
+
+    Thread(target=work, daemon=True).start()
+
+
+def register_legacy(studio, parent, engine):
+    source = filedialog.askopenfilename(parent=parent, title="Referencia o recorte",
+                                        filetypes=[("Imágenes", "*.png *.jpg *.jpeg *.webp")])
+    if not source:
+        return
+    output = filedialog.asksaveasfilename(parent=parent, title="Nombre base para las variantes",
+                                          defaultextension=".glb", filetypes=[("GLB", "*.glb")])
+    if not output:
+        return
+    options = {}
+    if engine == "triposr":
+        if not all(studio.triposr_options.get(key) for key in ("source", "checkpoint", "config", "dino-config")):
+            messagebox.showerror("TripoSR", "Configura los recursos locales de TripoSR en Studio.", parent=parent)
+            return
+        resolution = simpledialog.askinteger("TripoSR", "Resolución: 96, 128, 192 o 256",
+                                              initialvalue=128, parent=parent)
+        if resolution not in (96, 128, 192, 256):
+            return
+        options = {**studio.triposr_options, "resolution": resolution}
+    try:
+        settings = {key: getattr(studio, key).get() for key in ("steps", "faces", "seed", "guidance")}
+        validate_settings(**settings)
+        if Path(output).suffix.lower() != ".glb":
+            raise ValueError("La ruta de salida necesita la extensión GLB.")
+        data = {"engine": engine, "orchestra": True, "image": source, "output": output,
+                "settings": settings, "references": [], "engine_options": options}
+        studio.open_component_jobs()
+        studio.component_jobs.add(engine, data)
+        studio.jobs_dialog.refresh()
+    except (OSError, ValueError, sqlite3.Error, tk.TclError) as exc:
+        messagebox.showerror("Neural Orchestra", str(exc), parent=parent)
+
+
+def inspect_geometry(parent, *, depth=False):
+    import json
+    from aethryx_geometry_recovery import _world_mesh_from_path, review_boundary_groups
+    from scripts.review_depth_layers import compare_depth_layers
+
+    paths = filedialog.askopenfilenames(parent=parent, filetypes=[("Mallas GLB", "*.glb")],
+                                        title="Dos volúmenes aislados" if depth else "Una malla GLB")
+    if not paths:
+        return
+    try:
+        if len(paths) != (2 if depth else 1):
+            raise ValueError("Selecciona dos volúmenes." if depth else "Selecciona una malla.")
+        if depth:
+            axis = simpledialog.askstring("Profundidad", "Eje de observación (x, y, z)",
+                                          initialvalue="z", parent=parent)
+            if axis is None:
+                return
+            if axis.strip().lower() not in ("x", "y", "z"):
+                raise ValueError("Elige x, y o z.")
+            report = compare_depth_layers([_world_mesh_from_path(path) for path in paths],
+                                          "xyz".index(axis.strip().lower()))
+        else:
+            report = review_boundary_groups(paths[0])
+    except (OSError, ValueError) as exc:
+        messagebox.showerror("Inspección geométrica", str(exc), parent=parent)
+        return
+    window = tk.Toplevel(parent)
+    window.title("Inspección geométrica")
+    text = tk.Text(window, width=75, height=25)
+    text.pack(fill="both", expand=True)
+    text.insert("1.0", json.dumps(report, ensure_ascii=False, indent=2))
+    text.configure(state="disabled")
+
+
+def queue_stage(studio, parent, stage, source, *, digest=None, original_sha256=None):
+    default = 8 if stage == "hunyuan_shape" else 30
+    steps = default
+    resolution = 128
+    atlas = False
+    if stage != "instantmesh_mesh":
+        steps = simpledialog.askinteger("Calidad", "Pasos de difusión", parent=parent, initialvalue=default,
+                                         minvalue=1, maxvalue=50 if stage == "hunyuan_shape" else 150)
+        if steps is None:
+            return
+    if stage != "instantmesh_views":
+        resolution = simpledialog.askinteger("Resolución", "Resolución de extracción: 96, 128, 192 o 256",
+                                              parent=parent, initialvalue=128)
+        if resolution is None:
+            return
+        if resolution not in (96, 128, 192, 256):
+            messagebox.showerror("Resolución", "Elige 96, 128, 192 o 256.", parent=parent)
+            return
+    if stage == "instantmesh_mesh":
+        atlas = messagebox.askyesno("Materiales", "¿Generar atlas UV de 1.024²?", parent=parent)
+    try:
+        data = job_parameters(stage, source, resolution=resolution, steps=steps, atlas=atlas,
+                              accepted_views=digest)
+        if original_sha256 is not None:
+            data["original_sha256"] = original_sha256
+        studio.open_component_jobs()
+        studio.component_jobs.add(STAGES[stage][0], data)
+        studio.jobs_dialog.refresh()
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        messagebox.showerror("Neural Orchestra", str(exc), parent=parent)
+
+
+def review_views(studio, path):
+    try:
+        image, digest = reference_image(path)
+        if image.size != (640, 960):
+            raise ValueError("Se requiere la lámina InstantMesh de 640 × 960.")
+    except (OSError, ValueError) as exc:
+        messagebox.showerror("Identidad de referencia", str(exc), parent=studio)
+        return
+    window = tk.Toplevel(studio)
+    window.title("Identidad de referencia · seis vistas sintetizadas")
+    ttk.Label(window, text="Compara cada perspectiva con el original y marca las seis vistas aceptables.",
+              padding=8).grid(row=0, column=0, columnspan=2, sticky="w")
+    flags = [tk.BooleanVar(master=window) for _ in range(6)]
+    original_digest = tk.StringVar(master=window)
+    window.photos = []
+    for index, flag in enumerate(flags):
+        row, column = divmod(index, 2)
+        tile = image.crop((column * 320, row * 320, (column + 1) * 320, (row + 1) * 320))
+        tile.thumbnail((165, 165))
+        photo = ImageTk.PhotoImage(tile, master=window)
+        window.photos.append(photo)
+        view = ttk.Frame(window, padding=4)
+        view.grid(row=row + 1, column=column)
+        ttk.Label(view, image=photo).pack()
+        ttk.Checkbutton(view, text=f"Vista {index + 1} aceptada", variable=flag).pack()
+
+    def compare():
+        editor = IdentityLockDialog(window, image, digest)
+        editor._restore(("Sintetizada", {}, {}))
+
+    def original():
+        source = filedialog.askopenfilename(parent=window, title="Referencia original",
+                                            filetypes=[("Imágenes", "*.png *.jpg *.jpeg *.webp")])
+        if source:
+            try:
+                _, source_digest = reference_image(source)
+                if source_digest == digest:
+                    raise ValueError("Selecciona la imagen original de la que proceden las vistas.")
+            except (OSError, ValueError) as exc:
+                messagebox.showerror(window.title(), str(exc), parent=window)
+                return
+            if studio.open_visual_comparison((source, path)):
+                original_digest.set(source_digest)
+                for flag in flags:
+                    flag.set(False)
+
+    def accept():
+        if not original_digest.get() or not all(flag.get() for flag in flags):
+            messagebox.showinfo(window.title(), "Selecciona el original y confirma las seis vistas.",
+                                parent=window)
+            return
+        queue_stage(studio, window, "instantmesh_mesh", path, digest=digest,
+                    original_sha256=original_digest.get())
+
+    ttk.Button(window, text="Comparar con original…",
+               command=original).grid(row=4, column=0)
+    ttk.Button(window, text="Anotar lámina…", command=compare).grid(row=4, column=1)
+    ttk.Button(window, text="Encolar reconstrucción…", command=accept).grid(row=5, column=0,
+                                                                            columnspan=2, pady=8)

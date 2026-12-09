@@ -26,6 +26,19 @@ def unity_editors():
     return installs
 
 
+def unity_license_diagnosis(log):
+    """Summarize the licensing failure without exposing IPC channel identifiers."""
+    try:
+        with Path(log).open("rb") as stream:
+            stream.seek(max(0, Path(log).stat().st_size - 65536))
+            lines = stream.read().decode("utf-8", errors="replace").casefold()
+    except OSError:
+        return "Falta el registro para identificar la causa."
+    if "licensingclient" in lines and "ipc channel" in lines and "timed-out" in lines:
+        return "El Editor agotó el tiempo de espera del canal IPC de Unity Licensing Client."
+    return "El registro disponible carece de una causa de licencias identificable."
+
+
 def import_in_isolated_unity(delivery, project_root, *, on_project=None):
     delivery = Path(delivery).resolve()
     integrity = verify_delivery(delivery)
@@ -70,7 +83,8 @@ def import_in_isolated_unity(delivery, project_root, *, on_project=None):
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError(f"Unity superó el tiempo límite. Consulta {log}.") from exc
     if result.returncode == 199:
-        raise RuntimeError(f"Unity abortó en el cliente de licencias (199). Consulta {log}.")
+        raise RuntimeError(f"Unity abortó en el cliente de licencias (199). "
+                           f"{unity_license_diagnosis(log)} Consulta {log}.")
     if result.returncode:
         raise RuntimeError(f"Unity terminó con código {result.returncode}. Consulta {log}.")
     prefabs = list((project / "Assets" / "AETHRYX").glob("*/GenesisAvatar.prefab"))

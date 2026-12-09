@@ -10,6 +10,7 @@ from PIL import Image, ImageTk
 from aethryx_delivery import verify_delivery
 from aethryx_charactergen import verified_front_snapshot
 from aethryx_generation import compare_candidates, rank_regional_candidates
+from orchestra_dialog import review_views
 
 
 STATUS_LABELS = {
@@ -41,7 +42,7 @@ class JobsDialog(tk.Toplevel):
         actions.pack(fill="x")
         for label, action in (
             ("Registrar actual…", self.add), ("Ejecutar / reintentar", self.run),
-            ("Cancelar", self.cancel), ("Ver malla", self.preview), ("Aceptar", lambda: self.review("accepted")),
+            ("Cancelar", self.cancel), ("Ver resultado", self.preview), ("Aceptar", lambda: self.review("accepted")),
             ("Rechazar", lambda: self.review("rejected")),
             ("Historial", self.history),
             ("Comparar…", self.compare),
@@ -176,6 +177,9 @@ class JobsDialog(tk.Toplevel):
 
     def preview(self):
         row = self.selected()
+        if row and row["result"] and row["parameters"].get("engine") == "instantmesh_views":
+            review_views(self.studio, row["result"])
+            return
         if row and row["result"] and Path(row["result"]).suffix.lower() == ".glb" and self.studio._workspace_available():
             self.studio.load_model(row["result"], edit=True)
 
@@ -243,6 +247,9 @@ class JobsDialog(tk.Toplevel):
     def review(self, status):
         row = self.selected()
         if row and row["status"] == "complete":
+            if status == "accepted" and row["parameters"].get("engine") == "instantmesh_views":
+                self.preview()
+                return
             if status == "accepted" and row["parameters"].get("engine") == "delivery":
                 verify_delivery(Path(row["result"]).parent)
             self.jobs.transition(row["id"], status)

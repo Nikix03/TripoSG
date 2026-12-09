@@ -171,6 +171,28 @@ def _edge_report(mesh):
     }
 
 
+def review_boundary_groups(path):
+    """Locate true geometric boundaries after welding position-identical UV seams."""
+    mesh = _world_mesh_from_path(path)
+    positions, indices = np.unique(mesh.vertices, axis=0, return_inverse=True)
+    welded = trimesh.Trimesh(vertices=positions, faces=indices[mesh.faces], process=False)
+    incidence = np.bincount(welded.edges_unique_inverse)
+    edges = welded.edges_unique[incidence == 1]
+    groups = []
+    for nodes in trimesh.graph.connected_components(edges):
+        selected = edges[np.isin(edges[:, 0], nodes)]
+        degrees = np.unique(selected.ravel(), return_counts=True)[1]
+        bounds = np.array([positions[nodes].min(axis=0), positions[nodes].max(axis=0)])
+        groups.append({
+            "edges": len(selected), "closed_loop": bool((degrees == 2).all()),
+            "relative_center": ((bounds.mean(axis=0) - welded.bounds[0])
+                                / np.maximum(welded.extents, 1e-12)).tolist(),
+            "bounds": bounds.tolist(),
+        })
+    return {"indexed": _edge_report(mesh), "geometric": _edge_report(welded),
+            "groups": groups}
+
+
 def _face_quality(mesh):
     areas = np.asarray(mesh.area_faces, dtype=np.float64)
     diagonal = max(float(np.linalg.norm(mesh.extents)), 1e-12)

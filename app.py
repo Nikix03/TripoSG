@@ -46,6 +46,8 @@ from aethryx_unity import import_in_isolated_unity
 from aethryx_generation import ENGINES, TRIPOSR_FILES, choose_engine, generation_command, save_engine_settings
 from jobs_dialog import JobsDialog
 from identity_lock_dialog import open_identity_lock
+from aethryx_orchestra import STAGES, admission, inspect_stage, missing_dependencies, run_stage
+from orchestra_dialog import open_orchestra
 from studio_project import (
     validate_settings, validate_glb, validate_finite_json, save_project, load_project, newer_recovery, recovery_path,
     unsaved_recovery_directory, unsaved_recovery_path,
@@ -173,12 +175,7 @@ class AethryxStudio(tk.Tk):
         interpreter = default_openvino_python()
         if interpreter:
             os.environ.setdefault("AETHRYX_OPENVINO_PYTHON", str(interpreter))
-        self.resource_policy = RESOURCE_PRESETS["equilibrado"]
-        if isinstance(config.get("resources"), dict):
-            try:
-                self.resource_policy = ResourcePolicy(**config["resources"])
-            except (TypeError, ValueError):
-                pass
+        self.resource_policy = RESOURCE_PRESETS["gaming"]
         os.environ["AETHRYX_PERFORMANCE_MODE"] = self.resource_policy.mode
         self.resource_profile_label = tk.StringVar(value=self.resource_policy.mode.capitalize())
         preference = config.get("preference")
@@ -292,6 +289,7 @@ class AethryxStudio(tk.Tk):
         file_menu.add_command(label="Recuperar sesión sin guardar…", command=self.recover_unsaved_session)
         file_menu.add_command(label="Recuperar generación TripoSG…", command=self.recover_generation)
         file_menu.add_command(label="Cola de componentes…", command=self.open_component_jobs)
+        file_menu.add_command(label="Neural Orchestra…", command=lambda: open_orchestra(self))
         file_menu.add_command(label="Preparar exportación con Blender…", command=self.queue_blender_export)
         file_menu.add_command(label="Crear avatar desde imagen…", command=self.create_avatar_from_image)
         file_menu.add_command(label="GENERAR AVATAR PARA UNITY", command=self.generate_avatar_unity)
@@ -1376,7 +1374,7 @@ class AethryxStudio(tk.Tk):
         threading.Thread(target=monitor, daemon=True).start()
         self.after(150, poll)
 
-    def _queue_character_gen(self):
+    def _queue_character_gen(self, *, queue_only=False):
         dialog = tk.Toplevel(self)
         dialog.title("Entrada para CharacterGen privado")
         dialog.transient(self)
@@ -1402,8 +1400,11 @@ class AethryxStudio(tk.Tk):
                 return
             try:
                 path = str(Path(path).resolve())
-                self._register_character_gen({"engine": "charactergen", "existing_mesh": path,
-                                              "hashes": [fingerprint(path)]})
+                data = {"engine": "charactergen", "existing_mesh": path, "hashes": [fingerprint(path)]}
+                if queue_only:
+                    self._register_character_gen(data, queue_only=True)
+                else:
+                    self._register_character_gen(data)
             except (OSError, ValueError, sqlite3.Error) as exc:
                 messagebox.showerror("CharacterGen", str(exc), parent=self)
             return
@@ -1437,15 +1438,23 @@ class AethryxStudio(tk.Tk):
             validate_settings(**settings, faces=-1, guidance=5)
             data = {"engine": "charactergen", "inputs": inputs, "settings": settings,
                     "hashes": [fingerprint(path) for path in inputs]}
-            self._register_character_gen(data)
+            if queue_only:
+                self._register_character_gen(data, queue_only=True)
+            else:
+                self._register_character_gen(data)
         except (OSError, ValueError, sqlite3.Error, tk.TclError) as exc:
             messagebox.showerror("CharacterGen", str(exc), parent=self)
 
-    def _register_character_gen(self, data):
+    def _register_character_gen(self, data, *, queue_only=False):
         if self.component_jobs is None:
             self.component_jobs = ComponentJobs(generation_recovery_directory() / "components.sqlite3")
+        data = {**data, "orchestra": True} if queue_only else data
         identifier = self.component_jobs.add("CharacterGen privado", data)
-        self._run_character_gen_job(identifier, data)
+        if queue_only:
+            self.open_component_jobs()
+            self.jobs_dialog.refresh()
+        else:
+            self._run_character_gen_job(identifier, data)
 
     def _run_character_gen_job(self, identifier, data):
         self.active_component_job = (identifier, self.component_jobs.start(identifier))
@@ -3710,6 +3719,19 @@ class AethryxStudio(tk.Tk):
         if not self._workspace_available():
             return
         data = row["parameters"]
+        if data.get("engine") in STAGES:
+            self._run_orchestra_job(row)
+            return
+        if data.get("orchestra") and not data.get("existing_mesh"):
+            estimate = {
+                "charactergen": "hasta ~15 min en el fixture · 8 GiB RAM · 5 GiB VRAM libre",
+                "triposg": "~1–4 min · 10 GiB RAM · hasta 7 GiB CUDA observados",
+                "triposr": "~20–40 s a 128³ · 8 GiB RAM · 2,5 GiB VRAM libre",
+            }[data["engine"]]
+            if not messagebox.askyesno("Autorizar inferencia", f"{data['engine']} · {estimate}\n"
+                                       "Reserva 2 GiB de disco para resultados y registros.\n\n"
+                                       "¿Autorizas este intento?", parent=self):
+                return
         if data.get("engine") == "charactergen":
             self._run_character_gen_job(row["id"], data)
             return
@@ -3732,6 +3754,73 @@ class AethryxStudio(tk.Tk):
         self._load_reference_preview()
         self.generate(queued_job=row["id"], engine=data.get("engine", "triposg"),
                       engine_options=data.get("engine_options", {}))
+
+    def _run_orchestra_job(self, row):
+        from aethryx_adaptive import detect_hardware
+        import shutil
+
+        identifier, data = row["id"], row["parameters"]
+        stage = data["engine"]
+        label, ram, vram, disk, seconds = STAGES[stage]
+        runtime, missing = inspect_stage(stage, self._resolve_worker_python())
+        if missing:
+            raise ValueError("Recursos incompletos. " + ", ".join(missing))
+        policy = self.resource_policy
+        root = generation_recovery_directory() / "Orchestra" / identifier
+        root.mkdir(parents=True, exist_ok=True)
+        blockers = admission(stage, policy, detect_hardware(), shutil.disk_usage(root).free / 2**30)
+        if blockers:
+            raise ValueError("Admisión aplazada. " + " · ".join(blockers))
+        if not messagebox.askyesno(
+            "Autorizar inferencia",
+            f"{label} · ~{seconds} s en el fixture medido\n"
+            f"RAM libre {max(ram, policy.minimum_available_ram_gib):g} GiB · VRAM utilizable {vram:g} GiB\n"
+            f"Disco libre {disk} GiB · Perfil {policy.mode}\n\n¿Autorizas este intento?",
+            parent=self,
+        ):
+            return
+        attempt = self.component_jobs.start(identifier)
+        self.active_component_job = (identifier, attempt)
+        self.cancel_event = cancelled = threading.Event()
+        self.generation_active = True
+        self.generate_button.state(["disabled"])
+        self.oneclick_button.state(["disabled"])
+        self.cancel_button.state(["!disabled"])
+        self.progress.configure(mode="indeterminate")
+        self.progress.start(10)
+        self.status.set(label)
+        events = Queue()
+
+        def work():
+            try:
+                missing = missing_dependencies(runtime)
+                if missing:
+                    raise ValueError("Dependencias sin instalar. " + ", ".join(missing))
+                blockers = admission(stage, policy, detect_hardware(), shutil.disk_usage(root).free / 2**30)
+                if blockers:
+                    raise ValueError("Recursos cambiaron. " + " · ".join(blockers))
+                result = run_stage(data, runtime, root / f"attempt-{attempt}", policy, cancelled)
+                events.put((result, None))
+            except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                events.put((None, str(exc)))
+
+        def poll():
+            try:
+                result, error = events.get_nowait()
+            except Empty:
+                self.after(100, poll)
+                return
+            if cancelled.is_set() or (result is None and error is None):
+                self._generation_cancelled()
+            elif error:
+                self._generation_failed(error)
+            else:
+                self._generation_finished(str(result))
+                if stage == "instantmesh_views":
+                    self.status.set("Seis vistas listas para revisión de identidad.")
+
+        threading.Thread(target=work, daemon=True).start()
+        self.after(100, poll)
 
     def _run_blender_job(self, identifier, data, output):
         self.active_component_job = (identifier, self.component_jobs.start(identifier))

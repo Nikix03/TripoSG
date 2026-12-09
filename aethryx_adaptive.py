@@ -285,7 +285,7 @@ class ResourcePolicy:
             raise ValueError("Perfil de recursos fuera de rango.")
 
     def worker_environment(self, base):
-        return {**base, "AETHRYX_CUDA_BUDGET_GIB": str(self.budget_gib),
+        return {**base, "AETHRYX_PERFORMANCE_MODE": self.mode, "AETHRYX_CUDA_BUDGET_GIB": str(self.budget_gib),
                 "AETHRYX_CUDA_RESERVE_GIB": str(self.reserve_gib),
                 "AETHRYX_MIN_FREE_RAM_GIB": str(self.minimum_available_ram_gib),
                 "OMP_NUM_THREADS": str(self.cpu_threads), "MKL_NUM_THREADS": str(self.cpu_threads),
