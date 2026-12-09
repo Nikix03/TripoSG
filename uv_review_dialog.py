@@ -11,6 +11,8 @@ def uv_review(mesh, *, width=580, preview_faces=8000):
     uv = getattr(mesh.visual, "uv", None)
     material = getattr(mesh.visual, "material", None)
     atlas = getattr(material, "baseColorTexture", None)
+    if atlas is None:
+        atlas = getattr(material, "image", None)
     if uv is None or len(uv) != len(mesh.vertices) or not np.isfinite(uv).all() or not len(mesh.faces):
         raise ValueError("El componente necesita una malla con UV finitas.")
     corners = np.asarray(uv)[mesh.faces]

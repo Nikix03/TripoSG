@@ -179,8 +179,8 @@ class IdentityLockDialog(tk.Toplevel):
         messagebox.showinfo(self.title(), "\n".join(lines), parent=self)
 
 
-def open_identity_lock(parent):
-    path = filedialog.askopenfilename(parent=parent, filetypes=IMAGE_FILES)
+def open_identity_lock(parent, path=None):
+    path = path or filedialog.askopenfilename(parent=parent, filetypes=IMAGE_FILES)
     if path:
         try:
             image, digest = reference_image(path)

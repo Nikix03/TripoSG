@@ -13,11 +13,31 @@ import trimesh
 
 from aethryx_analytics import export_attempts, summarize_attempts
 from aethryx_jobs import ComponentJobs
+from aethryx_unity import unity_license_diagnosis
 from scripts.attach_floor_extension import attach_floor_extension
 from scripts import benchmark_isnet
+from uv_review_dialog import uv_review
 
 
 class OverlordTests(unittest.TestCase):
+    def test_simple_material_uv_review_retains_atlas_dimensions(self):
+        mesh = trimesh.Trimesh(vertices=[[0, 0, 0], [1, 0, 0], [0, 1, 0]], faces=[[0, 1, 2]],
+                               process=False)
+        mesh.visual = trimesh.visual.TextureVisuals(
+            uv=[[0, 0], [1, 0], [0, 1]], image=Image.new("RGB", (8, 4), "red"))
+        preview, stats = uv_review(mesh)
+        self.assertEqual(preview.size, (8, 4))
+        self.assertEqual(stats["atlas"], (8, 4))
+        self.assertEqual(stats["degenerate_uv"], 0)
+
+    def test_unity_ipc_diagnosis_does_not_reveal_channel(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "Editor.log"
+            log.write_text("LicensingClient started\nIPC channel fixture-private timed-out", encoding="utf-8")
+            diagnosis = unity_license_diagnosis(log)
+            self.assertIn("Unity Licensing Client", diagnosis)
+            self.assertNotIn("fixture-private", diagnosis)
+
     def test_isnet_benchmark_rejects_invalid_cpu_scores(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

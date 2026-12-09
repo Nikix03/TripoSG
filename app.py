@@ -543,6 +543,8 @@ class AethryxStudio(tk.Tk):
         ttk.Button(quickbar, text="Seleccionar o arrastrar imágenes",
                    command=self._choose_oneclick_images).pack(side="left", padx=(0, 6))
         ttk.Button(quickbar, text="Analizar hoja", command=self.analyze_character_sheet).pack(side="left", padx=6)
+        ttk.Button(quickbar, text="Revisar identidad",
+                   command=lambda: open_identity_lock(self, self.image_path.get())).pack(side="left", padx=6)
         ttk.Button(quickbar, text="Abrir malla", command=self.choose_model).pack(side="left", padx=6)
         ttk.Button(quickbar, text="Exportar GLB", command=self.export_model).pack(side="left", padx=6)
         ttk.Button(quickbar, text="Carpeta de salida", command=self.open_output_folder).pack(side="left", padx=6)
