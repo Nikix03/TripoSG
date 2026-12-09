@@ -109,6 +109,8 @@ def open_orchestra(studio):
                command=lambda: inspect_geometry(dialog)).pack(anchor="w", pady=4)
     ttk.Button(frame, text="Reparar piso conservando el atlas…",
                command=lambda: repair_floor(studio, dialog)).pack(anchor="w", pady=4)
+    ttk.Button(frame, text="Validar anclas 3D de un donante…",
+               command=lambda: review_registration(dialog)).pack(anchor="w", pady=4)
     ttk.Button(frame, text="Inspeccionar capas en profundidad…",
                command=lambda: inspect_geometry(dialog, depth=True)).pack(anchor="w")
     npu_mode = tk.StringVar(value="Automático")
@@ -201,6 +203,33 @@ def register_legacy(studio, parent, engine):
         studio.jobs_dialog.refresh()
     except (OSError, ValueError, sqlite3.Error, tk.TclError) as exc:
         messagebox.showerror("Neural Orchestra", str(exc), parent=parent)
+
+
+def review_registration(parent):
+    from aethryx_modular_alignment import save_registration_review
+
+    selected = []
+    for title, extension in (("GLB donante", ".glb"), ("GLB de destino", ".glb"),
+                             ("Anclas 3D revisadas", ".json")):
+        path = filedialog.askopenfilename(parent=parent, title=title, filetypes=[(extension, f"*{extension}")])
+        if not path:
+            return
+        selected.append(path)
+    output = filedialog.asksaveasfilename(parent=parent, title="Guardar informe de registro",
+                                          defaultextension=".json", filetypes=[("JSON", "*.json")])
+    if not output:
+        return
+    try:
+        report = save_registration_review(*selected, output)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        messagebox.showerror("Registro anatómico", str(exc), parent=parent)
+        return
+    blockers = {"spatial_mismatch": "desajuste espacial", "missing_donor_uv": "donante sin UV válidas",
+                "landmark_off_surface": "ancla fuera de superficie"}
+    summary = ", ".join(blockers[key] for key in report["blockers"]) or "requiere revisión visual"
+    messagebox.showinfo("Registro anatómico",
+                        f"Error de ajuste {report['fit_error']:.2%} · control independiente "
+                        f"{report['holdout_error']:.2%}\nResultado · {summary}", parent=parent)
 
 
 def repair_floor(studio, parent):
