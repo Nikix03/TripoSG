@@ -44,8 +44,10 @@ def main():
     ))
     npu["whole_worker_seconds"] = perf_counter() - start
     npu_scores = np.load(npu_output, allow_pickle=False)
-    if cpu_scores.shape != npu_scores.shape or not np.isfinite(npu_scores).all():
-        raise ValueError("NPU output failed validation.")
+    if cpu_scores.shape != npu_scores.shape:
+        raise ValueError("CPU and NPU output shapes differ.")
+    if not np.isfinite(cpu_scores).all() or not np.isfinite(npu_scores).all():
+        raise ValueError("CPU and NPU scores must be finite.")
     a, b = cpu_scores >= .5, npu_scores >= .5
     union = np.count_nonzero(a | b)
     report = {

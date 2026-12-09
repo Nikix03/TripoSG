@@ -1,8 +1,11 @@
 import csv
 import json
 from pathlib import Path
+import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import Mock, patch
 
 import numpy as np
 from PIL import Image
@@ -11,9 +14,31 @@ import trimesh
 from aethryx_analytics import export_attempts, summarize_attempts
 from aethryx_jobs import ComponentJobs
 from scripts.attach_floor_extension import attach_floor_extension
+from scripts import benchmark_isnet
 
 
 class OverlordTests(unittest.TestCase):
+    def test_isnet_benchmark_rejects_invalid_cpu_scores(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            image, output = root / "image.png", root / "benchmark"
+            Image.new("RGB", (2, 2), "white").save(image)
+            session = Mock()
+            session.run.return_value = (np.full((1, 1, 2, 2), np.nan),)
+            cpu = SimpleNamespace(session=session, input=SimpleNamespace(name="pixels"))
+
+            def worker(command, **_kwargs):
+                np.save(command[-1], np.zeros((1, 1, 2, 2)), allow_pickle=False)
+                return '{"warm_seconds": [0.01]}'
+
+            argv = ["benchmark", str(image), "model.onnx", "openvino-python", str(output)]
+            with patch.object(sys, "argv", argv), patch.object(benchmark_isnet, "AnimeSilhouette", return_value=cpu), \
+                    patch.object(benchmark_isnet, "run_worker_checked", side_effect=worker):
+                with self.assertRaisesRegex(ValueError, "scores must be finite"):
+                    benchmark_isnet.main()
+            self.assertEqual(session.run.call_count, 11)
+            self.assertFalse((output / "report.json").exists())
+
     def test_floor_copy_retains_atlas_and_refuses_unrelated_changes(self):
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory)
