@@ -107,6 +107,8 @@ def open_orchestra(studio):
                command=lambda: studio._queue_character_gen(queue_only=True)).pack(anchor="w", pady=4)
     ttk.Button(frame, text="Inspeccionar bordes geométricos…",
                command=lambda: inspect_geometry(dialog)).pack(anchor="w", pady=4)
+    ttk.Button(frame, text="Reparar piso conservando el atlas…",
+               command=lambda: repair_floor(studio, dialog)).pack(anchor="w", pady=4)
     ttk.Button(frame, text="Inspeccionar capas en profundidad…",
                command=lambda: inspect_geometry(dialog, depth=True)).pack(anchor="w")
     npu_mode = tk.StringVar(value="Automático")
@@ -199,6 +201,35 @@ def register_legacy(studio, parent, engine):
         studio.jobs_dialog.refresh()
     except (OSError, ValueError, sqlite3.Error, tk.TclError) as exc:
         messagebox.showerror("Neural Orchestra", str(exc), parent=parent)
+
+
+def repair_floor(studio, parent):
+    from scripts.attach_floor_extension import attach_floor_extension
+
+    if not studio._workspace_available():
+        return
+    filetypes = [("Malla GLB", "*.glb")]
+    atlas = filedialog.askopenfilename(parent=parent, title="Malla original con atlas UV", filetypes=filetypes)
+    if not atlas:
+        return
+    extended = filedialog.askopenfilename(parent=parent, title="Extracción inferior con color por vértice",
+                                          filetypes=filetypes)
+    if not extended:
+        return
+    output = filedialog.asksaveasfilename(parent=parent, title="Guardar copia con piso reparado",
+                                          filetypes=filetypes, defaultextension=".glb")
+    if not output:
+        return
+    try:
+        result = attach_floor_extension(Path(atlas), Path(extended), Path(output))
+    except (OSError, ValueError) as exc:
+        messagebox.showerror("Reparar piso", str(exc), parent=parent)
+        return
+    messagebox.showinfo("Reparar piso",
+                        f"Copia guardada con {result['added_floor_faces']} caras nuevas y el atlas original. "
+                        "Revisa el parche y los materiales en el visor.",
+                        parent=parent)
+    studio.load_model(output)
 
 
 def inspect_geometry(parent, *, depth=False):
