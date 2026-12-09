@@ -14,9 +14,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from aethryx_rendering import orthographic_camera
 
 
-def render_review(source, output, *, toon=False, front_z=1, audit=False, quarter=False):
+def render_review(source, output, *, toon=False, front_z=1, audit=False, quarter=False,
+                  appearance="materials", framing_bounds=None, show_labels=True):
     scene = trimesh.load(source, force="scene", process=False)
     bounds = np.asarray(scene.bounds)
+    camera_bounds = bounds if framing_bounds is None else framing_bounds
     center = bounds.mean(axis=0)
     height = scene.extents[1]
     closeup = center + [0, .377 * height, 0]
@@ -50,14 +52,19 @@ def render_review(source, output, *, toon=False, front_z=1, audit=False, quarter
         plotter = pv.Plotter(off_screen=True, window_size=size)
         try:
             plotter.set_background("#121621")
-            for node in scene.graph.nodes_geometry:
+            palette = ("#8ed3ee", "#f2a1b5", "#f8cc82", "#a9d8a4", "#bdacf4", "#eb9d7d")
+            for part_index, node in enumerate(sorted(scene.graph.nodes_geometry)):
                 transform, geometry = scene.graph[node]
                 mesh = scene.geometry[geometry].copy()
                 mesh.apply_transform(transform)
                 poly = pv.PolyData(mesh.vertices, np.column_stack((np.full(len(mesh.faces), 3), mesh.faces)))
                 material = getattr(mesh.visual, "material", None)
                 texture = getattr(material, "baseColorTexture", None)
-                if texture is not None and getattr(mesh.visual, "uv", None) is not None:
+                if appearance == "geometry":
+                    plotter.add_mesh(poly, color="#c6d4df", show_edges=True, edge_color="#3e4b5a")
+                elif appearance == "components":
+                    plotter.add_mesh(poly, color=palette[part_index % len(palette)])
+                elif texture is not None and getattr(mesh.visual, "uv", None) is not None:
                     poly.active_texture_coordinates = mesh.visual.uv
                     plotter.add_mesh(poly, texture=pv.numpy_to_texture(np.asarray(texture.convert("RGB"))),
                                      smooth_shading=True)
@@ -81,7 +88,7 @@ def render_review(source, output, *, toon=False, front_z=1, audit=False, quarter
             plotter.enable_parallel_projection()
             if target is None:
                 position, focal_point, up, fitted_scale = orthographic_camera(
-                    bounds, direction, (0, 1, 0), size,
+                    camera_bounds, direction, (0, 1, 0), size,
                 )
                 plotter.camera_position = (position, focal_point, up)
                 plotter.camera.parallel_scale = fitted_scale
@@ -96,7 +103,8 @@ def render_review(source, output, *, toon=False, front_z=1, audit=False, quarter
             plotter.close()
         offset = (index % 2 * size[0], index // 2 * size[1])
         board.paste(Image.fromarray(pixels[:, :, :3]), offset)
-        ImageDraw.Draw(board).text((offset[0] + 14, offset[1] + 12), label, fill="#00D9FF")
+        if show_labels:
+            ImageDraw.Draw(board).text((offset[0] + 14, offset[1] + 12), label, fill="#00D9FF")
     path = Path(output)
     if path.suffix.lower() != ".png":
         raise ValueError("La revisión se guarda en PNG.")
@@ -112,6 +120,7 @@ if __name__ == "__main__":
     parser.add_argument("--front-z", type=int, choices=(-1, 1), default=1)
     parser.add_argument("--audit", action="store_true", help="Add the opposite side and both lateral extremities.")
     parser.add_argument("--quarter", action="store_true", help="Add both three-quarter views.")
+    parser.add_argument("--appearance", choices=("materials", "geometry", "components"), default="materials")
     args = parser.parse_args()
     render_review(args.scene, args.output, toon=args.toon, front_z=args.front_z, audit=args.audit,
-                  quarter=args.quarter)
+                  quarter=args.quarter, appearance=args.appearance)

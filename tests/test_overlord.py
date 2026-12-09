@@ -38,6 +38,14 @@ class OverlordTests(unittest.TestCase):
             self.assertIn("Unity Licensing Client", diagnosis)
             self.assertNotIn("fixture-private", diagnosis)
 
+    def test_unity_inactive_entitlement_is_reported_after_ipc_connects(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "Editor.log"
+            log.write_text("Successfully connected to LicensingClient\n"
+                           "License is not active (com.unity.editor.headless)\n"
+                           "No valid Unity Editor license found.", encoding="utf-8")
+            self.assertIn("licencia activa", unity_license_diagnosis(log))
+
     def test_isnet_benchmark_rejects_invalid_cpu_scores(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

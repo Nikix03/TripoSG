@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+import trimesh
 from PIL import Image, ImageDraw, ImageOps
 
 if __package__:
@@ -49,7 +50,7 @@ def projection_deltas(reference, candidate):
         before, after = (np.asarray(image.convert("RGB")).astype(np.int16) for image in (original, variant))
     result = {}
     for name, (x, y) in panels.items():
-        window = np.s_[y+35:y+540, x:x+430]
+        window = np.s_[y:y+540, x:x+430]
         a, b = before[window], after[window]
         source = np.any(a != background, axis=2)
         target = np.any(b != background, axis=2)
@@ -69,11 +70,20 @@ def main():
     specs = [(label, Path(path), int(front)) for label, path, front in args.candidate]
     if any(front not in {-1, 1} for _, _, front in specs):
         parser.error("The candidate front axis must be 1 or -1.")
+    framing_bounds = None
+    if args.measure_render_delta:
+        if len({front for _, _, front in specs}) != 1:
+            parser.error("Screen-space deltas require the same front axis for every variant.")
+        bounds = np.asarray([
+            trimesh.load(source, force="scene", process=False).bounds for _, source, _ in specs
+        ])
+        framing_bounds = np.stack((bounds[:, 0].min(axis=0), bounds[:, 1].max(axis=0)))
     args.output.mkdir()
     rows, metadata = [], []
     for index, (label, source, front) in enumerate(specs):
         review = args.output / f"review-{index:02}.png"
-        render_review(source, review, front_z=front)
+        render_review(source, review, front_z=front, framing_bounds=framing_bounds,
+                      show_labels=not args.measure_render_delta)
         rows.append((label, review, args.reference))
         metadata.append({"label": label, "mesh_sha256": fingerprint(source), "front_z": front,
                          "review": review.name})
@@ -81,6 +91,7 @@ def main():
     report = {"candidates": metadata,
               "reference_sha256": fingerprint(args.reference) if args.reference else None}
     if args.measure_render_delta:
+        report["shared_world_bounds"] = framing_bounds.tolist()
         report["screen_space_deltas_from_first"] = [
             {"label": label, "views": projection_deltas(rows[0][1], review)}
             for label, review, _ in rows[1:]
