@@ -805,3 +805,7 @@ La regresión de geometría pasó las 5 pruebas dirigidas y la suite completa pa
 ## Genesis Identity Restoration
 
 La comparación verificó que la heterocromía se pierde ya en la frontal sintética y que la reconstrucción 3D agrava la pérdida de contornos en rostro y manos. Se obtuvieron parches multivista de cabello y vestuario que conservan UV y albedo. La hipótesis volumétrica de cabello no superó la revisión visual. TripoSG se conserva como comparación independiente. No hay un candidato apto para AutoRig. [Evidencia experimental y métricas](AETHRYX_IDENTITY_RESTORATION_REPORT.md)
+
+## Genesis Nightfall
+
+La rama dedicada conserva la reconstrucción nativa como referencia de cuerpo completo. La variante de albedo distingue rosa y celeste en 80 texeles sin cambios de geometría ni UV. La anatomía necesaria para el rig sigue pendiente. Studio abre comparativas de dos imágenes locales y se verificó su arranque. Pasaron 250 pruebas. [Informe de Nightfall](AETHRYX_NIGHTFALL_REPORT.md)

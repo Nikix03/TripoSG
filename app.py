@@ -384,6 +384,7 @@ class AethryxStudio(tk.Tk):
         image_menu = tk.Menu(self.main_menu, **menu_colors)
         image_menu.add_command(label="Cargar referencia...", command=self.choose_image)
         image_menu.add_command(label="Analizar hoja de personaje...", command=self.analyze_character_sheet)
+        image_menu.add_command(label="Comparar evidencia visual…", command=self.open_visual_comparison)
         image_menu.add_command(label="Generar malla 3D", command=self.generate)
         for label in ("Recortar - proximo", "Quitar fondo - proximo", "Resolucion de salida - proximo"):
             image_menu.add_command(label=label, state="disabled")
@@ -1854,6 +1855,47 @@ class AethryxStudio(tk.Tk):
             else:
                 self.checkpoint_scene_change()
                 self._apply_hidden_component_nodes(hidden)
+
+    def open_visual_comparison(self, paths=None):
+        """Open two local evidence images without altering the active project."""
+        if paths is None:
+            selected = []
+            for title in ("Elegir imagen de referencia", "Elegir captura del candidato"):
+                path = filedialog.askopenfilename(
+                    parent=self, title=title, filetypes=[("Imágenes", "*.png *.jpg *.jpeg *.webp")],
+                )
+                if not path:
+                    return None
+                selected.append(path)
+            paths = selected
+        paths = tuple(paths)
+        if len(paths) != 2:
+            raise ValueError("Se necesitan una referencia y una captura.")
+        previews = []
+        try:
+            for path in paths:
+                with Image.open(path) as image:
+                    image.thumbnail((540, 690))
+                    previews.append(image.convert("RGB"))
+        except (OSError, Image.DecompressionBombError) as exc:
+            messagebox.showerror("Comparación visual", f"No se pudo abrir la imagen. {exc}", parent=self)
+            return None
+
+        dialog = tk.Toplevel(self)
+        dialog.title("Comparación visual")
+        dialog.resizable(True, True)
+        dialog.columnconfigure((0, 1), weight=1)
+        dialog.rowconfigure(1, weight=1)
+        dialog.preview_images = [ImageTk.PhotoImage(image, master=dialog) for image in previews]
+        for column, (label, path, photo) in enumerate(
+            zip(("Referencia", "Candidato"), paths, dialog.preview_images, strict=True)
+        ):
+            ttk.Label(dialog, text=f"{label} · {os.path.basename(path)}").grid(
+                row=0, column=column, padx=12, pady=(10, 6),
+            )
+            ttk.Label(dialog, image=photo).grid(row=1, column=column, padx=12, pady=(0, 12))
+        return dialog
+
 
     def analyze_character_sheet(self):
         if not self._workspace_available():
