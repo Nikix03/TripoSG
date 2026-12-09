@@ -203,6 +203,7 @@ user_images/
 personal_images/
 private_images/
 *.aeth
+*.aethidentity
 assets/doc/aethryx-studio-ui.png
 /*.png
 /*.jpg

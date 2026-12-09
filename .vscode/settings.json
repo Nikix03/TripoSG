@@ -1,0 +1,27 @@
+{
+    "python.analysis.exclude": [
+        "**/.git/**", "**/.venv/**", "**/venv/**", "**/external/**",
+        "**/models/**", "**/pretrained_weights/**", "**/checkpoints/**",
+        "**/user_images/**", "**/personal_images/**", "**/private_images/**",
+        "**/runtimes/**", "**/node_modules/**", "**/build/**", "**/dist/**",
+        "**/cache/**", "**/.cache/**", "**/outputs/**", "**/__pycache__/**"
+    ],
+    "files.watcherExclude": {
+        "**/.venv/**": true,
+        "**/venv/**": true,
+        "**/external/**": true,
+        "**/models/**": true,
+        "**/pretrained_weights/**": true,
+        "**/checkpoints/**": true,
+        "**/user_images/**": true,
+        "**/personal_images/**": true,
+        "**/private_images/**": true,
+        "**/runtimes/**": true,
+        "**/build/**": true,
+        "**/dist/**": true,
+        "**/cache/**": true,
+        "**/.cache/**": true,
+        "**/outputs/**": true,
+        "**/__pycache__/**": true
+    }
+}

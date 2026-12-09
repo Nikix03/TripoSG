@@ -45,6 +45,7 @@ from aethryx_delivery import DELIVERY_PROFILES, DELIVERY_STAGES, DeliveryCancell
 from aethryx_unity import import_in_isolated_unity
 from aethryx_generation import ENGINES, TRIPOSR_FILES, choose_engine, generation_command, save_engine_settings
 from jobs_dialog import JobsDialog
+from identity_lock_dialog import open_identity_lock
 from studio_project import (
     validate_settings, validate_glb, validate_finite_json, save_project, load_project, newer_recovery, recovery_path,
     unsaved_recovery_directory, unsaved_recovery_path,
@@ -385,6 +386,7 @@ class AethryxStudio(tk.Tk):
         image_menu.add_command(label="Cargar referencia...", command=self.choose_image)
         image_menu.add_command(label="Analizar hoja de personaje...", command=self.analyze_character_sheet)
         image_menu.add_command(label="Comparar evidencia visual…", command=self.open_visual_comparison)
+        image_menu.add_command(label="Identidad de referencia…", command=lambda: open_identity_lock(self))
         image_menu.add_command(label="Generar malla 3D", command=self.generate)
         for label in ("Recortar - proximo", "Quitar fondo - proximo", "Resolucion de salida - proximo"):
             image_menu.add_command(label=label, state="disabled")
@@ -407,6 +409,7 @@ class AethryxStudio(tk.Tk):
         materials_menu = tk.Menu(self.main_menu, **menu_colors)
         materials_menu.add_command(label="Materiales y UV por componente…", command=self.manage_components)
         materials_menu.add_command(label="Corregir color en máscara de atlas…", command=self.edit_atlas_color)
+        materials_menu.add_command(label="Reducir triángulos con atlas…", command=self.reduce_atlas_faces)
         self.main_menu.add_cascade(label="Colores / materiales", menu=materials_menu)
 
         tools_menu = tk.Menu(self.main_menu, **menu_colors)
@@ -1894,6 +1897,44 @@ class AethryxStudio(tk.Tk):
             self.after(0, lambda: self.status.set(f"Variante guardada · {count} texeles · {Path(destination).name}"))
 
         self.status.set("Verificando y aplicando máscara al atlas…")
+        threading.Thread(target=work, daemon=True).start()
+
+    def reduce_atlas_faces(self):
+        title = "Reducir triángulos con atlas"
+        filetypes = [("Malla GLB", "*.glb")]
+        source = filedialog.askopenfilename(parent=self, title="GLB estático con atlas", filetypes=filetypes)
+        if not source:
+            return
+        target = simpledialog.askinteger(title, "Objetivo de triángulos", minvalue=4, parent=self)
+        if target is None:
+            return
+        destination = filedialog.asksaveasfilename(
+            parent=self, title="Guardar una variante GLB nueva", defaultextension=".glb", filetypes=filetypes,
+        )
+        if not destination:
+            return
+
+        def finish(report):
+            if report["status"] == "review_candidate":
+                self.status.set(f"Variante para revisión · {report['faces_out']:,} triángulos")
+            else:
+                self.status.set("Reducción rechazada por los controles de geometría.")
+            messagebox.showinfo(
+                title, f"{self.status.get()}\nOriginal: {report['faces_in']:,} · "
+                f"Objetivo: {target:,} · Resultado evaluado: {report['faces_out']:,}", parent=self,
+            )
+
+        def work():
+            try:
+                from scripts.retopology_atlas import export_proposal
+                report = export_proposal(source, destination, target)
+            except Exception as exc:
+                self.after(0, lambda: self.status.set("Error al reducir los triángulos."))
+                self.after(0, lambda error=str(exc): messagebox.showerror(title, error, parent=self))
+                return
+            self.after(0, finish, report)
+
+        self.status.set("Reduciendo y verificando geometría, UV y atlas…")
         threading.Thread(target=work, daemon=True).start()
 
     def open_visual_comparison(self, paths=None):

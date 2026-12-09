@@ -2,6 +2,7 @@
 import argparse
 from io import BytesIO
 import json
+import os
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -11,7 +12,7 @@ from scipy.spatial import cKDTree
 import trimesh
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from aethryx_geometry_recovery import _edge_report, sha256_file
+from aethryx_geometry_recovery import _edge_report, _require_unrigged_source, sha256_file
 
 
 def topology(vertices, faces):
@@ -26,6 +27,7 @@ def propose(source, target_faces):
     import pymeshlab
 
     fingerprint = sha256_file(source)
+    _require_unrigged_source(source)
     scene = trimesh.load(source, force="scene", process=False)
     if len(scene.graph.nodes_geometry) != 1:
         raise ValueError("This route expects one static geometry instance.")
@@ -114,6 +116,19 @@ def propose(source, target_faces):
     if failures:
         raise ValueError("Retopology failed the GLB data round-trip: " + ", ".join(failures))
     return payload, {**report, "status": "review_candidate"}
+
+
+def export_proposal(source, destination, target_faces):
+    destination = Path(destination)
+    if destination.suffix.lower() != ".glb" or destination.exists():
+        raise ValueError("Elige un archivo GLB nuevo.")
+    payload, report = propose(source, target_faces)
+    if payload is not None:
+        with TemporaryDirectory(prefix=".atlas-budget-", dir=destination.parent) as folder:
+            staged = Path(folder) / "candidate.glb"
+            staged.write_bytes(payload)
+            os.link(staged, destination)
+    return report
 
 
 def main():
