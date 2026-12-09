@@ -59,7 +59,7 @@ class SentinelAuditFixesTests(unittest.TestCase):
         calls = []
         with patch("aethryx_adaptive.gc.collect", side_effect=lambda: calls.append("gc")), \
              patch("aethryx_adaptive.clear_cuda_memory", side_effect=lambda: calls.append("cuda")):
-            aethryx_adaptive.unload_models(object(), None)
+            aethryx_adaptive.unload_models()
         self.assertEqual(calls, ["gc", "cuda"])
 
     def test_trunk_slice_records_warning_instead_of_swallowing_silently(self):
@@ -132,8 +132,8 @@ class SentinelAuditFixesTests(unittest.TestCase):
             JobsDialog.prepare_neural(fake_self)
             self.assertEqual(len(called), 1)
             self.assertEqual(called[0][1]["geometry_source"], "charactergen")
-            self.assertEqual(called[0][1]["saved_front"], (str(img), False))
-            self.assertTrue(called[0][1]["reuse_saved_front"])
+            self.assertIsNone(called[0][1]["saved_front"])
+            self.assertFalse(called[0][1]["reuse_saved_front"])
 
 
 if __name__ == "__main__":

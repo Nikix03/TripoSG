@@ -363,9 +363,7 @@ def clear_cuda_memory():
         pass
 
 
-def unload_models(*objects):
-    for obj in objects:
-        if obj is not None:
-            del obj
+def unload_models():
+    """Collect unreachable objects and clear idle CUDA cache after owners release models."""
     gc.collect()
     clear_cuda_memory()

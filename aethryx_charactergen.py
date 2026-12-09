@@ -83,8 +83,31 @@ def fingerprint(path):
 
 def _check_views(folder):
     for index in range(4):
-        with Image.open(folder / f"view-{index:02}.png") as image:
+        view = folder / f"view-{index:02}.png"
+        if view.resolve() != view.absolute():
+            raise ValueError("Las vistas del trabajo deben ser archivos locales del directorio de etapa.")
+        with Image.open(view) as image:
             image.verify()
+
+
+def _view_record(folder, data):
+    return {"input_sha256": data["hashes"],
+            "origin": "synthesized" if len(data["inputs"]) == 1 else "provided",
+            "views": [fingerprint(folder / f"view-{index:02}.png") for index in range(4)]}
+
+
+def _record_view_integrity(folder, data):
+    (folder / "view-integrity.json").write_text(json.dumps(_view_record(folder, data)), encoding="utf-8")
+
+
+def _verify_view_integrity(folder, data):
+    try:
+        with (folder / "view-integrity.json").open(encoding="utf-8") as source:
+            record = json.loads(source.read(4097))
+    except FileNotFoundError as exc:
+        raise ValueError("Las vistas anteriores carecen de huellas registradas. Consérvalas para revisión manual.") from exc
+    if record != _view_record(folder, data):
+        raise ValueError("Las vistas guardadas cambiaron o pertenecen a otras entradas.")
 
 
 def reviewable_mesh(path):
@@ -124,7 +147,57 @@ def native_review_mesh(folder):
            trimesh.load(scratch, force="scene", process=False).geometry.values()) != len(mesh.faces):
         raise ValueError("La conversión GLB nativa no conservó todas las caras.")
     scratch.rename(target)
+    try:
+        report = json.loads((folder / "resources.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        report = {}
+    if isinstance(report, dict) and report.get("stage") == "first-life-3d.py" and report.get("status") == "validated":
+        (folder / "native-orientation.json").write_text(json.dumps({
+            "format": "charactergen-first-life-native-v1", "sha256": fingerprint(target), "front_axis": -1,
+        }), encoding="utf-8")
     return str(target)
+
+
+def verified_native_orientation(mesh):
+    path = Path(mesh)
+    if path.name != "review-native.glb" or path.resolve() != path.absolute():
+        return None
+    try:
+        with path.with_name("native-orientation.json").open(encoding="utf-8") as source:
+            data = json.loads(source.read(4097))
+        if (isinstance(data, dict) and data.get("format") == "charactergen-first-life-native-v1"
+                and type(data.get("front_axis")) is int and data["front_axis"] == -1
+                and data.get("sha256") == fingerprint(path)):
+            return -1
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def verified_front_snapshot(mesh, data):
+    """Use copied input bytes only when they match the registered observation."""
+    if data.get("existing_mesh"):
+        return None
+    inputs = data.get("inputs", data.get("images", ()))
+    if len(inputs) not in (1, 4):
+        return None
+    folder = Path(mesh).parent.parent
+    hashes = data.get("hashes")
+    try:
+        if data.get("engine") == "genesis_neural":
+            with (folder / "entradas.json").open(encoding="utf-8") as source:
+                hashes = json.loads(source.read(4097))
+        if not isinstance(hashes, list) or len(hashes) != len(inputs):
+            return None
+        views = folder / "views"
+        snapshots = list(views.glob("reference.*" if len(inputs) == 1 else "source-3.*"))
+        if len(snapshots) != 1 or snapshots[0].resolve() != snapshots[0].absolute():
+            return None
+        if fingerprint(snapshots[0]) == hashes[-1]:
+            return str(snapshots[0]), False
+    except (OSError, ValueError):
+        pass
+    return None
 
 
 def _admit(folder, policy, telemetry=None, *, history=None):
@@ -295,6 +368,7 @@ def run_character_gen(folder, data, cancel, on_stage, policy=None, *, on_progres
             check_cancel()
             if output == views:
                 _check_views(scratch)
+                _record_view_integrity(scratch, data)
             else:
                 reviewable_mesh(scratch / "output.glb")
             evidence["status"] = "validated"
@@ -325,6 +399,7 @@ def run_character_gen(folder, data, cancel, on_stage, policy=None, *, on_progres
     if views.is_dir():
         on_stage(0, "Reutilizar vistas confirmadas del intento anterior")
         _check_views(views)
+        _verify_view_integrity(views, data)
     else:
         inputs = data["inputs"]
         if len(inputs) not in (1, 4) or len(inputs) != len(data["hashes"]):
@@ -343,6 +418,7 @@ def run_character_gen(folder, data, cancel, on_stage, policy=None, *, on_progres
                 with Image.open(snapshot) as image:
                     image.convert("RGBA").save(scratch / f"view-{index:02}.png")
             _check_views(scratch)
+            _record_view_integrity(scratch, data)
             scratch.rename(views)
         else:
             def staged_arguments(path):

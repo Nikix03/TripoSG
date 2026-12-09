@@ -18,7 +18,7 @@ from aethryx_workers import run_worker_checked, terminate_worker
 
 TEST_TARGETS = {
     "developer": "test_kiria_developer.py",
-    "singularity": "test_kiria_*.py",
+    "patch": "test_kiria_patch.py",
     "sentinel_fixes": "test_sentinel_audit_fixes.py",
     "charactergen": "test_charactergen.py",
     "oneclick": "test_aethryx_oneclick.py",
@@ -351,6 +351,22 @@ def diagnose_traceback(traceback_text, root=None, *, limit=12):
         ),
         "untrusted_data": True,
     }
+
+
+def explicit_developer_query(question):
+    return isinstance(question, str) and bool(_COMMAND.fullmatch(question.strip()))
+
+
+def conversation_code_evidence(question, root=None):
+    """Supply bounded, untrusted excerpts only on the explicit code conversation route."""
+    prefix = "contexto código:"
+    if not question.casefold().startswith(prefix):
+        return None
+    query = question[len(prefix):].strip()
+    result = retrieve_project_context(query, root, limit=2)
+    return {"status": result["status"], "source": "deterministic_code_index", "untrusted_data": True,
+            "matches": [{"citation": hit["citation"], "excerpt": hit["excerpt"][:320]}
+                        for hit in result.get("matches", [])]}
 
 
 def answer_developer_question(question, root=None):

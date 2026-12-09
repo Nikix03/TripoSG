@@ -1,5 +1,10 @@
 # Continuidad de AETHRYX Studio
 
+## Genesis Unification II
+
+- Base KIRIA `aa4ab04` e integración de Antigravity `86b4ecd` en la rama independiente. Revisar el diff con KIRIA antes de integrar hacia Genesis Rebirth.
+- Developer separa recuperación de contexto, propuesta, escritura, Git, ejecución y restauración. Verificar la procedencia de referencias y GLB antes del rig. [Informe Unification II](AETHRYX_UNIFICATION_II_REPORT.md)
+
 ## Genesis True Avatar
 
 - Base `e4de78f69e10a69c23aa2ae9ab06ce6c80babd76`. Reutilizar las cuatro vistas históricas de Alpha con su procedencia sintética y conservar la frontal original.

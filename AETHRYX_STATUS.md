@@ -787,6 +787,8 @@ El Studio incorpora el recorrido mínimo Genesis AutoRig: selección manual de c
 
 ## Genesis True Avatar
 
+- Unification II integra las correcciones en su rama independiente y verifica orientación y referencias por huella. La admisión reciente mantiene pendiente la inferencia neuronal. [Informe Unification II](AETHRYX_UNIFICATION_II_REPORT.md)
+
 - Resurrection recuperó la auditoría independiente en `antigravity/genesis-singularity`, checkpoint `86b4ecd75673d6d94064df90388710da000672b6`, con 230 pruebas aprobadas. La integración queda pendiente de revisión por KIRIA. El nuevo intento de admisión de CharacterGen quedó aplazado por RAM. [Continuidad True Avatar](AETHRYX_TRUE_AVATAR_REPORT.md)
 
 - Máximo rendimiento aplazó la inferencia con 3,37 GiB de RAM y 2.669 MiB de VRAM libres. Pasaron la verificación de archivo las cuatro perspectivas sintéticas guardadas de `nikifinal.png`.

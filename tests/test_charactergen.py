@@ -1,4 +1,5 @@
 from pathlib import Path
+import json
 import sys
 from tempfile import TemporaryDirectory
 from threading import Event
@@ -16,6 +17,8 @@ import numpy as np
 from aethryx_charactergen import CharacterGenMemoryError, GiB, _admit, _execute, fingerprint, run_character_gen
 from aethryx_adaptive import RESOURCE_PRESETS
 from aethryx_charactergen import CharacterGenCancelled, CharacterGenPressure, _await_admission, latest_resource_evidence
+from aethryx_charactergen import (_record_view_integrity, _verify_view_integrity, verified_front_snapshot,
+                                 verified_native_orientation)
 
 
 def textured_fixture(path):
@@ -26,6 +29,42 @@ def textured_fixture(path):
 
 
 class CharacterGenTests(unittest.TestCase):
+    def test_mesh_orientation_and_saved_front_validate_independently(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            views = root / "views"
+            mesh = root / "mesh" / "review-native.glb"
+            views.mkdir()
+            mesh.parent.mkdir()
+            front = views / "reference.png"
+            Image.new("RGB", (2, 2)).save(front)
+            textured_fixture(mesh)
+            data = {"inputs": ["original.png"], "hashes": [fingerprint(front)]}
+            self.assertEqual(verified_front_snapshot(mesh, data), (str(front), False))
+            self.assertIsNone(verified_native_orientation(mesh))
+            mesh.with_name("native-orientation.json").write_text(json.dumps({
+                "format": "charactergen-first-life-native-v1", "front_axis": -1, "sha256": fingerprint(mesh),
+            }))
+            front.write_bytes(b"changed")
+            self.assertIsNone(verified_front_snapshot(mesh, data))
+            self.assertEqual(verified_native_orientation(mesh), -1)
+            mesh.write_bytes(b"changed")
+            self.assertIsNone(verified_native_orientation(mesh))
+
+    def test_reused_views_detect_changed_bytes_and_provenance(self):
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)
+            for index in range(4):
+                Image.new("RGB", (2, 2)).save(folder / f"view-{index:02}.png")
+            data = {"inputs": ["original.png"], "hashes": ["registered"]}
+            _record_view_integrity(folder, data)
+            _verify_view_integrity(folder, data)
+            with self.assertRaisesRegex(ValueError, "otras entradas"):
+                _verify_view_integrity(folder, {**data, "hashes": ["different"]})
+            Image.new("RGB", (3, 2)).save(folder / "view-03.png")
+            with self.assertRaisesRegex(ValueError, "cambiaron"):
+                _verify_view_integrity(folder, data)
+
     def test_pressure_wait_requires_two_consecutive_good_snapshots(self):
         cancel = Mock()
         cancel.is_set.return_value = False

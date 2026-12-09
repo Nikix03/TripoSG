@@ -4,10 +4,22 @@ import unittest
 from unittest.mock import patch
 
 from aethryx_kiria_developer import answer_developer_question, run_developer_tests
+from aethryx_kiria_developer import conversation_code_evidence, explicit_developer_query
 from aethryx_kiria_memory import KiriaMemory
 
 
 class KiriaDeveloperTests(unittest.TestCase):
+    def test_code_context_requires_explicit_conversation_marker(self):
+        with patch("aethryx_kiria_developer.retrieve_project_context", return_value={
+            "status": "available", "matches": [{"citation": "app.py:1", "excerpt": "x" * 400, "private": "omit"}],
+        }) as retrieve:
+            self.assertIsNone(conversation_code_evidence("¿Cuánta VRAM tengo?"))
+            retrieve.assert_not_called()
+            result = conversation_code_evidence("Contexto código: dónde está el regulador")
+            self.assertTrue(result["untrusted_data"])
+            self.assertEqual(result["matches"], [{"citation": "app.py:1", "excerpt": "x" * 320}])
+        self.assertFalse(explicit_developer_query("¿Hay errores de RAM?"))
+        self.assertTrue(explicit_developer_query("código _admit"))
     def test_locates_symbols_without_import_and_hides_untracked_sources(self):
         with TemporaryDirectory() as folder:
             root = Path(folder)

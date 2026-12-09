@@ -67,7 +67,8 @@ from aethryx_avatar import (
 )
 from aethryx_oneclick import OneClickCancelled, create_mesh_project, run_automatic_avatar, run_neural_avatar
 from aethryx_neural_review import REVIEW_LABELS, suggest_body_candidate
-from aethryx_charactergen import CharacterGenCancelled, fingerprint, latest_resource_evidence, run_character_gen
+from aethryx_charactergen import (CharacterGenCancelled, fingerprint, latest_resource_evidence,
+                                 run_character_gen, verified_native_orientation)
 from aethryx_rig import PosePreview, demo_rotations, export_rigged_avatar
 from aethryx_bridge import inspect_avatar_glb
 
@@ -1563,9 +1564,9 @@ class AethryxStudio(tk.Tk):
             return
         front_axis = 1
         if geometry_source == "charactergen":
-            if reuse_saved_front:
-                # Native CharacterGen exports face -Z and are flipped cleanly onto Studio +Z.
-                front_axis = -1
+            native_axis = verified_native_orientation(Path(source).absolute())
+            if native_axis is not None:
+                front_axis = native_axis
             else:
                 faces_back = messagebox.askyesnocancel(
                     "Orientación del personaje",
