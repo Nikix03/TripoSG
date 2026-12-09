@@ -26,6 +26,35 @@ def unity_editors():
     return installs
 
 
+def inspect_creator_companion_project(project):
+    """Read the Editor and resolved SDK versions of a selected VCC project."""
+    root = Path(project)
+    version_text = (root / "ProjectSettings/ProjectVersion.txt").read_text(encoding="utf-8-sig")
+    version = re.search(r"(?m)^m_EditorVersion:\s*(\S+)", version_text)
+    vpm = json.loads((root / "Packages/vpm-manifest.json").read_text(encoding="utf-8-sig"))
+    expected = ("com.vrchat.base", "com.vrchat.avatars")
+    if version is None or not isinstance(vpm.get("dependencies"), dict):
+        raise ValueError("Los manifiestos del proyecto están incompletos.")
+    resolved = {}
+    for name in expected:
+        manifest = root / "Packages" / name / "package.json"
+        if manifest.is_file():
+            package = json.loads(manifest.read_text(encoding="utf-8-sig"))
+            if package.get("name") != name:
+                raise ValueError(f"El paquete local no coincide con {name}.")
+            resolved[name] = package["version"]
+    warnings = []
+    if version[1] != "2022.3.22f1":
+        warnings.append("La referencia validada para este puente es Unity 2022.3.22f1.")
+    if "com.vrchat.avatars" not in vpm["dependencies"]:
+        warnings.append("VPM no declara el SDK de Avatars.")
+    if any(name not in resolved for name in expected):
+        warnings.append("Faltan paquetes locales del SDK. Resuélvelos en Creator Companion.")
+    elif resolved[expected[0]] != resolved[expected[1]]:
+        warnings.append("Las versiones instaladas de Base y Avatars difieren.")
+    return {"unity": version[1], "sdk": resolved, "warnings": warnings}
+
+
 def unity_license_diagnosis(log):
     """Summarize the licensing failure without exposing IPC channel identifiers."""
     try:

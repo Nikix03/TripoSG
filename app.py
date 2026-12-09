@@ -471,6 +471,18 @@ class AethryxStudio(tk.Tk):
         self._add_workflow_actions(workflow_menu, menu_colors)
         self.main_menu.add_cascade(label="Flujo de trabajo", menu=workflow_menu)
 
+        export_menu = tk.Menu(self.main_menu, **menu_colors)
+        for label, command in (
+            ("Guardar proyecto editable…", lambda: self.save_current_project(True)),
+            ("Exportar GLB…", self.export_model),
+            ("Validar GLB articulado…", self._validate_export_mesh),
+            ("Preparar entrega Unity y VRChat…", self.build_avatar_delivery),
+            ("Validar proyecto Creator Companion…", self._validate_vcc_project),
+            ("Importar entrega en Unity", self._open_oneclick_unity),
+        ):
+            export_menu.add_command(label=label, command=command)
+        self.main_menu.add_cascade(label="Exportación", menu=export_menu)
+
         help_menu = tk.Menu(self.main_menu, **menu_colors)
         help_menu.add_command(label="Manual del proyecto", command=self.open_manual)
         help_menu.add_command(label="Registrar informe local…", command=self.record_feedback)
@@ -1181,8 +1193,54 @@ class AethryxStudio(tk.Tk):
             else:
                 self.status.set(f"Avatar guardado en {destination}")
 
+    def _validate_export_mesh(self):
+        from aethryx_bridge import inspect_avatar_glb
+
+        if not self._workspace_available():
+            return
+        path = filedialog.askopenfilename(parent=self, title="GLB articulado para validar",
+                                         filetypes=[("GLB", "*.glb")])
+        if not path:
+            return
+        try:
+            audit = inspect_avatar_glb(path)
+        except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:
+            messagebox.showerror("Validar exportación", str(exc), parent=self)
+            return
+        summary = (f"{audit['joints']} juntas · {audit['visemes']} visemas · "
+                   f"{audit['materials']} materiales · {audit['triangles']} triángulos")
+        problems = list(audit["errors"])
+        if audit["visemes"] != 15:
+            problems.append("La entrega VRChat requiere revisar el conjunto de 15 visemas.")
+        if not audit["materials"]:
+            problems.append("Faltan materiales para revisar.")
+        if problems:
+            messagebox.showwarning("Validar exportación", "\n".join((summary, *problems)), parent=self)
+        else:
+            messagebox.showinfo("Validar exportación",
+                                summary + "\nResultado técnico. La aprobación anatómica se revisa por separado.",
+                                parent=self)
+
+    def _validate_vcc_project(self):
+        from aethryx_unity import inspect_creator_companion_project
+
+        folder = filedialog.askdirectory(parent=self, title="Proyecto de avatar de Creator Companion")
+        if not folder:
+            return
+        try:
+            result = inspect_creator_companion_project(folder)
+        except (OSError, ValueError, KeyError, AttributeError, TypeError) as exc:
+            messagebox.showerror("Creator Companion", str(exc), parent=self)
+            return
+        details = [f"Unity {result['unity']}", *(f"{name} {version}" for name, version in result["sdk"].items())]
+        show = messagebox.showwarning if result["warnings"] else messagebox.showinfo
+        show("Creator Companion", "\n".join((*details, *result["warnings"])), parent=self)
+
     def _open_oneclick_unity(self):
-        if self.oneclick_result is None or not self._workspace_available():
+        if not self._workspace_available():
+            return
+        if self.oneclick_result is None:
+            messagebox.showinfo("Importar en Unity", "Prepara primero una entrega de avatar.", parent=self)
             return
         delivery = self.oneclick_result
         self.engine_probe_active = True

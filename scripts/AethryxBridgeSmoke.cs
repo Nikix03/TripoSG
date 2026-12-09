@@ -1,9 +1,219 @@
 ﻿using System;
 using System.Linq;
 using UnityEditor;
+using UnityEditor.Animations;
 using UnityEngine;
+using UnityEngine.Animations;
+using UnityEngine.Playables;
 using Nikix.Aethryx;
 public static class AethryxBridgeSmoke {
+    public static void TestAscensionExport()
+    {
+        try
+        {
+            var editable = AethryxImporter.Import(Environment.GetEnvironmentVariable("AETHRYX_UNITY_FIXTURE"));
+            var original = editable.GetComponentsInChildren<SkinnedMeshRenderer>();
+            AethryxVrchat.Configure(editable);
+            var before = AethryxVrchat.ReportPerformance(editable);
+            var export = UnityEngine.Object.Instantiate(editable);
+            int removed = AethryxHairCombine.Consolidate(export, true);
+            var renderers = export.GetComponentsInChildren<SkinnedMeshRenderer>();
+            if (removed <= 0 || renderers.Length != original.Length - removed ||
+                editable.GetComponentsInChildren<SkinnedMeshRenderer>().Length != original.Length ||
+                renderers.Sum(r => r.sharedMesh.triangles.Length) != original.Sum(r => r.sharedMesh.triangles.Length) ||
+                renderers.Single(r => r.name == "cuerpo-base").sharedMesh.blendShapeCount != 23)
+                throw new InvalidOperationException("The export consolidation changed source geometry or expressions.");
+            var after = AethryxVrchat.ReportPerformance(export);
+            PrefabUtility.SaveAsPrefabAsset(export, "Assets/AETHRYX/GenesisExport.prefab");
+            Debug.Log($"AETHRYX_ASCENSION_OPTIMIZE renderers={original.Length}->{renderers.Length} before={before} after={after}");
+            UnityEngine.Object.DestroyImmediate(export);
+            var poi = AethryxPoiyomi.ConvertCopy(editable);
+            UnityEngine.Object.DestroyImmediate(editable);
+            ValidatePoiyomi(poi);
+            Capture(poi, "fixture-poiyomi.png", new Vector3(-.45f, .08f, -1));
+            EditorApplication.Exit(0);
+        }
+        catch (Exception exc) { Debug.LogException(exc); EditorApplication.Exit(1); }
+    }
+
+    public static void TestReopenedPoiyomi()
+    {
+        try
+        {
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/AETHRYX/Poiyomi/GenesisPoiyomi.prefab");
+            ValidatePoiyomi(prefab);
+            if (Environment.GetEnvironmentVariable("AETHRYX_UNITY_VERIFY_ALPHA") == "1")
+            {
+                var materials = AssetDatabase.FindAssets("t:Material", new[]{"Assets/AETHRYX"})
+                    .Select(AssetDatabase.GUIDToAssetPath)
+                    .Select(AssetDatabase.LoadAssetAtPath<Material>)
+                    .Where(material => material.shader.name == ".poiyomi/Poiyomi Toon" && material.mainTexture != null)
+                    .ToArray();
+                if (!materials.Any(m => m.renderQueue == 2450 && Mathf.Abs(m.GetFloat("_Cutoff") - .42f) < .0001f) ||
+                    !materials.Any(m => m.renderQueue == 3000 && m.GetInt("_ZWrite") == 0))
+                    throw new InvalidOperationException("Reopening lost the converted Poiyomi alpha settings.");
+                Debug.Log("AETHRYX_POIYOMI_REOPEN alphaCutout=True alphaBlend=True");
+            }
+            EditorApplication.Exit(0);
+        }
+        catch (Exception exc) { Debug.LogException(exc); EditorApplication.Exit(1); }
+    }
+
+    public static void TestAscensionExportMenu()
+    {
+        try
+        {
+            var source = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/AETHRYX/Genesis/GenesisAvatar.prefab");
+            var prefab = AethryxVrchat.CreateOptimizedPrefab(source);
+            if (prefab.GetComponentsInChildren<SkinnedMeshRenderer>().Length != 21 ||
+                source.GetComponentsInChildren<SkinnedMeshRenderer>().Length != 36)
+                throw new InvalidOperationException("The optimized export did not preserve the editable prefab.");
+
+            var sample = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            var sourceMaterial = new Material(Shader.Find("Standard"));
+            var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            texture.SetPixels(new[] { Color.clear, Color.white, Color.white, Color.clear });
+            texture.Apply();
+            AssetDatabase.CreateAsset(texture, AssetDatabase.GenerateUniqueAssetPath("Assets/AETHRYX/AlphaFixture.asset"));
+            sourceMaterial.mainTexture = texture;
+            sourceMaterial.SetFloat("_Mode", 1);
+            sourceMaterial.SetFloat("_Cutoff", .42f);
+            sourceMaterial.EnableKeyword("_ALPHATEST_ON");
+            sourceMaterial.SetOverrideTag("RenderType", "TransparentCutout");
+            sourceMaterial.renderQueue = 2450;
+            sample.GetComponent<MeshRenderer>().sharedMaterial = sourceMaterial;
+            var masked = AethryxPoiyomi.ConvertCopy(sample);
+            var cutout = masked.GetComponent<MeshRenderer>().sharedMaterial;
+            if (cutout.mainTexture != texture || Mathf.Abs(cutout.GetFloat("_Cutoff") - .42f) > .0001f ||
+                cutout.renderQueue != 2450 || cutout.GetTag("RenderType", false) != "TransparentCutout")
+                throw new InvalidOperationException($"Poiyomi cutout mismatch: source queue={sourceMaterial.renderQueue} " +
+                    $"converted queue={cutout.renderQueue} cutoff={cutout.GetFloat("_Cutoff")} " +
+                    $"tag={cutout.GetTag("RenderType", false)} sameTexture={cutout.mainTexture == texture}.");
+            sourceMaterial.DisableKeyword("_ALPHATEST_ON");
+            sourceMaterial.EnableKeyword("_ALPHABLEND_ON");
+            sourceMaterial.SetFloat("_Mode", 2);
+            sourceMaterial.SetOverrideTag("RenderType", "Transparent");
+            sourceMaterial.renderQueue = 3000;
+            var blended = AethryxPoiyomi.ConvertCopy(sample).GetComponent<MeshRenderer>().sharedMaterial;
+            if (blended.GetInt("_ZWrite") != 0 || blended.renderQueue != 3000 ||
+                blended.GetTag("RenderType", false) != "Transparent")
+                throw new InvalidOperationException("Poiyomi conversion lost the alpha blend mode.");
+            Debug.Log("AETHRYX_ASCENSION_MENU renderers=36->21 alphaCutout=True alphaBlend=True");
+            EditorApplication.Exit(0);
+        }
+        catch (Exception exc) { Debug.LogException(exc); EditorApplication.Exit(1); }
+    }
+
+    static void ValidatePoiyomi(GameObject root)
+    {
+        var renderers = root.GetComponentsInChildren<SkinnedMeshRenderer>();
+        var materials = renderers.SelectMany(r => r.sharedMaterials).Distinct().ToArray();
+        if (materials.Length == 0 || materials.Any(m => m.shader.name != ".poiyomi/Poiyomi Toon") ||
+            !renderers.Any(r => r.name.StartsWith("ojo-") && r.sharedMaterial.mainTexture != null) ||
+            !renderers.Any(r => r.name.StartsWith("cabello-")) ||
+            !renderers.Any(r => r.name.StartsWith("ropa-")) ||
+            !materials.Any(m => m.GetFloat("_EnableEmission") > .5f))
+            throw new InvalidOperationException("The Poiyomi fixture lost an eye texture or an expected material.");
+        Debug.Log($"AETHRYX_POIYOMI materials={materials.Length} baseColor={materials.Count(m => m.mainTexture != null)} " +
+            $"normal={materials.Count(m => m.GetTexture("_BumpMap") != null)} " +
+            $"emission={materials.Count(m => m.GetFloat("_EnableEmission") > .5f)} " +
+            $"cutout={materials.Count(m => m.GetFloat("_Cutoff") > 0)} blend={materials.Count(m => m.renderQueue >= 3000)}");
+    }
+
+    public static void TestHumanoidController()
+    {
+        try
+        {
+            var source = AethryxImporter.Import(Environment.GetEnvironmentVariable("AETHRYX_UNITY_FIXTURE"));
+            const string folder = "Assets/AETHRYX";
+            var clip = new AnimationClip { name = "Genesis Humanoid Review" };
+            var requested = new[] { "Left Arm Down-Up", "Left Upper Leg Front-Back", "Head Turn Left-Right", "Left Index 1 Stretched" };
+            foreach (var muscle in requested)
+            {
+                if (!HumanTrait.MuscleName.Contains(muscle))
+                    throw new InvalidOperationException("Unknown Humanoid muscle: " + muscle);
+                var property = muscle == "Left Index 1 Stretched" ? "LeftHand.Index.1 Stretched" : muscle;
+                AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("", typeof(Animator), property),
+                    AnimationCurve.Linear(0, 0, 1, .45f));
+            }
+            AssetDatabase.CreateAsset(clip, folder + "/HumanoidReview.anim");
+            var controller = AnimatorController.CreateAnimatorControllerAtPathWithClip(folder + "/HumanoidReview.controller", clip);
+            var animator = source.GetComponent<Animator>();
+            if (!animator.isHuman || !clip.humanMotion)
+                throw new InvalidOperationException("Unity did not bind the review clip as Humanoid.");
+            animator.runtimeAnimatorController = controller;
+            var prefab = PrefabUtility.SaveAsPrefabAsset(source, folder + "/HumanoidReview.prefab");
+            UnityEngine.Object.DestroyImmediate(source);
+            AssetDatabase.SaveAssets();
+            prefab = AssetDatabase.LoadAssetAtPath<GameObject>(AssetDatabase.GetAssetPath(prefab));
+            TestControllerPrefab(prefab, "fixture-controlador-humanoid.png");
+            EditorApplication.Exit(0);
+        }
+        catch (Exception exc) { Debug.LogException(exc); EditorApplication.Exit(1); }
+    }
+
+    public static void TestReloadHumanoidController()
+    {
+        try
+        {
+            const string folder = "Assets/AETHRYX";
+            var saved = AssetDatabase.LoadAssetAtPath<GameObject>(folder + "/HumanoidReview.prefab");
+            TestControllerPrefab(saved, "fixture-controlador-reabierto.png");
+            var target = AethryxImporter.Import(Environment.GetEnvironmentVariable("AETHRYX_UNITY_RETARGET"));
+            var targetAnimator = target.GetComponent<Animator>();
+            var sourceAnimator = saved.GetComponent<Animator>();
+            if (targetAnimator.avatar == sourceAnimator.avatar)
+                throw new InvalidOperationException("Retargeting must use a separately generated Avatar.");
+            targetAnimator.runtimeAnimatorController = sourceAnimator.runtimeAnimatorController;
+            var prefab = PrefabUtility.SaveAsPrefabAsset(target, folder + "/HumanoidRetarget.prefab");
+            UnityEngine.Object.DestroyImmediate(target);
+            TestControllerPrefab(prefab, "fixture-retarget-humanoid.png");
+            EditorApplication.Exit(0);
+        }
+        catch (Exception exc) { Debug.LogException(exc); EditorApplication.Exit(1); }
+    }
+
+    static void TestControllerPrefab(GameObject prefab, string captureName)
+    {
+        var root = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
+        var animator = root.GetComponent<Animator>();
+        var body = root.GetComponentsInChildren<SkinnedMeshRenderer>().Single(r => r.name == "cuerpo-base");
+        var bones = new[] { HumanBodyBones.LeftUpperArm, HumanBodyBones.LeftUpperLeg, HumanBodyBones.Head,
+                           HumanBodyBones.LeftIndexProximal }.Select(animator.GetBoneTransform).ToArray();
+        if (bones.Any(bone => bone == null) || animator.runtimeAnimatorController == null ||
+            body.sharedMesh.blendShapeCount != 23)
+            throw new InvalidOperationException("The reloaded prefab lost its controller, bones or expressions.");
+        var graph = PlayableGraph.Create("Genesis Humanoid Controller");
+        var baked = new Mesh();
+        try
+        {
+            graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+            var playable = AnimatorControllerPlayable.Create(graph, animator.runtimeAnimatorController);
+            AnimationPlayableOutput.Create(graph, "Humanoid", animator).SetSourcePlayable(playable);
+            graph.Play();
+            graph.Evaluate(0);
+            body.BakeMesh(baked);
+            var baseline = baked.vertices;
+            var rotations = bones.Select(bone => bone.localRotation).ToArray();
+            graph.Evaluate(.75f);
+            body.BakeMesh(baked);
+            var posed = baked.vertices;
+            var angles = bones.Select((bone, i) => Quaternion.Angle(rotations[i], bone.localRotation)).ToArray();
+            float delta = baseline.Select((vertex, i) => Vector3.Distance(vertex, posed[i])).Max();
+            if (angles.Any(angle => angle < .1f) || delta < .0001f)
+                throw new InvalidOperationException("Humanoid controller did not drive all test joints: " +
+                    string.Join(", ", angles.Select(angle => angle.ToString("F3"))));
+            Capture(root, captureName, new Vector3(-.5f, .08f, -1));
+            Debug.Log(FormattableString.Invariant($"AETHRYX_HUMANOID_CONTROLLER arm={angles[0]:F3} leg={angles[1]:F3} head={angles[2]:F3} finger={angles[3]:F3} displacement={delta:F6} morphs={body.sharedMesh.blendShapeCount}"));
+        }
+        finally
+        {
+            graph.Destroy();
+            UnityEngine.Object.DestroyImmediate(baked);
+            UnityEngine.Object.DestroyImmediate(root);
+        }
+    }
+
     public static void TestDirectBridgeReview()
     {
         try

@@ -34,6 +34,44 @@ namespace Nikix.Aethryx
             catch (Exception exc) { Debug.LogError("AETHRYX: " + exc.Message); }
         }
 
+        [MenuItem("Tools/AETHRYX/Crear prefab VRChat optimizado")]
+        static void OptimizeSelection()
+        {
+            var source = Selection.activeGameObject;
+            if (source == null) return;
+            try { Selection.activeObject = CreateOptimizedPrefab(source); }
+            catch (Exception exc) { Debug.LogError("AETHRYX: " + exc.Message); }
+        }
+
+        public static GameObject CreateOptimizedPrefab(GameObject source)
+        {
+            var animator = source.GetComponent<Animator>();
+            if (animator == null || animator.avatar == null || !animator.avatar.isValid || !animator.avatar.isHuman)
+                throw new InvalidOperationException("El prefab VRChat requiere un Avatar Humanoid validado.");
+            if (!AssetDatabase.IsValidFolder("Assets/AETHRYX")) AssetDatabase.CreateFolder("Assets", "AETHRYX");
+            var folder = AssetDatabase.GenerateUniqueAssetPath("Assets/AETHRYX/VRChatExport");
+            AssetDatabase.CreateFolder("Assets/AETHRYX", Path.GetFileName(folder));
+            var copy = UnityEngine.Object.Instantiate(source);
+            copy.name = source.name + " VRChat";
+            try
+            {
+                Configure(copy);
+                int removed = AethryxHairCombine.Consolidate(copy, true, folder);
+                ReportPerformance(copy);
+                var prefab = PrefabUtility.SaveAsPrefabAsset(copy, folder + "/GenesisVRChat.prefab");
+                if (prefab == null) throw new InvalidOperationException("Unity no pudo guardar el prefab de exportación.");
+                Debug.Log($"AETHRYX_VRCHAT_EXPORT renderersRemoved={removed} {folder}");
+                AssetDatabase.SaveAssets();
+                return prefab;
+            }
+            catch
+            {
+                AssetDatabase.DeleteAsset(folder);
+                throw;
+            }
+            finally { UnityEngine.Object.DestroyImmediate(copy); }
+        }
+
         [MenuItem("Tools/AETHRYX/Preparar PhysBone de la pieza seleccionada")]
         static void PrepareSelectedPhysBone()
         {

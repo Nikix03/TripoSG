@@ -38,7 +38,7 @@ namespace Nikix.Aethryx
             }
         }
 
-        public static int Consolidate(GameObject copy, bool includeComponents = false)
+        public static int Consolidate(GameObject copy, bool includeComponents = false, string outputFolder = null)
         {
             var groups = copy.GetComponentsInChildren<SkinnedMeshRenderer>()
                 .Where(r => (r.name.StartsWith("cabello-largo-", StringComparison.Ordinal) ||
@@ -55,7 +55,7 @@ namespace Nikix.Aethryx
             foreach (var group in groups)
             {
                 var renderers = group.ToArray();
-                string folder = Path.GetDirectoryName(AssetDatabase.GetAssetPath(renderers[0].sharedMesh))
+                string folder = outputFolder ?? Path.GetDirectoryName(AssetDatabase.GetAssetPath(renderers[0].sharedMesh))
                     ?.Replace('\\', '/');
                 if (string.IsNullOrEmpty(folder) || !folder.StartsWith("Assets/", StringComparison.Ordinal))
                     throw new InvalidOperationException("La copia necesita mallas Genesis guardadas en Assets.");
