@@ -2,7 +2,9 @@ import unittest
 
 import numpy as np
 
-from scripts.extract_identity_patches import consensus, expand_supported_patches, register_mask
+from scripts.extract_identity_patches import (
+    consensus, expand_supported_patches, register_mask, summarize_patch_evidence,
+)
 
 
 class IdentityPatchTests(unittest.TestCase):
@@ -35,3 +37,14 @@ class IdentityPatchTests(unittest.TestCase):
         support = np.array([4, 4, 5, 0, 4])
         adjacency = np.array([[0, 1], [1, 2], [1, 3], [3, 4]])
         np.testing.assert_array_equal(expand_supported_patches(seeds, support, adjacency), [4, 4, 0, 0, 0])
+
+    def test_evidence_reports_conflicts_and_growth_as_distinct_counts(self):
+        votes = np.zeros((3, 8), dtype=np.uint8)
+        votes[:, 4] = [2, 1, 1]
+        votes[2, 5] = 1
+        report = summarize_patch_evidence(votes, np.array([4, 0, 0]), np.array([4, 4, 0]))
+        self.assertEqual(report["hair"]["faces_with_conflicting_vote"], 1)
+        self.assertEqual(report["hair"]["consensus_faces"], 1)
+        self.assertEqual(report["hair"]["adjacency_added_faces"], 1)
+        self.assertAlmostEqual(report["hair"]["selected_fraction_of_supported"], 2 / 3)
+        self.assertIsNone(report["hands"]["selected_fraction_of_supported"])

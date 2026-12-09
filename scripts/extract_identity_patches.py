@@ -47,6 +47,24 @@ def consensus(maps, labels, face_count):
     return agreed_labels(visible_votes(maps, labels, face_count), 2)
 
 
+def summarize_patch_evidence(votes, seeds, chosen):
+    """Report evidence coverage by label before and after adjacency growth."""
+    conflicting = (votes > 0).sum(axis=1) > 1
+    results = {}
+    for index, name in enumerate(CLASSES, 1):
+        supported = votes[:, index] > 0
+        selected = chosen == index
+        support_count = int(supported.sum())
+        results[name] = {
+            "faces_with_vote": support_count,
+            "faces_with_conflicting_vote": int((supported & conflicting).sum()),
+            "consensus_faces": int((seeds == index).sum()),
+            "adjacency_added_faces": int((selected & (seeds == 0)).sum()),
+            "selected_fraction_of_supported": int(selected.sum()) / support_count if support_count else None,
+        }
+    return results
+
+
 def expand_supported_patches(seeds, support, adjacency, steps=3):
     """Grow only into faces with a compatible single-view vote and smooth adjacency."""
     labels = seeds.copy()
@@ -166,8 +184,9 @@ def main():
     labels = [entry[0] for entry in registrations]
     aligned = np.array([entry[2] >= .55 for entry in registrations])
     votes = visible_votes(faces[aligned], [mask for mask, keep in zip(labels, aligned) if keep], len(mesh.faces))
-    chosen = agreed_labels(votes, 2)
-    seed_count = int(np.count_nonzero(chosen))
+    seeds = agreed_labels(votes, 2)
+    chosen = seeds
+    seed_count = int(np.count_nonzero(seeds))
     if args.grow_patches:
         vertices, inverse = np.unique(np.asarray(mesh.vertices), axis=0, return_inverse=True)
         welded = trimesh.Trimesh(vertices=vertices, faces=inverse[mesh.faces], process=False)
@@ -217,7 +236,9 @@ def main():
                 stream.write(volume.export(file_type="glb"))
             hair_faces = len(volume.faces)
     with (args.output / "summary.json").open("x", encoding="utf-8") as stream:
-        json.dump({"source_sha256": source_hash, "faces": counts, "views": stats, "hair_hypothesis_faces": hair_faces, "seed_faces": seed_count}, stream, indent=2)
+        json.dump({"source_sha256": source_hash, "faces": counts, "views": stats,
+                   "evidence_by_class": summarize_patch_evidence(votes, seeds, chosen),
+                   "hair_hypothesis_faces": hair_faces, "seed_faces": seed_count}, stream, indent=2)
 
 
 if __name__ == "__main__":
