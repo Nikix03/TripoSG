@@ -22,6 +22,16 @@ STAGES = {
 MODES = ("Automático", "Máxima fidelidad", "Generación rápida",
          "Reconstrucción multivista", "Reconstrucción localizada")
 
+# Historical execution evidence from AETHRYX_STATUS.md.
+PHYSICAL_CAPABILITIES = {
+    "triposg": "Malla monovista de cuerpo y recorte facial",
+    "triposr": "Malla monovista de cuerpo y cabeza",
+    "charactergen": "Cuatro vistas y reconstrucción texturizada en el fixture",
+    "instantmesh_views": "Seis vistas a partir de una referencia con alfa",
+    "instantmesh_mesh": "Malla de lámina revisada con opción de atlas UV",
+    "hunyuan_shape": "Geometría de cuerpo y cabeza sin textura",
+}
+
 
 def select_engine(mode, availability, *, reviewed_views=False):
     """Experimental routing based on local readiness and explicit input type."""
@@ -35,7 +45,8 @@ def select_engine(mode, availability, *, reviewed_views=False):
             MODES[3]: ("instantmesh_views", "charactergen"),
             MODES[4]: ("hunyuan_shape", "triposr"),
         }[mode]
-    return next((choice for choice in candidates if availability.get(choice, False)), None)
+    return next((choice for choice in candidates
+                 if choice in PHYSICAL_CAPABILITIES and availability.get(choice, False)), None)
 
 
 def inspect_stage(stage, generation_python):

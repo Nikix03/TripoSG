@@ -12,8 +12,10 @@ from PIL import Image, ImageTk
 
 from aethryx_identity_lock import reference_image
 from aethryx_adaptive import detect_hardware
-from aethryx_orchestra import MODES, STAGES, admission, inspect_stage, job_parameters, select_engine
-from aethryx_runtime import find_resource
+from aethryx_orchestra import (
+    MODES, PHYSICAL_CAPABILITIES, STAGES, admission, inspect_stage, job_parameters, select_engine,
+)
+from aethryx_runtime import find_model, find_resource
 from identity_lock_dialog import IdentityLockDialog
 from studio_project import validate_settings
 
@@ -35,6 +37,10 @@ def open_orchestra(studio):
     ttk.Label(frame, text=f"Perfil activo · {studio.resource_policy.mode.title()}").pack(anchor="w")
     stages_by_label = {profile[0]: stage for stage, profile in STAGES.items()}
     stages_by_label.update({"TripoSG": "triposg", "TripoSR": "triposr", "CharacterGen": "charactergen"})
+    ttk.Label(frame, text="Pruebas físicas registradas · candidatos experimentales", padding=(0, 8, 0, 0)
+              ).pack(anchor="w")
+    for label, stage in stages_by_label.items():
+        ttk.Label(frame, text=f"{label} · {PHYSICAL_CAPABILITIES[stage]}", wraplength=675).pack(anchor="w")
     selection = tk.StringVar(value=MODES[0])
     ttk.Combobox(frame, values=MODES + tuple(stages_by_label), textvariable=selection, state="readonly",
                  width=33).pack(anchor="w", pady=8)
@@ -46,21 +52,21 @@ def open_orchestra(studio):
         if choice in MODES:
             requested = choice
             availability = {
-                **installed, "triposg": bool(runtime),
+                **installed, "triposg": bool(runtime and find_model("pretrained_weights/TripoSG/model_index.json")),
                 "triposr": bool(runtime and all(Path(studio.triposr_options.get(key) or "_").exists()
                                                 for key in ("source", "checkpoint", "config", "dino-config"))),
                 "charactergen": bool(os.environ.get("AETHRYX_CHARACTERGEN_ROOT") or
                                      find_resource("external/charactergen-experiment")),
             }
-            if choice == MODES[0]:
-                hardware = detect_hardware()
-                policy = studio.resource_policy
-                availability["hunyuan_shape"] &= not admission(
-                    "hunyuan_shape", policy, hardware, hardware.storage_free_gib,
+            hardware = detect_hardware()
+            policy = studio.resource_policy
+            for stage in STAGES:
+                availability[stage] = availability[stage] and not admission(
+                    stage, policy, hardware, hardware.storage_free_gib,
                 )
-                # The historical full TripoSG path exceeded the Gaming allocator.
-                if policy.budget_gib < 7:
-                    availability["triposg"] = False
+            # The historical full TripoSG path exceeded the Gaming allocator.
+            if policy.budget_gib < 7:
+                availability["triposg"] = False
             choice = select_engine(choice, availability)
             reasons = {
                 MODES[0]: "Prioridad según runtime y perfil de recursos.",
@@ -71,6 +77,10 @@ def open_orchestra(studio):
             }
             engine_label = STAGES[choice][0] if choice in STAGES else choice or "sin candidato disponible"
             explanation.set(f"{requested} · {engine_label}. {reasons[requested]} Regla experimental.")
+            if choice is None:
+                messagebox.showinfo(dialog.title(), "Ningún candidato cumple los recursos locales y el perfil activo.",
+                                    parent=dialog)
+                return
         if choice == "charactergen":
             dialog.destroy()
             studio._queue_character_gen(queue_only=True)

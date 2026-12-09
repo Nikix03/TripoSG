@@ -36,6 +36,9 @@ class OrchestraTests(unittest.TestCase):
         self.assertEqual(admission("instantmesh_mesh", RESOURCE_PRESETS["gaming"], hardware, 100), [])
         self.assertIsNone(select_engine(MODES[0], {}, reviewed_views=True))
         self.assertEqual(select_engine(MODES[3], {"instantmesh_views": True}), "instantmesh_views")
+        self.assertEqual(select_engine(MODES[3], {"instantmesh_views": False, "charactergen": True}),
+                         "charactergen")
+        self.assertIsNone(select_engine(MODES[4], {"instantmesh_views": True}))
 
     def test_reviewed_sheet_is_bound_to_exact_bytes(self):
         with tempfile.TemporaryDirectory() as folder:
