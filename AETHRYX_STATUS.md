@@ -809,3 +809,5 @@ La comparación verificó que la heterocromía se pierde ya en la frontal sinté
 ## Genesis Nightfall
 
 La rama dedicada conserva la reconstrucción nativa como referencia de cuerpo completo. La variante de albedo distingue rosa y celeste en 80 texeles sin cambios de geometría ni UV. La anatomía necesaria para el rig sigue pendiente. Studio abre comparativas de dos imágenes locales y se verificó su arranque. Pasaron 250 pruebas. [Informe de Nightfall](AETHRYX_NIGHTFALL_REPORT.md)
+
+El ensayo local de TripoSG produjo un rostro con mandíbula, labios y aro más legibles, todavía sin UV y con párpados fusionados. La mano separó varios dedos de frente, pero mostró una duplicación en profundidad. Ambos resultados y sus métricas se conservaron localmente; la mano se descartó como donante y AutoRig sigue bloqueado.
