@@ -17,8 +17,8 @@ from aethryx_reference import SEE_THROUGH_COLORS, import_see_through_v2
 CLASSES = ("face", "eyes", "hands", "hair", "accessories", "clothing", "neck")
 
 
-def consensus(maps, labels, face_count):
-    """One vote per visible view. Conflicts and single-view hits remain unresolved."""
+def visible_votes(maps, labels, face_count):
+    """Collect at most one vote per face per visible view."""
     counts = np.zeros((face_count, len(CLASSES) + 1), dtype=np.uint8)
     for ids, mask in zip(maps, labels, strict=True):
         if ids.shape != mask.shape or np.any((ids < -1) | (ids >= face_count)):
@@ -34,17 +34,40 @@ def consensus(maps, labels, face_count):
         support = tally.max(axis=1)
         agreed = (support >= 2) & (support * 4 >= tally.sum(axis=1) * 3)
         counts[np.flatnonzero(agreed), strongest[agreed]] += 1
+    return counts
+
+
+def agreed_labels(counts, minimum):
     result = counts.argmax(axis=1)
     # An opposing class from any view vetoes extraction.
-    return np.where((counts.max(axis=1) >= 2) & ((counts > 0).sum(axis=1) == 1), result, 0)
+    return np.where((counts.max(axis=1) >= minimum) & ((counts > 0).sum(axis=1) == 1), result, 0)
+
+
+def consensus(maps, labels, face_count):
+    return agreed_labels(visible_votes(maps, labels, face_count), 2)
+
+
+def expand_supported_patches(seeds, support, adjacency, steps=3):
+    """Grow only into faces with a compatible single-view vote and smooth adjacency."""
+    labels = seeds.copy()
+    source, destination = np.concatenate((adjacency, adjacency[:, ::-1])).T
+    for _ in range(steps):
+        source_labels = labels[source]
+        matching = (source_labels > 0) & (labels[destination] == 0) & (source_labels == support[destination])
+        added = destination[matching]
+        if not len(added):
+            break
+        labels[added] = support[added]
+    return labels
 
 
 def label_pixels(raw_path, size):
     palette = np.asarray(import_see_through_v2(raw_path, size, include_eyes=True))
     mask = np.zeros(palette.shape[:2], dtype=np.uint8)
     for i, label in enumerate(CLASSES, 1):
-        if label in SEE_THROUGH_COLORS:
-            mask[np.all(palette == SEE_THROUGH_COLORS[label], axis=2)] = i
+        color = SEE_THROUGH_COLORS.get("body" if label == "neck" else label)
+        if color is not None:
+            mask[np.all(palette == color, axis=2)] = i
     return mask
 
 
@@ -119,6 +142,7 @@ def main():
     cli.add_argument("output", type=Path)
     cli.add_argument("masks", type=Path, nargs=4, help="Right, back, left, front")
     cli.add_argument("--hair-volume", action="store_true", help="Export an untextured silhouette hypothesis.")
+    cli.add_argument("--grow-patches", action="store_true", help="Expand seeds within supported smooth surfaces.")
     args = cli.parse_args()
     source_hash = sha256(args.native.read_bytes()).hexdigest()
     scene = trimesh.load(args.native, force="scene", process=False)
@@ -141,7 +165,14 @@ def main():
     registrations = [register_mask(mask, ids >= 0) for ids, mask in zip(faces, labels, strict=True)]
     labels = [entry[0] for entry in registrations]
     aligned = np.array([entry[2] >= .55 for entry in registrations])
-    chosen = consensus(faces[aligned], [mask for mask, keep in zip(labels, aligned) if keep], len(mesh.faces))
+    votes = visible_votes(faces[aligned], [mask for mask, keep in zip(labels, aligned) if keep], len(mesh.faces))
+    chosen = agreed_labels(votes, 2)
+    seed_count = int(np.count_nonzero(chosen))
+    if args.grow_patches:
+        vertices, inverse = np.unique(np.asarray(mesh.vertices), axis=0, return_inverse=True)
+        welded = trimesh.Trimesh(vertices=vertices, faces=inverse[mesh.faces], process=False)
+        smooth = welded.face_adjacency[welded.face_adjacency_angles <= np.deg2rad(25)]
+        chosen = expand_supported_patches(chosen, agreed_labels(votes, 1), smooth)
     args.output.mkdir(exist_ok=False)
     stats = {}
     colors = np.array([(0, 0, 0), *(SEE_THROUGH_COLORS.get("body" if k == "neck" else k, (255, 60, 0)) for k in CLASSES)], dtype=np.uint8)
@@ -186,7 +217,7 @@ def main():
                 stream.write(volume.export(file_type="glb"))
             hair_faces = len(volume.faces)
     with (args.output / "summary.json").open("x", encoding="utf-8") as stream:
-        json.dump({"source_sha256": source_hash, "faces": counts, "views": stats, "hair_hypothesis_faces": hair_faces}, stream, indent=2)
+        json.dump({"source_sha256": source_hash, "faces": counts, "views": stats, "hair_hypothesis_faces": hair_faces, "seed_faces": seed_count}, stream, indent=2)
 
 
 if __name__ == "__main__":

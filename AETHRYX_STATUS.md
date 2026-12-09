@@ -811,3 +811,7 @@ La comparación verificó que la heterocromía se pierde ya en la frontal sinté
 La rama dedicada conserva la reconstrucción nativa como referencia de cuerpo completo. La variante de albedo distingue rosa y celeste en 80 texeles sin cambios de geometría ni UV. La anatomía necesaria para el rig sigue pendiente. Studio abre comparativas de dos imágenes locales y se verificó su arranque. Pasaron 250 pruebas. [Informe de Nightfall](AETHRYX_NIGHTFALL_REPORT.md)
 
 El ensayo local de TripoSG produjo un rostro con mandíbula, labios y aro más legibles, todavía sin UV y con párpados fusionados. La mano separó varios dedos de frente, pero mostró una duplicación en profundidad. Ambos resultados y sus métricas se conservaron localmente; la mano se descartó como donante y AutoRig sigue bloqueado.
+
+## Genesis Night Shift
+
+La comparación regional evaluó TripoSR y TripoSG con la misma entrada, varias resoluciones y semillas. Se obtuvieron parches oculares con materiales distintos y propuestas de atlas a 170.000 y 130.000 caras. La reducción conservó la imagen de albedo y los 20 componentes de CharacterGen. Se amplió en copia la segmentación de pelo y ropa y se contrastó el volumen frontal de la mano Nightfall tras aislar su duplicado. La aceptación anatómica sigue abierta. [Informe de Night Shift](AETHRYX_NIGHT_SHIFT_REPORT.md)

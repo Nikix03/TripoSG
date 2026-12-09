@@ -36,8 +36,12 @@ def run_triposg(
     num_inference_steps: int = 50,
     guidance_scale: float = 7.0,
     faces: int = -1,
+    resolution: int = 512,
 ) -> trimesh.Scene:
 
+    if type(resolution) is not int or resolution not in (128, 256, 512):
+        raise ValueError("Resolution must be 128, 256 or 512.")
+    depth = resolution.bit_length() - 1
     img_pil = prepare_image(image_input, bg_color=np.array([1.0, 1.0, 1.0]), rmbg_net=rmbg_net)
 
     outputs = pipe(
@@ -45,6 +49,8 @@ def run_triposg(
         generator=torch.Generator(device=pipe.device).manual_seed(seed),
         num_inference_steps=num_inference_steps,
         guidance_scale=guidance_scale,
+        dense_octree_depth=min(8, depth),
+        hierarchical_octree_depth=depth,
     ).samples[0]
     mesh = trimesh.Trimesh(outputs[0].astype(np.float32), np.ascontiguousarray(outputs[1]))
 
@@ -81,6 +87,8 @@ if __name__ == "__main__":
     parser.add_argument("--num-inference-steps", type=int, default=50)
     parser.add_argument("--guidance-scale", type=float, default=7.0)
     parser.add_argument("--faces", type=int, default=-1)
+    parser.add_argument("--resolution", type=int, choices=(128, 256, 512), default=512)
+    parser.add_argument("--load-target-dtype", action="store_true", help="Load weights in the selected inference precision.")
     parser.add_argument(
         "--skip-background-removal",
         action="store_true",
@@ -136,8 +144,9 @@ if __name__ == "__main__":
     scheduler = RectifiedFlowScheduler.from_pretrained(
         triposg_weights_dir, subfolder="scheduler", local_files_only=True,
     )
+    load_options = {"torch_dtype": dtype} if args.load_target_dtype else {}
     pipe: TripoSGPipeline = TripoSGPipeline.from_pretrained(
-        triposg_weights_dir, scheduler=scheduler, local_files_only=True, use_safetensors=True,
+        triposg_weights_dir, scheduler=scheduler, local_files_only=True, use_safetensors=True, **load_options,
     ).to(device, dtype)
     if (
         adaptive
@@ -164,6 +173,7 @@ if __name__ == "__main__":
             num_inference_steps=args.num_inference_steps,
             guidance_scale=args.guidance_scale,
             faces=args.faces,
+            resolution=args.resolution,
         )
     except torch.cuda.OutOfMemoryError:
         clear_cuda_memory()
@@ -183,6 +193,7 @@ if __name__ == "__main__":
                 num_inference_steps=args.num_inference_steps,
                 guidance_scale=args.guidance_scale,
                 faces=args.faces,
+                resolution=args.resolution,
             )
         except torch.cuda.OutOfMemoryError as exc:
             unload_models(pipe, rmbg_net)

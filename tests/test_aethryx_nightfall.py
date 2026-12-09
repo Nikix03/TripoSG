@@ -40,3 +40,11 @@ class ExperimentJournalTests(unittest.TestCase):
         self.assertNotEqual(self.key, experiment_key("local-head", {"reference": self.source}, {"steps": 60}))
         self.source.write_bytes(b"changed")
         self.assertNotEqual(self.key, experiment_key("local-head", {"reference": self.source}, {"steps": 50}))
+
+    def test_recovery_checks_the_artifact_before_reusing_review(self):
+        self.record(1, "candidate")
+        artifacts = {"local": self.source}
+        self.assertEqual(self.journal.decision(self.key, artifacts=artifacts)["action"], "reuse_review")
+        self.assertEqual(self.journal.decision(self.key, artifacts={})["action"], "inspect_artifacts")
+        self.source.write_bytes(b"modified")
+        self.assertEqual(self.journal.decision(self.key, artifacts=artifacts)["action"], "inspect_artifacts")

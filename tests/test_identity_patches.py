@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from scripts.extract_identity_patches import consensus, register_mask
+from scripts.extract_identity_patches import consensus, expand_supported_patches, register_mask
 
 
 class IdentityPatchTests(unittest.TestCase):
@@ -29,3 +29,9 @@ class IdentityPatchTests(unittest.TestCase):
         self.assertLess(before, after)
         self.assertEqual(after, 1.)
         self.assertEqual(set(np.unique(registered)), {0, 4})
+
+    def test_patch_growth_uses_only_matching_evidence_and_smooth_adjacency(self):
+        seeds = np.array([4, 0, 0, 0, 0])
+        support = np.array([4, 4, 5, 0, 4])
+        adjacency = np.array([[0, 1], [1, 2], [1, 3], [3, 4]])
+        np.testing.assert_array_equal(expand_supported_patches(seeds, support, adjacency), [4, 4, 0, 0, 0])

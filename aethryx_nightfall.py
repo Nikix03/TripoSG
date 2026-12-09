@@ -39,7 +39,7 @@ class ExperimentJournal:
             raise ValueError("Attempt exceeds the experiment budget.")
         return self.directory / f"{key}-{attempt}.json"
 
-    def decision(self, key):
+    def decision(self, key, *, artifacts=None):
         """Find the first unfinished attempt or an existing terminal disposition."""
         for attempt in range(1, self.max_attempts + 1):
             report = self._path(key, attempt)
@@ -48,6 +48,13 @@ class ExperimentJournal:
             entry = json.loads(report.read_text(encoding="utf-8"))
             outcome = entry["outcome"]
             if outcome in {"rejected", "candidate"}:
+                if artifacts is not None:
+                    expected = entry["artifacts"]
+                    if set(expected) != set(artifacts) or any(
+                        not Path(path).is_file() or fingerprint(path) != expected[name]
+                        for name, path in artifacts.items()
+                    ):
+                        return {"action": "inspect_artifacts", "entry": entry}
                 return {"action": "reuse_review", "entry": entry}
             if outcome != "interrupted":
                 raise ValueError("Invalid stored experiment outcome.")

@@ -1,0 +1,40 @@
+﻿# Genesis Night Shift
+
+## Checkpoint y alcance
+
+Se retomó `d6cd88c6ee8f5a7904c00b5b6096c6866f3a5509` en `kiria/genesis-nightfall`. La admisión inicial registró 16,61 GiB de RAM disponible, 11.256 MiB de VRAM libre y 35,77 °C en la RTX 5070. Los workers neuronales se programaron en serie. Se conservaron los candidatos históricos, los perfiles y los cambios privados del fundador.
+
+## Comparación localizada
+
+Se reutilizaron los mismos recortes enmascarados de Nightfall para comparar arquitecturas. TripoSR usó FP32 y semilla 2333. TripoSG usó FP16, 50 pasos y las resoluciones de decodificación indicadas. TripoSG admite ahora 128, 256 y 512 como opciones explícitas y mantiene 512 como valor predeterminado. La carga directa en la precisión elegida es optativa.
+
+| Ensayo | Caras | Duración del proceso | Pico CUDA asignado |
+| --- | ---: | ---: | ---: |
+| TripoSR rostro 128 | 34.670 | 144,62 s | 1.867,5 MiB |
+| TripoSR rostro 256 | 145.410 | 25,76 s | 2.507,5 MiB |
+| TripoSR mano elevada 256 | 64.936 | 25,41 s | 2.507,5 MiB |
+| TripoSG rostro 256, semilla 2333 | 968.084 | 247,70 s | 5.017,5 MiB |
+| TripoSG rostro 512, semilla 42 | 4.238.052 | 98,10 s | 6.957,2 MiB |
+| TripoSG mano elevada 256, semilla 42 | 138.554 | 52,80 s | 5.017,5 MiB |
+
+Los tiempos incluyen arranque, carga y exportación. La latencia varió entre primeras cargas y ejecuciones posteriores, así que no se atribuye la diferencia a la resolución. La prueba TripoSR de rostro 256 pasó de dos componentes sin volumen cerrado a un volumen cerrado de componente único respecto de 128. Su frontal recupera color, luna y rasgos, pero la espalda reproduce el rostro y el perfil tiene forma de relieve. TripoSR exportó color por vértice sin UV. La mano de TripoSR distingue varios dedos de frente, mientras el lateral muestra una profundidad abultada y dedos insuficientemente definidos.
+
+TripoSG 256 con semilla 2333 mantiene el aro de Nightfall, con bandas visibles en mejilla y cuello. TripoSG 512 con semilla 42 añade fragmentos junto al pelo y cambia el aro. Se conserva la cabeza Nightfall 512 con semilla 2333 como geometría facial preferida de las evaluadas en varios ángulos. La mano elevada semilla 42 a 256 mostró un volumen más simple en el perfil que la mano anterior, con dedos parciales y una superficie demasiado aplanada para integración. Ninguno de los candidatos localizados se aprobó como donante. El registro espacial nuevo exige cuatro anclas 3D de ajuste, dos de verificación independientes, escala uniforme y UV del donante para superar sus comprobaciones preliminares.
+
+Se probaron además alternativas compatibles con el presupuesto local. TripoSR se ejecutó con el checkpoint MIT ya presente. InstantMesh tiene código y pesos Apache 2.0, pero el candidato requiere validar su etapa de síntesis de vistas y su memoria en este hardware. Hunyuan3D-2 publica cifras de memoria distintas para forma y textura, con licencia comunitaria propia. Sus cifras publicadas no son mediciones de AETHRYX. Estas dos opciones quedaron en investigación documental. [TripoSR](https://huggingface.co/stabilityai/TripoSR) · [InstantMesh](https://huggingface.co/TencentARC/InstantMesh) · [Memoria Hunyuan3D-2](https://github.com/Tencent-Hunyuan/Hunyuan3D-2/blob/main/docs/source/modelzoo.md) · [Licencia Hunyuan3D-2](https://github.com/Tencent-Hunyuan/Hunyuan3D-2/blob/main/LICENSE)
+
+## Atlas, ojos y separación
+
+Se ensayó decimación con coordenadas UV por esquina sobre el mismo CharacterGen de 202.348 caras. El primer filtro rechazó la asociación de textura proporcionada solo por el constructor. La entrada OBJ/MTL temporal resolvió esa condición. La verificación detectó luego una recompresión de la imagen de albedo en la exportación GLB, que se corrigió con copia sin pérdida. Los presupuestos **170.000** y **130.000** conservaron 20 componentes, cero aristas abiertas y cero aristas no manifold, además de la imagen original. En frontal, lateral y espalda ambas variantes superaron 0,9993 de IoU de silueta. Para 130.000 caras, el error RGB medio en píxeles comunes fue de 3,04–3,44 sobre 255. La variante de 130.000 es la más ligera revisada y conserva un 64,2 % de las caras. Sus sombras se suavizan algo y conserva los defectos anatómicos nativos.
+
+La selección ocular basada en UV asignó 9 caras a `iris_pink` y 14 a `iris_cyan`, en nodos y materiales editables. La partición conservó todas las caras, coordenadas y texturas al releer el GLB. Son parches superficiales anclados en la reconstrucción existente. La anatomía de globo ocular, profundidad y articulación continúa pendiente.
+
+La extensión semántica opcional empezó con 3.498 caras de consenso. Creció solo hacia caras adyacentes con respaldo de clase y un ángulo de hasta 25 grados, durante tres pasos. Extrajo **1.846 caras de cabello y 7.601 de vestuario** con las UV y el albedo originales. Quedaron 192.901 caras sin clasificar. El método sigue dejando abiertos los componentes y carece de apoyos suficientes para manos, ojos y accesorios. Las máscaras y las comparativas permanecen privadas.
+
+## Reproducción y recuperabilidad
+
+El comparador genera paneles frontal, lateral y posterior por modelo, muestra color por vértice cuando existe y guarda huellas, orientación y el vínculo con la referencia local. El diario de Nightfall puede comprobar las huellas de salidas antes de reutilizar una revisión. La bitácora conserva descartes previos para que un archivo faltante o alterado requiera inspección.
+
+El material de trabajo puede reproducirse con los CLI `compare_identity_candidates.py`, `retopology_atlas.py`, `partition_iris_surfaces.py`, `extract_identity_patches.py --grow-patches` e `inference_triposg.py --resolution`. Las salidas experimentales quedan en carpetas nuevas. La partición ocular por CLI vincula las selecciones con el SHA-256 de su GLB fuente.
+
+Se aisló como copia experimental el volumen frontal de la mano Nightfall. Las dos componentes mayores eran volúmenes cerrados y ocupaban intervalos disjuntos en profundidad. Se conservó cada una con su geometría original. La comparación de tres vistas confirma que aislar el volumen frontal elimina la duplicación visible, pero el recorte deja dedos ocultos o truncados, y falta UV y registro de muñeca. La reparación queda como candidato diagnóstico de mano elevada.

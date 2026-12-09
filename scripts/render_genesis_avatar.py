@@ -58,6 +58,9 @@ def render_review(source, output, *, toon=False, front_z=1, audit=False):
                     poly.active_texture_coordinates = mesh.visual.uv
                     plotter.add_mesh(poly, texture=pv.numpy_to_texture(np.asarray(texture.convert("RGB"))),
                                      smooth_shading=True)
+                elif mesh.visual.kind == "vertex":
+                    poly.point_data["vertex_rgb"] = mesh.visual.vertex_colors[:, :3]
+                    plotter.add_mesh(poly, scalars="vertex_rgb", rgb=True, smooth_shading=True)
                 else:
                     factor = getattr(material, "baseColorFactor", None)
                     color = tuple(factor[:3] / 255) if factor is not None else "#c6d4df"
