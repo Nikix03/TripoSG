@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from aethryx_rendering import orthographic_camera
 
 
-def render_review(source, output, *, toon=False, front_z=1):
+def render_review(source, output, *, toon=False, front_z=1, audit=False):
     scene = trimesh.load(source, force="scene", process=False)
     bounds = np.asarray(scene.bounds)
     center = bounds.mean(axis=0)
@@ -26,8 +26,23 @@ def render_review(source, output, *, toon=False, front_z=1):
         ("Posterior", None, [0, 0, -front_z], None),
         ("Rostro", closeup + [0, .018 * height, 0], [0, 0, front_z], .134),
     )
+    if audit:
+        vertices = np.concatenate([
+            trimesh.transform_points(scene.geometry[scene.graph[node][1]].vertices, scene.graph[node][0])
+            for node in scene.graph.nodes_geometry
+        ])
+        middle = vertices[(vertices[:, 1] >= bounds[0, 1] + .40 * height)
+                          & (vertices[:, 1] <= bounds[0, 1] + .82 * height)]
+        extremities = []
+        if len(middle):
+            for sign in (-1, 1):
+                rank = middle[:, 0] * sign
+                tip = middle[rank >= np.quantile(rank, .98)].mean(axis=0)
+                extremities.append(("Extremo " + ("-X" if sign == -1 else "+X"),
+                                    tip, [0, 0, front_z], .125))
+        cameras += (("Lateral opuesto", None, [-front_z, 0, 0], None), *extremities)
     size = (430, 540)
-    board = Image.new("RGB", (2 * size[0], 2 * size[1]), "#121621")
+    board = Image.new("RGB", (2 * size[0], ((len(cameras) + 1) // 2) * size[1]), "#121621")
     for index, (label, target, direction, scale) in enumerate(cameras):
         plotter = pv.Plotter(off_screen=True, window_size=size)
         try:
@@ -89,5 +104,6 @@ if __name__ == "__main__":
     parser.add_argument("output")
     parser.add_argument("--toon", action="store_true")
     parser.add_argument("--front-z", type=int, choices=(-1, 1), default=1)
+    parser.add_argument("--audit", action="store_true", help="Add the opposite side and both lateral extremities.")
     args = parser.parse_args()
-    render_review(args.scene, args.output, toon=args.toon, front_z=args.front_z)
+    render_review(args.scene, args.output, toon=args.toon, front_z=args.front_z, audit=args.audit)

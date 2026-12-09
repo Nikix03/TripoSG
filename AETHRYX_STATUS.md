@@ -795,3 +795,9 @@ El Studio incorpora el recorrido mínimo Genesis AutoRig: selección manual de c
 - KIRIA Developer incorpora navegación de fuentes rastreadas, fragmentos documentales, diagnósticos revisables, ejecución explícita de suites permitidas y memoria local de tareas y decisiones. [Informe True Avatar](AETHRYX_TRUE_AVATAR_REPORT.md)
 - Verificación de continuidad: 4 pruebas de KIRIA Developer y 223 pruebas de la suite completa pasaron; el runner aislado devolvió código 0. Pylance no encontró diagnósticos en el módulo Developer ni en la memoria.
 - La medición actual volvió a bloquear CharacterGen: 3,61 GiB de RAM y 4.368 MiB de VRAM disponibles, inferiores a 8 GiB y 5.120 MiB. OpenVINO GenAI 2026.1 enumera CPU/GPU/NPU en el runtime local; KIRIA sigue usando CPU y falta validar inferencia del modelo en NPU. [Detalles y límites](AETHRYX_TRUE_AVATAR_REPORT.md)
+
+## True Avatar · ejecución física de CharacterGen
+
+El 8 de diciembre de 2026, Máximo rendimiento admitió y completó CharacterGen 3D en 321,32 s reutilizando las cuatro vistas sintéticas verificadas. El GLB neuronal conserva geometría, UV y albedo. Se comparó visualmente con First Life y TripoSG y se conservó la evidencia local. Los ojos, los dedos y la separación anatómica mantienen pendiente el rig y Unity. La retopología rechaza ahora las superficies texturizadas antes de dividir las costuras cuando la ruta carece de remapeo. [Evidencia, mediciones y comparación](AETHRYX_TRUE_AVATAR_REPORT.md)
+
+La regresión de geometría pasó las 5 pruebas dirigidas y la suite completa pasó 241 pruebas. Se probó también una reproyección física en una copia del atlas. La comparación visual favoreció conservar el albedo nativo.

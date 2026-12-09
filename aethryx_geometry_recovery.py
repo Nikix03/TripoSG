@@ -604,13 +604,15 @@ def optimize_geometry_copy(source_path, output_path, target_faces):
         return {"status": "rejected", "reason": "El destino ya existe; no se sobrescribió."}
     source_hash = sha256_file(source_path)
     scene = _load_scene(source_path)
-    entries = _component_entries(scene)
-    if any(not _visual_attributes_supported(entry["mesh"]) for entry in entries):
+    rendered = (scene.geometry[scene.graph[node][1]] for node in scene.graph.nodes_geometry)
+    if any(not _visual_attributes_supported(mesh) for mesh in rendered
+           if isinstance(mesh, trimesh.Trimesh) and len(mesh.faces)):
         return {
             "status": "rejected",
             "reason": "No se simplificó: esta ruta no remapea UV, materiales ni colores.",
             "source_sha256": source_hash,
         }
+    entries = _component_entries(scene)
     source_bounds = _scene_bounds(entries)
     source_faces = int(sum(len(entry["mesh"].faces) for entry in entries))
     allocations, rejection = _component_face_budgets(entries, target_faces)

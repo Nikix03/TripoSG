@@ -1,9 +1,13 @@
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 import numpy as np
 import trimesh
+from PIL import Image
+from trimesh.visual.material import PBRMaterial
+from trimesh.visual.texture import TextureVisuals
 
 from aethryx_geometry_recovery import (
     analyze_geometry,
@@ -14,6 +18,20 @@ from aethryx_geometry_recovery import (
 
 
 class GeometryRecoveryTests(unittest.TestCase):
+    def test_retopology_rejects_textured_mesh_before_splitting_uv_seams(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source, output = root / "texture.glb", root / "optimized.glb"
+            mesh = trimesh.creation.box()
+            mesh.visual = TextureVisuals(uv=np.zeros((len(mesh.vertices), 2)),
+                                         material=PBRMaterial(baseColorTexture=Image.new("RGB", (2, 2))))
+            mesh.export(source)
+            with patch("aethryx_geometry_recovery._component_entries") as split:
+                result = optimize_geometry_copy(source, output, 4)
+            self.assertEqual(result["status"], "rejected")
+            split.assert_not_called()
+            self.assertFalse(output.exists())
+
     def _save_scene(self, path, meshes):
         scene = trimesh.Scene()
         for index, (mesh, transform) in enumerate(meshes):
