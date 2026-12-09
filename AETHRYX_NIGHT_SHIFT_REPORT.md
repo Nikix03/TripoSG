@@ -50,3 +50,21 @@ La salida muestra un cambio cromático fuerte, pero el celeste y el rosa siguen 
 **Colores / materiales → Corregir color en máscara de atlas…** permite elegir un GLB, una máscara PNG de su atlas y el color objetivo. Aplica la corrección en segundo plano, comunica el resultado y guarda una variante nueva tras comprobar la geometría y las UV. La escritura final es atómica y rechaza un destino existente. Se verificó el arranque de Studio, la ejecución del worker real con una máscara ocular y la creación del GLB local.
 
 La suite final de código pasó **259 pruebas**. El ensayo físico de Studio abrió el editor y escribió una variante sobre una copia con el worker real y diálogos de selección controlados. La primera ejecución de decimación y su primer intento de exportación fueron rechazados por las comprobaciones. Tras corregir la entrada de UV por esquina y guardar las texturas sin pérdida, ambas reducciones pasaron la validación.
+
+## Segundo ciclo de geometría
+
+**Presupuesto de atlas.** Se verificaron también 70.000 y 45.000 caras con la imagen exacta del atlas, 20 componentes y cero aristas abiertas o no manifold. La IoU de silueta de 70.000 fue 0,9953–0,9975 y su error RGB común fue 4,21–4,56. A 45.000, el perfil descendió a 0,9780 de IoU y 7,68 de error RGB. Se conserva 130.000 como variante de menor riesgo para edición, 70.000 para revisión ligera y 45.000 como límite experimental. El albedo nativo completo permanece como control.
+
+**Otra mano del original.** TripoSR 256 generó 100.000 caras en 43,54 s, con pico CUDA de 2.507,5 MiB. Conservó el color, la pulsera y los dedos visibles de frente. El perfil quedó grueso y sin una separación fiel de todos los dedos. TripoSG 512 con semilla 2333 generó 438.404 caras en 211,75 s, con pico CUDA de 5.306,5 MiB. Repitió la duplicación en profundidad, con dos volúmenes cerrados principales de 209.352 y 205.402 caras. Se conservaron ambos y se aisló el frontal para revisar cada dedo. Persiste una geometría lateral ambigua, falta la UV y no se aprobó el injerto de muñeca.
+
+**Rostro sin cabello visible en la condición.** Se utilizó una máscara semántica del original revisada visualmente. TripoSG 512 produjo 699.548 caras en 56,47 s y alcanzó 5.321,7 MiB de CUDA. Mostró una nariz, labios y bordes palpebrales más diferenciados. Los rayos de auditoría sobre ambos ojos y la piel alcanzaron el mismo componente de 697.918 caras. El resultado es una superficie facial parcial con perforaciones, sin UV, y los ojos siguen conectados al rostro. TripoSR 256 produjo 82.980 caras en 25,19 s, pico de 2.507,5 MiB, y recuperó mejor el contraste de ambos iris de frente. El perfil quedó en relieve y la espalda volvió a repetir rasgos faciales. Se conservan ambos como candidatos locales de estudio. El mejor candidato completo sigue siendo la referencia CharacterGen, con geometría anatómica pendiente.
+
+**Recursos y recuperabilidad.** Se obtuvieron 11 nuevas reconstrucciones neuronales contando el control de CharacterGen. En 257 muestras externas se observaron 8.086 MiB de RAM libre como mínimo, 8.361 MiB como máximo de VRAM en uso, hasta 68,34 °C y al menos 171,90 GiB de almacenamiento libre. Las muestras cubren ventanas parciales y registran actividad global del equipo. CharacterGen mantiene además su propia telemetría por separado. Se guardaron configuración, logs, comparativas y artefactos bajo almacenamiento local ignorado. Se comprobaron nuevamente las 12 huellas de las referencias anteriores.
+
+## Continuidad
+
+1. Registrar el contorno facial observado en una segunda vista compatible con la misma pose. Usar anclas en párpados, nariz y mandíbula y puntos de reserva antes de ensayar una unión al cuerpo texturizado.
+2. Obtener una segunda observación de cada mano en la misma posición. Verificar muñeca, palma y cinco dedos en profundidad antes de preparar articulaciones o transferir UV.
+3. Reconstruir dos superficies oculares con volumen y pivotes verificados. Reutilizar los colores separados de la variante de atlas después de confirmar su posición y deformación.
+4. Seguir refinando la separación de cabello y prendas en sus límites de oclusión. Usar el CharacterGen nativo como control y las variantes de 130.000 y 70.000 para medir cambios.
+5. Mantener AutoRig y Unity sujetos a la aprobación anatómica. Genesis Final Convergence y KIRIA Developer siguen en pausa.
