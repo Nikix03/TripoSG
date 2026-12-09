@@ -1,0 +1,31 @@
+import unittest
+
+import numpy as np
+
+from scripts.extract_identity_patches import consensus, register_mask
+
+
+class IdentityPatchTests(unittest.TestCase):
+    def test_votes_require_multiple_visible_views_and_reject_conflicts(self):
+        ids = np.array([[0, 0, 1, 1, 2, 2, -1]])
+        first = np.array([[1, 1, 2, 2, 3, 3, 4]])
+        second = np.array([[1, 1, 0, 0, 3, 3, 4]])
+        third = np.array([[0, 0, 0, 0, 4, 4, 4]])
+        np.testing.assert_array_equal(consensus([ids] * 3, [first, second, third], 4), [1, 0, 0, 0])
+
+    def test_ambiguous_pixels_and_invalid_face_ids(self):
+        ids = np.array([[0, 0, 0, 0]])
+        labels = np.array([[1, 1, 2, 2]])
+        np.testing.assert_array_equal(consensus([ids] * 2, [labels] * 2, 1), [0])
+        with self.assertRaises(ValueError):
+            consensus([ids + 1], [labels], 1)
+
+    def test_registration_improves_overlap_and_preserves_discrete_labels(self):
+        labels = np.zeros((100, 100), dtype=np.uint8)
+        labels[25:75, 25:75] = 4
+        visible = np.zeros_like(labels, dtype=bool)
+        visible[27:77, 32:82] = True
+        registered, before, after, _ = register_mask(labels, visible)
+        self.assertLess(before, after)
+        self.assertEqual(after, 1.)
+        self.assertEqual(set(np.unique(registered)), {0, 4})

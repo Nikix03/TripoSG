@@ -801,3 +801,7 @@ El Studio incorpora el recorrido mínimo Genesis AutoRig: selección manual de c
 El 8 de diciembre de 2026, Máximo rendimiento admitió y completó CharacterGen 3D en 321,32 s reutilizando las cuatro vistas sintéticas verificadas. El GLB neuronal conserva geometría, UV y albedo. Se comparó visualmente con First Life y TripoSG y se conservó la evidencia local. Los ojos, los dedos y la separación anatómica mantienen pendiente el rig y Unity. La retopología rechaza ahora las superficies texturizadas antes de dividir las costuras cuando la ruta carece de remapeo. [Evidencia, mediciones y comparación](AETHRYX_TRUE_AVATAR_REPORT.md)
 
 La regresión de geometría pasó las 5 pruebas dirigidas y la suite completa pasó 241 pruebas. Se probó también una reproyección física en una copia del atlas. La comparación visual favoreció conservar el albedo nativo.
+
+## Genesis Identity Restoration
+
+La comparación verificó que la heterocromía se pierde ya en la frontal sintética y que la reconstrucción 3D agrava la pérdida de contornos en rostro y manos. Se obtuvieron parches multivista de cabello y vestuario que conservan UV y albedo. La hipótesis volumétrica de cabello no superó la revisión visual. TripoSG se conserva como comparación independiente. No hay un candidato apto para AutoRig. [Evidencia experimental y métricas](AETHRYX_IDENTITY_RESTORATION_REPORT.md)
