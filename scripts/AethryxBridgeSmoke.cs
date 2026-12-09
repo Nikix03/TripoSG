@@ -4,6 +4,165 @@ using UnityEditor;
 using UnityEngine;
 using Nikix.Aethryx;
 public static class AethryxBridgeSmoke {
+    public static void TestDirectBridgeReview()
+    {
+        try
+        {
+            int staticParts = CaptureStaticCandidate();
+            var root = AethryxImporter.Import(Environment.GetEnvironmentVariable("AETHRYX_UNITY_FIXTURE"));
+            var body = root.GetComponentsInChildren<SkinnedMeshRenderer>().Single(r => r.name == "cuerpo-base");
+            var animator = root.GetComponent<Animator>();
+            var mesh = body.sharedMesh;
+            if (animator == null || !animator.avatar.isValid || !animator.avatar.isHuman ||
+                body.bones.Length != 53 || mesh.bindposes.Length != 53 ||
+                mesh.boneWeights.Any(w => Mathf.Abs(w.weight0 + w.weight1 + w.weight2 + w.weight3 - 1) > .00001f))
+                throw new InvalidOperationException("Fixture skin or Humanoid validation failed.");
+            int visemes = Enumerable.Range(0, mesh.blendShapeCount)
+                .Count(i => mesh.GetBlendShapeName(i).StartsWith("vrc.v_", StringComparison.Ordinal));
+            var texture = body.sharedMaterial.mainTexture;
+            if (visemes != 15 || texture == null || mesh.uv.Length != mesh.vertexCount)
+                throw new InvalidOperationException("Fixture visemes, texture or UVs are missing.");
+            Capture(root, "fixture-frontal.png", new Vector3(0, .08f, -1));
+            var clipPath = AssetDatabase.FindAssets("t:AnimationClip", new[]{"Assets/AETHRYX"})
+                .Select(AssetDatabase.GUIDToAssetPath).Single();
+            var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(clipPath);
+            // Imported curves target the source skeleton by path. Sample that skeleton
+            // without Humanoid retargeting taking ownership of the same transforms.
+            var preview = UnityEngine.Object.Instantiate(root);
+            UnityEngine.Object.DestroyImmediate(root);
+            root = preview;
+            UnityEngine.Object.DestroyImmediate(root.GetComponent<Animator>());
+            body = root.GetComponentsInChildren<SkinnedMeshRenderer>().Single(r => r.name == "cuerpo-base");
+            var sourceClip = UnityEngine.Object.Instantiate(clip);
+            sourceClip.legacy = true;
+            var animation = root.AddComponent<Animation>();
+            animation.playAutomatically = false;
+            animation.AddClip(sourceClip, "Review");
+            var state = animation["Review"];
+            state.enabled = true;
+            state.weight = 1;
+            state.wrapMode = WrapMode.ClampForever;
+            var baked = new Mesh();
+            float movement = 0, sampledTime = 0;
+            var bindings = AnimationUtility.GetCurveBindings(clip);
+            if (bindings.Length == 0 || bindings.Any(binding => root.transform.Find(binding.path) == null))
+                throw new InvalidOperationException("Embedded animation bindings do not resolve in the imported skeleton.");
+            try
+            {
+                state.time = 0;
+                animation.Sample();
+                body.BakeMesh(baked);
+                var rest = baked.vertices;
+                for (int i = 1; i <= 8; i++)
+                {
+                    float time = clip.length * i / 8;
+                    state.time = time;
+                    animation.Sample();
+                    body.BakeMesh(baked);
+                    var posed = baked.vertices;
+                    float delta = rest.Select((v, j) => Vector3.Distance(v, posed[j])).Max();
+                    if (delta > movement) { movement = delta; sampledTime = time; }
+                }
+                if (movement < .0001f) throw new InvalidOperationException("Embedded clip did not deform the fixture.");
+                state.time = sampledTime;
+                animation.Sample();
+                Capture(root, "fixture-animado.png", new Vector3(-.48f, .08f, -1));
+                state.time = 0;
+                animation.Sample();
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(animation);
+                UnityEngine.Object.DestroyImmediate(sourceClip);
+            }
+            body.BakeMesh(baked);
+            var baseline = baked.vertices;
+            int shape = mesh.GetBlendShapeIndex("vrc.v_aa");
+            body.SetBlendShapeWeight(shape, 100);
+            body.BakeMesh(baked);
+            var mouth = baked.vertices;
+            float visemeDelta = baseline.Select((v, i) => Vector3.Distance(v, mouth[i])).Max();
+            if (visemeDelta < .0001f) throw new InvalidOperationException("The aa viseme did not deform the fixture.");
+            body.SetBlendShapeWeight(shape, 0);
+            UnityEngine.Object.DestroyImmediate(root);
+            UnityEngine.Object.DestroyImmediate(baked);
+
+            Debug.Log(FormattableString.Invariant($"AETHRYX_DIRECT fixtureJoints=53 visemes={visemes} morphs={mesh.blendShapeCount} texture={texture.width}x{texture.height} clipSeconds={clip.length:F3} clipDelta={movement:F6} visemeDelta={visemeDelta:F6} staticTriangles=49364 staticParts={staticParts}"));
+            EditorApplication.Exit(0);
+        }
+        catch (Exception exc) { Debug.LogException(exc); EditorApplication.Exit(1); }
+    }
+
+    static int CaptureStaticCandidate()
+    {
+        var candidate = AethryxImporter.ImportStatic(Environment.GetEnvironmentVariable("AETHRYX_UNITY_STATIC"));
+        try
+        {
+            var parts = candidate.GetComponentsInChildren<MeshRenderer>();
+            var atlas = parts.Single(part => part.name == "geometry_0");
+            var floor = parts.Single(part => part.name == "floor-extension");
+            var floorMesh = floor.GetComponent<MeshFilter>().sharedMesh;
+            if (candidate.GetComponent<Animator>() != null || atlas.sharedMaterial.mainTexture == null ||
+                floorMesh.colors.Length != floorMesh.vertexCount || floorMesh.colors.Distinct().Count() < 2 ||
+                floor.sharedMaterial.GetFloat("_UseVertexColor") != 1 ||
+                parts.Sum(part => part.GetComponent<MeshFilter>().sharedMesh.triangles.Length / 3) != 49364)
+                throw new InvalidOperationException("Static atlas, vertex colors or triangle count did not survive import.");
+            Capture(candidate, "niki-frontal.png", new Vector3(0, .08f, -1));
+            Capture(candidate, "niki-tres-cuartos.png", new Vector3(-.55f, .12f, -1));
+            Debug.Log("AETHRYX_STATIC triangles=49364 atlas=True vertexColors=True");
+            return parts.Length;
+        }
+        finally { UnityEngine.Object.DestroyImmediate(candidate); }
+    }
+
+    static void Capture(GameObject root, string name, Vector3 direction)
+    {
+        var renderers = root.GetComponentsInChildren<Renderer>();
+        var bounds = renderers[0].bounds;
+        foreach (var renderer in renderers) bounds.Encapsulate(renderer.bounds);
+        var camera = new GameObject("Review Camera").AddComponent<Camera>();
+        var light = new GameObject("Review Light").AddComponent<Light>();
+        light.type = LightType.Directional;
+        light.intensity = 1.2f;
+        light.transform.rotation = Quaternion.Euler(32, -25, 0);
+        var ambientMode = RenderSettings.ambientMode;
+        var ambientColor = RenderSettings.ambientLight;
+        camera.transform.position = bounds.center + direction.normalized * (bounds.size.magnitude + 1);
+        camera.transform.LookAt(bounds.center);
+        camera.clearFlags = CameraClearFlags.SolidColor;
+        camera.backgroundColor = new Color(.08f, .10f, .15f);
+        camera.orthographic = true;
+        camera.orthographicSize = Mathf.Max(bounds.extents.y, bounds.extents.x, bounds.extents.z) * 1.2f;
+        var target = RenderTexture.GetTemporary(900, 900, 24);
+        var previous = RenderTexture.active;
+        var image = new Texture2D(900, 900, TextureFormat.RGB24, false);
+        try
+        {
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
+            RenderSettings.ambientLight = new Color(.42f, .42f, .42f);
+            camera.targetTexture = target;
+            camera.Render();
+            RenderTexture.active = target;
+            image.ReadPixels(new Rect(0, 0, 900, 900), 0, 0);
+            var pixels = image.GetPixels32();
+            if (!pixels.Any(pixel => !pixel.Equals(pixels[0])))
+                throw new InvalidOperationException("Unity produced an empty capture.");
+            var folder = Environment.GetEnvironmentVariable("AETHRYX_UNITY_CAPTURES");
+            System.IO.File.WriteAllBytes(System.IO.Path.Combine(folder, name), image.EncodeToPNG());
+        }
+        finally
+        {
+            RenderSettings.ambientMode = ambientMode;
+            RenderSettings.ambientLight = ambientColor;
+            RenderTexture.active = previous;
+            camera.targetTexture = null;
+            RenderTexture.ReleaseTemporary(target);
+            UnityEngine.Object.DestroyImmediate(image);
+            UnityEngine.Object.DestroyImmediate(camera.gameObject);
+            UnityEngine.Object.DestroyImmediate(light.gameObject);
+        }
+    }
+
     public static void TestGeneratedAvatar()
     {
         try
