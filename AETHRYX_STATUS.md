@@ -815,3 +815,5 @@ El ensayo local de TripoSG produjo un rostro con mandíbula, labios y aro más l
 ## Genesis Night Shift
 
 La comparación regional evaluó TripoSR y TripoSG con la misma entrada, varias resoluciones y semillas. Se obtuvieron parches oculares con materiales distintos y propuestas de atlas a 170.000 y 130.000 caras. La reducción conservó la imagen de albedo y los 20 componentes de CharacterGen. Se amplió en copia la segmentación de pelo y ropa y se contrastó el volumen frontal de la mano Nightfall tras aislar su duplicado. La aceptación anatómica sigue abierta. [Informe de Night Shift](AETHRYX_NIGHT_SHIFT_REPORT.md)
+
+El control de CharacterGen con el color ocular corregido en la frontal completó 322,35 s. La transferencia de color cambió, pero siguió siendo insuficiente para una heterocromía fiable. Studio guardó una edición de atlas con el worker real. La suite actual pasó 259 pruebas.

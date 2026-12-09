@@ -1,7 +1,9 @@
-﻿"""Make a localized appearance variant from reviewed native-atlas masks."""
+"""Make a localized appearance variant from reviewed native-atlas masks."""
 from argparse import ArgumentParser
 from io import BytesIO
+import os
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 import numpy as np
 from PIL import Image
@@ -55,8 +57,15 @@ def export_variant(source, destination, masks):
             and np.array_equal(np.asarray(material.baseColorTexture),
                                np.asarray(exported.visual.material.baseColorTexture))):
         raise ValueError("Variant failed the geometry, UV, transform or image round-trip.")
-    with Path(destination).open("xb") as stream:
-        stream.write(payload)
+    destination = Path(destination)
+    stream = NamedTemporaryFile(dir=destination.parent, prefix=".atlas-", delete=False)
+    temporary = Path(stream.name)
+    try:
+        with stream:
+            stream.write(payload)
+        os.link(temporary, destination)
+    finally:
+        temporary.unlink()
     return pixels
 
 

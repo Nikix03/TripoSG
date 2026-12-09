@@ -13,7 +13,7 @@ from time import monotonic
 from uuid import uuid4
 from collections import deque
 from queue import Empty, Queue
-from tkinter import filedialog, messagebox, simpledialog, ttk
+from tkinter import colorchooser, filedialog, messagebox, simpledialog, ttk
 
 import numpy as np
 import trimesh
@@ -406,6 +406,7 @@ class AethryxStudio(tk.Tk):
 
         materials_menu = tk.Menu(self.main_menu, **menu_colors)
         materials_menu.add_command(label="Materiales y UV por componente…", command=self.manage_components)
+        materials_menu.add_command(label="Corregir color en máscara de atlas…", command=self.edit_atlas_color)
         self.main_menu.add_cascade(label="Colores / materiales", menu=materials_menu)
 
         tools_menu = tk.Menu(self.main_menu, **menu_colors)
@@ -1855,6 +1856,45 @@ class AethryxStudio(tk.Tk):
             else:
                 self.checkpoint_scene_change()
                 self._apply_hidden_component_nodes(hidden)
+
+    def edit_atlas_color(self):
+        """Write a local atlas variant while keeping the current project and source file."""
+        source = filedialog.askopenfilename(
+            parent=self, title="Elegir GLB con atlas Base Color", filetypes=[("Malla GLB", "*.glb")],
+        )
+        if not source:
+            return
+        mask_path = filedialog.askopenfilename(
+            parent=self, title="Elegir máscara de escala de grises del atlas", filetypes=[("PNG", "*.png")],
+        )
+        if not mask_path:
+            return
+        rgb, _ = colorchooser.askcolor(parent=self, title="Color de la región")
+        if rgb is None:
+            return
+        destination = filedialog.asksaveasfilename(
+            parent=self, title="Guardar una variante GLB nueva", defaultextension=".glb",
+            filetypes=[("Malla GLB", "*.glb")],
+        )
+        if not destination:
+            return
+        if Path(destination).suffix.lower() != ".glb" or Path(destination).exists():
+            messagebox.showerror("Corrección de atlas", "Elige un archivo GLB nuevo.", parent=self)
+            return
+
+        def work():
+            try:
+                from scripts.repair_identity_atlas import export_variant
+                with Image.open(mask_path) as mask:
+                    count = export_variant(source, destination, [(mask, rgb)])
+            except Exception as exc:
+                self.after(0, lambda error=str(exc): messagebox.showerror("Corrección de atlas", error, parent=self))
+                self.after(0, lambda: self.status.set("Error al corregir el atlas."))
+                return
+            self.after(0, lambda: self.status.set(f"Variante guardada · {count} texeles · {Path(destination).name}"))
+
+        self.status.set("Verificando y aplicando máscara al atlas…")
+        threading.Thread(target=work, daemon=True).start()
 
     def open_visual_comparison(self, paths=None):
         """Open two local evidence images without altering the active project."""

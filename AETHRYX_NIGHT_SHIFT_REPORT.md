@@ -38,3 +38,15 @@ El comparador genera paneles frontal, lateral y posterior por modelo, muestra co
 El material de trabajo puede reproducirse con los CLI `compare_identity_candidates.py`, `retopology_atlas.py`, `partition_iris_surfaces.py`, `extract_identity_patches.py --grow-patches` e `inference_triposg.py --resolution`. Las salidas experimentales quedan en carpetas nuevas. La partición ocular por CLI vincula las selecciones con el SHA-256 de su GLB fuente.
 
 Se aisló como copia experimental el volumen frontal de la mano Nightfall. Las dos componentes mayores eran volúmenes cerrados y ocupaban intervalos disjuntos en profundidad. Se conservó cada una con su geometría original. La comparación de tres vistas confirma que aislar el volumen frontal elimina la duplicación visible, pero el recorte deja dedos ocultos o truncados, y falta UV y registro de muñeca. La reparación queda como candidato diagnóstico de mano elevada.
+
+## Control de transmisión del color en CharacterGen
+
+Se corrigieron 254 píxeles de iris en la vista frontal de la síntesis. Se reutilizaron las otras tres vistas byte a byte, con los parámetros del control original y el perfil Máximo rendimiento. El flujo tardó **322,35 s**, con **170,72 s** en el cronómetro interno y **40,56 s** de desplegado UV Open3D. El worker alcanzó **3,73 GiB ocupados y 4,34 GiB reservados por PyTorch**, y **3,68 GiB de RAM residente**. Se guardaron el OBJ, las UV, el nuevo albedo y el GLB.
+
+La salida muestra un cambio cromático fuerte, pero el celeste y el rosa siguen sin ocupar de forma clara los lados esperados. La IoU de silueta frente al control va de 0,9990 a 0,9993. El error RGB medio en píxeles comunes llegó a 3,05 en frontal. En la variante posterior que edita solo el atlas, la silueta coincide y el error medio frontal es 0,026. Las vistas y los acercamientos sostienen que la modificación previa a 3D cambia el resultado sin resolver por sí sola la heterocromía. La variante local de albedo con parches de iris sigue siendo el artefacto preferido para revisión de color.
+
+## Edición manual en Studio
+
+**Colores / materiales → Corregir color en máscara de atlas…** permite elegir un GLB, una máscara PNG de su atlas y el color objetivo. Aplica la corrección en segundo plano, comunica el resultado y guarda una variante nueva tras comprobar la geometría y las UV. La escritura final es atómica y rechaza un destino existente. Se verificó el arranque de Studio, la ejecución del worker real con una máscara ocular y la creación del GLB local.
+
+La suite final de código pasó **259 pruebas**. El ensayo físico de Studio abrió el editor y escribió una variante sobre una copia con el worker real y diálogos de selección controlados. La primera ejecución de decimación y su primer intento de exportación fueron rechazados por las comprobaciones. Tras corregir la entrada de UV por esquina y guardar las texturas sin pérdida, ambas reducciones pasaron la validación.
