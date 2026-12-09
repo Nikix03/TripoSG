@@ -267,7 +267,7 @@ def review_views(studio, path):
     ttk.Label(window, text="Compara cada perspectiva con el original y marca las seis vistas aceptables.",
               padding=8).grid(row=0, column=0, columnspan=2, sticky="w")
     flags = [tk.BooleanVar(master=window) for _ in range(6)]
-    original_digest = tk.StringVar(master=window)
+    original_reference = None
     window.photos = []
     for index, flag in enumerate(flags):
         row, column = divmod(index, 2)
@@ -281,35 +281,43 @@ def review_views(studio, path):
         ttk.Checkbutton(view, text=f"Vista {index + 1} aceptada", variable=flag).pack()
 
     def compare():
-        editor = IdentityLockDialog(window, image, digest)
-        editor._restore(("Sintetizada", {}, {}))
+        IdentityLockDialog(window, image, digest, kind="Sintetizada")
+
+    def annotate_original():
+        if original_reference is None:
+            messagebox.showinfo(window.title(), "Selecciona primero la referencia original.", parent=window)
+            return
+        IdentityLockDialog(window, *original_reference, comparison_path=path)
 
     def original():
+        nonlocal original_reference
         source = filedialog.askopenfilename(parent=window, title="Referencia original",
                                             filetypes=[("Imágenes", "*.png *.jpg *.jpeg *.webp")])
         if source:
             try:
-                _, source_digest = reference_image(source)
+                reference, source_digest = reference_image(source)
                 if source_digest == digest:
                     raise ValueError("Selecciona la imagen original de la que proceden las vistas.")
             except (OSError, ValueError) as exc:
                 messagebox.showerror(window.title(), str(exc), parent=window)
                 return
             if studio.open_visual_comparison((source, path)):
-                original_digest.set(source_digest)
+                original_reference = reference, source_digest
                 for flag in flags:
                     flag.set(False)
 
     def accept():
-        if not original_digest.get() or not all(flag.get() for flag in flags):
+        if original_reference is None or not all(flag.get() for flag in flags):
             messagebox.showinfo(window.title(), "Selecciona el original y confirma las seis vistas.",
                                 parent=window)
             return
         queue_stage(studio, window, "instantmesh_mesh", path, digest=digest,
-                    original_sha256=original_digest.get())
+                    original_sha256=original_reference[1])
 
     ttk.Button(window, text="Comparar con original…",
                command=original).grid(row=4, column=0)
     ttk.Button(window, text="Anotar lámina…", command=compare).grid(row=4, column=1)
-    ttk.Button(window, text="Encolar reconstrucción…", command=accept).grid(row=5, column=0,
-                                                                            columnspan=2, pady=8)
+    ttk.Button(window, text="Anotar original y comparar…", command=annotate_original).grid(
+        row=5, column=0, columnspan=2, pady=4)
+    ttk.Button(window, text="Encolar reconstrucción…", command=accept).grid(
+        row=6, column=0, columnspan=2, pady=8)

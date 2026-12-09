@@ -1,18 +1,33 @@
 from pathlib import Path
 import sys
+from subprocess import CompletedProcess
 import tempfile
 from threading import Event
 import unittest
+from unittest.mock import patch
 
 from PIL import Image
 import trimesh
 
 from aethryx_adaptive import HardwareSnapshot, RESOURCE_PRESETS
 from aethryx_geometry_recovery import review_boundary_groups, sha256_file
-from aethryx_orchestra import MODES, admission, job_parameters, run_stage, select_engine
+from aethryx_orchestra import MODES, admission, job_parameters, missing_dependencies, run_stage, select_engine
 
 
 class OrchestraTests(unittest.TestCase):
+    @patch("aethryx_orchestra.subprocess.run")
+    def test_native_import_failure_blocks_an_otherwise_discoverable_runtime(self, run):
+        run.side_effect = [CompletedProcess([], 0, stdout="[]"), CompletedProcess([], 1)]
+        runtime = {"python": "mesh-python.exe", "overlay": "mesh-overlay",
+                   "modules": ("torch", "nvdiffrast", "xatlas"), "native_probe": True}
+        self.assertEqual(missing_dependencies(runtime), [
+            "carga nativa de nvdiffrast/xatlas en el runtime configurado",
+        ])
+        native = run.call_args
+        self.assertEqual(native.args[0][0], runtime["python"])
+        self.assertIn("import nvdiffrast.torch; import xatlas", native.args[0][-1])
+        self.assertEqual(native.kwargs["env"]["PYTHONPATH"], runtime["overlay"])
+
     def test_gaming_uses_real_capacity_and_budget(self):
         hardware = HardwareSnapshot(32, 12227 / 1024, 8, "GPU", 100, ram_available_gib=24,
                                     nvidia_adapters=({"vram_total_mib": 12227, "vram_free_mib": 10000,

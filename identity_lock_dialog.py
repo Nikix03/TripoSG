@@ -20,12 +20,13 @@ PALETTE = {"background": (0, 0, 0), "Región": (255, 255, 255)}
 
 
 class IdentityLockDialog(tk.Toplevel):
-    def __init__(self, parent, image, digest):
+    def __init__(self, parent, image, digest, *, kind="Original", comparison_path=None):
         super().__init__(parent)
         self.title("Identidad de referencia")
         self.image, self.digest = image, digest
         self.points, self.masks = {}, {}
-        self.kind = tk.StringVar(value="Original")
+        self.kind = tk.StringVar(value=kind)
+        self.comparison_path = comparison_path
         self.region = tk.StringVar(value=REGIONS[0])
         self.point = tk.StringVar()
         self.history = []
@@ -152,7 +153,8 @@ class IdentityLockDialog(tk.Toplevel):
         if self.kind.get() != "Original":
             messagebox.showinfo(self.title(), "Abre el original como base de comparación.", parent=self)
             return
-        path = filedialog.askopenfilename(parent=self, title="Imagen de la vista", filetypes=IMAGE_FILES)
+        path = self.comparison_path or filedialog.askopenfilename(
+            parent=self, title="Imagen de la vista", filetypes=IMAGE_FILES)
         if not path:
             return
         annotations = filedialog.askopenfilename(parent=self, title="Anotaciones de la vista",
