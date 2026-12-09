@@ -1009,3 +1009,31 @@ El trabajo partió de `9ed63f0`. NVIDIA reportó 12.227 MiB físicos, 10.432 MiB
 **Poiyomi.** Se usó Poiyomi Toon gratuito 10.0.32 y ThryEditor 2.74.4 de su índice oficial con verificación SHA-256. El conversor genera un prefab y materiales separados. Se verificaron 13 materiales en Editor y al reabrir, con 12 BaseColor, 12 normales y una emisión, además de piezas de cabello, ropa y texturas de ojos. El registro y la captura están en `user_images/genesis-ascension`. Los paquetes se conservaron localmente. [Distribución oficial de Poiyomi](https://www.poiyomi.com/10.0/download)
 
 La prueba de alfa reveló que el preset Standard opaco restablecía la cola del fixture al guardar. El fixture con presets Standard explícitos validó conversión cutout y transparente, y otro proceso de Unity confirmó su persistencia. Las máscaras dedicadas que no estén presentes en el material fuente requieren validación independiente. El ensayo de menú volvió a producir 36 → 21 renderers con el prefab de origen intacto.
+
+## Genesis Ascension X2
+
+El proyecto preparado se leyó como origen. Se copiaron Assets, Packages y ProjectSettings a un proyecto temporal con Unity 2022.3.22f1. La compilación base terminó con salida 0. Av3Emulator emitió avisos al resolver controladores predeterminados del SDK, por lo que su comportamiento en emulación sigue pendiente. Los datos privados de la sesión están bajo `user_images/genesis-ascension-x2`.
+
+| Paquete | Versión resuelta |
+| --- | --- |
+| VRChat Base y Avatars | 3.10.6 |
+| Poiyomi Toon / ThryEditor | 10.0.32 / 2.74.4 |
+| VRCFury | 1.1539.0 |
+| Modular Avatar / NDMF | 1.19.4 / 1.15.1 |
+| AAO Avatar Optimizer | 1.9.25 |
+| Gesture Manager / Av3Emulator | 3.9.9 / 3.5.2 |
+| Avatars 3.0 Manager / AudioLink / EasyQuestSwitch | 2.1.2 / 3.1.2 / 1.4.0 |
+
+**Optimización física.** AAO Trace and Optimize con valores predeterminados conservó los 36 renderers y eliminó ocho expresiones del fixture. Esa salida se rechazó. La variante selectiva usa la API pública AAO Merge Skinned Mesh mediante NDMF y excluye las mallas con morphs, los ojos y las piezas controladas por toggles.
+
+| Variante | Triángulos | Renderers | Ranuras | Texturas SDK (MB) | Huesos | PhysBones | Visemas / morphs | SDK PC |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Original | 69.702 | 36 | 36 | 133,7503 | 53 | 0 | 15 / 23 | Very Poor |
+| Ascension | 69.702 | 21 | 21 | 133,7503 | 53 | 0 | 15 / 23 | Very Poor |
+| AAO selectivo | 69.702 | 18 | 21 | 133,7503 | 53 | 0 | 15 / 23 | Very Poor |
+
+El SDK 3.10.6 marcó SkinnedMeshCount como causa de Very Poor en PC para Ascension y AAO. MaterialCount dejó de aparecer como causa en PC; en móvil siguen PolyCount, SkinnedMeshCount, MaterialCount y TextureMegabytes. Las texturas y las articulaciones se preservaron en este ensayo. Las capturas `fixture-original.png` y `fixture-aao.png` se generaron con una cámara de Unity. No se ejecutó una publicación.
+
+**VRChat — Niki Edition.** El menú Unity genera un prefab de autoría sobre una copia del Humanoid. Reutiliza el descriptor si ya existe, configura Eye Look y LipSync en un descriptor nuevo, convierte materiales con Poiyomi cuando está presente y prepara grupos compatibles para AAO. VRCFury establece los toggles de ropa y accesorios mediante su API pública. El preprocesado local SDK generó FX, Expressions Menu y Expression Parameters, y retuvo los 15 visemas y 23 morphs. El perfil estándar de AETHRYX queda disponible. En este fixture las prendas ya usan el esqueleto común, por lo que no se añadió otra fusión de armadura. Los PhysBones y la emulación interactiva requieren sus propias comprobaciones. El visor de Creator Companion en Studio muestra las versiones instaladas de los paquetes opcionales.
+
+**Metamorphosis.** PAniC-3D documenta Docker con GPU y un paquete conjunto externo; la licencia de sus pesos no quedó verificada y su base EG3D tiene términos propios. HaMeR publica el código bajo MIT, pero su demo requiere acceso a MANO, que tiene una licencia no comercial separada. StdGEN publica código y ficha de pesos Apache-2.0, ofrece offload para la etapa multivista y su repositorio de pesos ocupa 22,1 GB. El entorno de referencia usa Python 3.9, Torch 2.1/CUDA 11.8 y extensiones compiladas; la GPU local tiene capacidad 12.0 y requiere adaptar y verificar ese entorno antes de inferencia. Se priorizó una auditoría sin descargar pesos: el torso experimental conserva su atlas, pero los donantes de rostro y mano de Nightfall carecen de UV; los parches oculares conservados tienen atlas y siguen siendo superficies. Sin correspondencias 3D independientes, esos activos siguen separados. [PAniC-3D](https://github.com/ShuhongChen/panic3d-anime-reconstruction) · [EG3D](https://github.com/NVlabs/eg3d/blob/main/LICENSE.txt) · [StdGEN](https://github.com/hyz317/StdGEN) · [Pesos StdGEN](https://huggingface.co/hyz317/StdGEN/tree/main) · [HaMeR](https://github.com/geopavlakos/hamer) · [MANO](https://mano.is.tue.mpg.de/license.html)

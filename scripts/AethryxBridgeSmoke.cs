@@ -7,6 +7,103 @@ using UnityEngine.Animations;
 using UnityEngine.Playables;
 using Nikix.Aethryx;
 public static class AethryxBridgeSmoke {
+    public static void TestAscensionX2()
+    {
+        try
+        {
+            var source = AethryxImporter.Import(Environment.GetEnvironmentVariable("AETHRYX_UNITY_FIXTURE"));
+            var edition = AethryxNikiEdition.PreparePrefab(source);
+            var authoring = edition.GetComponentsInChildren<MonoBehaviour>(true).Where(c => c != null).ToArray();
+            int toggles = authoring.Count(c => c.GetType().FullName == "VF.Model.VRCFury");
+            if (toggles != 2 || !authoring.Any(c => c.GetType().FullName ==
+                "Anatawa12.AvatarOptimizer.MergeSkinnedMesh"))
+                throw new InvalidOperationException("Niki Edition authoring components are incomplete.");
+            Debug.Log("AETHRYX_X2_PROFILE toggles=" + toggles + " prefab=" + AssetDatabase.GetAssetPath(edition));
+            AethryxVrchat.Configure(source);
+            Capture(source, "fixture-original.png", new Vector3(-.45f, .08f, -1));
+            ReportX2("Original", source);
+            var ascension = UnityEngine.Object.Instantiate(source);
+            AethryxHairCombine.Consolidate(ascension, true);
+            ReportX2("Ascension", ascension);
+            UnityEngine.Object.DestroyImmediate(ascension);
+            var expected = FacialShapes(source);
+            var optimized = AethryxNikiEdition.ProcessOptimizerPreview(source);
+            ReportX2("AAO", optimized);
+            if (!expected.SetEquals(FacialShapes(optimized)))
+                throw new InvalidOperationException("AAO changed the fixture's facial shapes.");
+            if (source.GetComponentsInChildren<SkinnedMeshRenderer>().Length != 36)
+                throw new InvalidOperationException("The editable source was altered.");
+            UnityEngine.Object.DestroyImmediate(source);
+            Capture(optimized, "fixture-aao.png", new Vector3(-.45f, .08f, -1));
+            UnityEngine.Object.DestroyImmediate(optimized);
+            TestNikiEditionBuild(edition);
+            EditorApplication.Exit(0);
+        }
+        catch (Exception exc) { Debug.LogException(exc); EditorApplication.Exit(1); }
+    }
+
+    static void TestNikiEditionBuild(GameObject edition)
+    {
+        var copy = UnityEngine.Object.Instantiate(edition);
+        try
+        {
+            var api = AppDomain.CurrentDomain.GetAssemblies()
+                .Select(assembly => assembly.GetType("VRC.SDKBase.Editor.BuildPipeline.VRCBuildPipelineCallbacks"))
+                .FirstOrDefault(type => type != null);
+            var preprocess = api?.GetMethod("OnPreprocessAvatar", new[] { typeof(GameObject) });
+            if (preprocess == null || !true.Equals(preprocess.Invoke(null, new object[] { copy })))
+                throw new InvalidOperationException("The SDK's offline preprocess rejected Niki Edition.");
+            var descriptor = copy.GetComponents<MonoBehaviour>().Single(c => c != null &&
+                c.GetType().FullName == "VRC.SDK3.Avatars.Components.VRCAvatarDescriptor");
+            using (var data = new SerializedObject(descriptor))
+            {
+                var menu = data.FindProperty("expressionsMenu").objectReferenceValue;
+                var parameters = data.FindProperty("expressionParameters").objectReferenceValue;
+                var layers = data.FindProperty("baseAnimationLayers");
+                var controllers = Enumerable.Range(0, layers.arraySize)
+                    .Select(i => layers.GetArrayElementAtIndex(i).FindPropertyRelative("animatorController").objectReferenceValue)
+                    .OfType<RuntimeAnimatorController>().ToArray();
+                if (menu == null || parameters == null ||
+                    !controllers.Any(controller => controller.animationClips.Any(clip => clip != null &&
+                        AnimationUtility.GetCurveBindings(clip).Any(binding => binding.propertyName == "m_IsActive"))))
+                    throw new InvalidOperationException("The offline preprocess did not produce the expected FX toggle assets.");
+            }
+            var shapes = FacialShapes(copy);
+            if (shapes.Count != 23 || shapes.Count(name => name.StartsWith("vrc.v_", StringComparison.Ordinal)) != 15)
+                throw new InvalidOperationException("The processed Niki Edition lost facial expressions.");
+            Debug.Log("AETHRYX_X2_BUILD fx=True menu=True parameters=True visemes=15 morphs=23");
+        }
+        finally { UnityEngine.Object.DestroyImmediate(copy); }
+    }
+
+    static System.Collections.Generic.HashSet<string> FacialShapes(GameObject root) =>
+        root.GetComponentsInChildren<SkinnedMeshRenderer>()
+            .Where(renderer => renderer.sharedMesh != null)
+            .SelectMany(renderer => Enumerable.Range(0, renderer.sharedMesh.blendShapeCount)
+                .Select(renderer.sharedMesh.GetBlendShapeName)).ToHashSet();
+
+    static void ReportX2(string variant, GameObject root)
+    {
+        var api = AppDomain.CurrentDomain.GetAssemblies()
+            .Select(assembly => assembly.GetType("VRC.SDKBase.Validation.Performance.AvatarPerformance"))
+            .First(type => type != null);
+        var calculate = api.GetMethods().First(m => m.Name == "CalculatePerformanceStats" &&
+            m.GetParameters().Length == 4);
+        var statsType = calculate.GetParameters()[2].ParameterType;
+        var stats = Activator.CreateInstance(statsType, new object[] { false });
+        calculate.Invoke(null, new[] { (object)root.name, root, stats, false });
+        object Read(object instance, string name) => instance == null ? null :
+            (instance.GetType().GetField(name)?.GetValue(instance) ??
+             instance.GetType().GetProperty(name)?.GetValue(instance));
+        var shapes = FacialShapes(root);
+        int visemes = shapes.Count(name => name.StartsWith("vrc.v_", StringComparison.Ordinal));
+        Debug.Log($"AETHRYX_X2_STATS variant={variant} triangles={Read(stats, "polyCount")} " +
+            $"skinned={Read(stats, "skinnedMeshCount")} materials={Read(stats, "materialCount")} " +
+            $"textureMB={Read(stats, "textureMegabytes")} bones={Read(stats, "boneCount")} " +
+            $"physbones={Read(Read(stats, "physBone"), "componentCount")} visemes={visemes} " +
+            $"morphs={shapes.Count} {AethryxVrchat.ReportPerformance(root)}");
+    }
+
     public static void TestAscensionExport()
     {
         try

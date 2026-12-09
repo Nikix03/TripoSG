@@ -14,6 +14,14 @@ from aethryx_geometry_recovery import sha256_file
 from aethryx_runtime import find_script, find_unity_package
 
 
+NIKI_EDITION_PACKAGES = (
+    "com.poiyomi.toon", "com.poiyomi.thryeditor", "com.vrcfury.vrcfury",
+    "nadena.dev.modular-avatar", "nadena.dev.ndmf", "com.anatawa12.avatar-optimizer",
+    "vrchat.blackstartx.gesture-manager", "lyuma.av3emulator", "dev.vrlabs.av3manager",
+    "com.llealloo.audiolink", "vrchat.jordo.easyquestswitch",
+)
+
+
 def unity_editors():
     installs = {}
     for variable in ("ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"):
@@ -36,7 +44,7 @@ def inspect_creator_companion_project(project):
     if version is None or not isinstance(vpm.get("dependencies"), dict):
         raise ValueError("Los manifiestos del proyecto están incompletos.")
     resolved = {}
-    for name in expected:
+    for name in (*expected, *NIKI_EDITION_PACKAGES):
         manifest = root / "Packages" / name / "package.json"
         if manifest.is_file():
             package = json.loads(manifest.read_text(encoding="utf-8-sig"))
@@ -52,7 +60,8 @@ def inspect_creator_companion_project(project):
         warnings.append("Faltan paquetes locales del SDK. Resuélvelos en Creator Companion.")
     elif resolved[expected[0]] != resolved[expected[1]]:
         warnings.append("Las versiones instaladas de Base y Avatars difieren.")
-    return {"unity": version[1], "sdk": resolved, "warnings": warnings}
+    return {"unity": version[1], "sdk": {name: resolved[name] for name in expected if name in resolved},
+            "community": {name: resolved.get(name) for name in NIKI_EDITION_PACKAGES}, "warnings": warnings}
 
 
 def unity_license_diagnosis(log):

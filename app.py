@@ -1233,6 +1233,7 @@ class AethryxStudio(tk.Tk):
             messagebox.showerror("Creator Companion", str(exc), parent=self)
             return
         details = [f"Unity {result['unity']}", *(f"{name} {version}" for name, version in result["sdk"].items())]
+        details.extend(f"{name} · {version or 'opcional, ausente'}" for name, version in result["community"].items())
         show = messagebox.showwarning if result["warnings"] else messagebox.showinfo
         show("Creator Companion", "\n".join((*details, *result["warnings"])), parent=self)
 

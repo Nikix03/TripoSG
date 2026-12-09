@@ -21,9 +21,6 @@ namespace Nikix.Aethryx
 
         public static GameObject ConvertCopy(GameObject source)
         {
-            var shader = Shader.Find(".poiyomi/Poiyomi Toon");
-            if (shader == null || ShaderUtil.ShaderHasError(shader))
-                throw new InvalidOperationException("Instala Poiyomi Toon y comprueba que el shader compile.");
             if (!AssetDatabase.IsValidFolder("Assets/AETHRYX")) AssetDatabase.CreateFolder("Assets", "AETHRYX");
             var folder = AssetDatabase.GenerateUniqueAssetPath("Assets/AETHRYX/Poiyomi");
             AssetDatabase.CreateFolder("Assets/AETHRYX", Path.GetFileName(folder));
@@ -31,19 +28,7 @@ namespace Nikix.Aethryx
             copy.name = source.name + " Poiyomi";
             try
             {
-                var converted = new Dictionary<Material, Material>();
-                foreach (var renderer in copy.GetComponentsInChildren<Renderer>(true))
-                    renderer.sharedMaterials = renderer.sharedMaterials.Select(previous =>
-                    {
-                        if (previous == null) return null;
-                        if (converted.TryGetValue(previous, out var existing)) return existing;
-                        var material = new Material(shader) { name = previous.name + " Poiyomi" };
-                        AssetDatabase.CreateAsset(material, $"{folder}/material-{converted.Count}.mat");
-                        CopyProperties(previous, material);
-                        EditorUtility.SetDirty(material);
-                        converted.Add(previous, material);
-                        return material;
-                    }).ToArray();
+                ConvertMaterials(copy, folder);
                 PrefabUtility.SaveAsPrefabAsset(copy, folder + "/GenesisPoiyomi.prefab");
                 AssetDatabase.SaveAssets();
                 Undo.RegisterCreatedObjectUndo(copy, "Crear copia Poiyomi");
@@ -55,6 +40,28 @@ namespace Nikix.Aethryx
                 AssetDatabase.DeleteAsset(folder);
                 throw;
             }
+        }
+
+        internal static void ConvertMaterials(GameObject copy, string folder)
+        {
+            var shader = Shader.Find(".poiyomi/Poiyomi Toon");
+            if (shader == null || ShaderUtil.ShaderHasError(shader))
+                throw new InvalidOperationException("Instala Poiyomi Toon y comprueba que el shader compile.");
+            var converted = new Dictionary<Material, Material>();
+            foreach (var renderer in copy.GetComponentsInChildren<Renderer>(true))
+                renderer.sharedMaterials = renderer.sharedMaterials.Select(previous =>
+                {
+                    if (previous == null) return null;
+                    if (converted.TryGetValue(previous, out var existing)) return existing;
+                    bool alreadyPoiyomi = previous.shader == shader;
+                    var material = new Material(shader) { name = previous.name + " Poiyomi" };
+                    AssetDatabase.CreateAsset(material, $"{folder}/material-{converted.Count}.mat");
+                    if (alreadyPoiyomi) material.CopyPropertiesFromMaterial(previous);
+                    else CopyProperties(previous, material);
+                    EditorUtility.SetDirty(material);
+                    converted.Add(previous, material);
+                    return material;
+                }).ToArray();
         }
 
         static void CopyProperties(Material source, Material material)
