@@ -75,6 +75,17 @@ def named_reference_views(paths):
     return result
 
 
+def isnet_input(image):
+    width, height = image.size
+    scale = 1024 / max(width, height)
+    w, h = max(1, round(width * scale)), max(1, round(height * scale))
+    x, y = (1024 - w) // 2, (1024 - h) // 2
+    padded = np.zeros((1024, 1024, 3), dtype=np.float32)
+    rgb = np.asarray(image.convert("RGB"))
+    padded[y:y+h, x:x+w] = cv2.resize(rgb, (w, h)).astype(np.float32) / 255.
+    return np.ascontiguousarray(padded.transpose(2, 0, 1)[None]), (x, y, w, h)
+
+
 class AnimeSilhouette:
     """ISNet character foreground model using its native letterboxed RGB input."""
 
@@ -107,14 +118,7 @@ class AnimeSilhouette:
             raise ValueError("ISNet requiere una entrada float32 con forma [N,3,1024,1024].")
 
     def predict(self, image):
-        width, height = image.size
-        scale = 1024 / max(width, height)
-        w, h = max(1, round(width * scale)), max(1, round(height * scale))
-        x, y = (1024 - w) // 2, (1024 - h) // 2
-        padded = np.zeros((1024, 1024, 3), dtype=np.float32)
-        rgb = np.asarray(image.convert("RGB"))
-        padded[y:y+h, x:x+w] = cv2.resize(rgb, (w, h)).astype(np.float32) / 255.
-        tensor = np.ascontiguousarray(padded.transpose(2, 0, 1)[None])
+        tensor, (x, y, w, h) = isnet_input(image)
         def run_session(data):
             (scores,) = self.session.run(None, {self.input.name: data})
             return scores

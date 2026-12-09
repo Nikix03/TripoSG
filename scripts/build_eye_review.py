@@ -58,6 +58,25 @@ def build_eye_review(placements):
     return scene
 
 
+def pose_auxiliary_eyes(scene, horizontal, vertical, convergence):
+    """Rotate verified auxiliary eye nodes around their existing local centers."""
+    values = np.asarray((horizontal, vertical, convergence), dtype=float)
+    if not np.isfinite(values).all() or abs(horizontal) > 30 or abs(vertical) > 25 or not 0 <= convergence <= 12:
+        raise ValueError("La mirada admite ±30° horizontal, ±25° vertical y 0–12° de convergencia.")
+    if any(name not in scene.graph.nodes_geometry for name in EYES):
+        raise ValueError("Se requieren ambos globos auxiliares.")
+    posed = scene.copy()
+    for name, direction in zip(EYES, (-1, 1)):
+        matrix, geometry = scene.graph[name]
+        if not scene.geometry[geometry].metadata.get("aethryx_auxiliary"):
+            raise ValueError("La escena debe identificar los globos oculares auxiliares.")
+        yaw, pitch = np.deg2rad((horizontal + direction * convergence, -vertical))
+        turn = trimesh.transformations.rotation_matrix(yaw, (0, 1, 0))
+        tilt = trimesh.transformations.rotation_matrix(pitch, (1, 0, 0))
+        posed.graph.update(frame_to=name, matrix=matrix @ turn @ tilt, geometry=geometry)
+    return posed
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("placements", type=Path, help="Local JSON keyed by ojo-izquierdo and ojo-derecho.")

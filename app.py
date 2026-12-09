@@ -48,6 +48,9 @@ from jobs_dialog import JobsDialog
 from identity_lock_dialog import open_identity_lock
 from aethryx_orchestra import STAGES, admission, inspect_stage, missing_dependencies, run_stage
 from orchestra_dialog import open_orchestra
+from eye_review_dialog import open_eye_review
+from aethryx_analytics import open_analytics
+from uv_review_dialog import open_uv_review
 from studio_project import (
     validate_settings, validate_glb, validate_finite_json, save_project, load_project, newer_recovery, recovery_path,
     unsaved_recovery_directory, unsaved_recovery_path,
@@ -290,6 +293,7 @@ class AethryxStudio(tk.Tk):
         file_menu.add_command(label="Recuperar generación TripoSG…", command=self.recover_generation)
         file_menu.add_command(label="Cola de componentes…", command=self.open_component_jobs)
         file_menu.add_command(label="Neural Orchestra…", command=lambda: open_orchestra(self))
+        file_menu.add_command(label="Estadísticas locales de trabajos…", command=lambda: open_analytics(self))
         file_menu.add_command(label="Preparar exportación con Blender…", command=self.queue_blender_export)
         file_menu.add_command(label="Crear avatar desde imagen…", command=self.create_avatar_from_image)
         file_menu.add_command(label="GENERAR AVATAR PARA UNITY", command=self.generate_avatar_unity)
@@ -397,6 +401,7 @@ class AethryxStudio(tk.Tk):
         scene_menu.add_command(label="Mostrar todos los objetos", command=self.show_all_objects)
         scene_menu.add_command(label="Scene graph del avatar...", command=self.show_avatar_scene_graph)
         scene_menu.add_command(label="Administrador de componentes…", command=self.manage_components)
+        scene_menu.add_command(label="Mirada de ojos auxiliares…", command=lambda: open_eye_review(self))
         scene_menu.add_command(
             label="Exportar componentes 3D desconectados...",
             command=self.export_disconnected_components,
@@ -406,6 +411,7 @@ class AethryxStudio(tk.Tk):
 
         materials_menu = tk.Menu(self.main_menu, **menu_colors)
         materials_menu.add_command(label="Materiales y UV por componente…", command=self.manage_components)
+        materials_menu.add_command(label="Inspector de UV…", command=lambda: open_uv_review(self))
         materials_menu.add_command(label="Corregir color en máscara de atlas…", command=self.edit_atlas_color)
         materials_menu.add_command(label="Reducir triángulos con atlas…", command=self.reduce_atlas_faces)
         self.main_menu.add_cascade(label="Colores / materiales", menu=materials_menu)

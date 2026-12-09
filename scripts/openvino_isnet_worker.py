@@ -75,9 +75,15 @@ def main():
     except RuntimeError:
         report["loaded_from_cache"] = None
     if benchmark:
-        start = perf_counter()
-        compiled([tensor])
-        report["repeat_seconds"] = perf_counter() - start
+        timings = []
+        for _ in range(10):
+            start = perf_counter()
+            warm_scores = compiled([tensor])[compiled.output(0)]
+            timings.append(perf_counter() - start)
+        if not np.allclose(scores, warm_scores, rtol=0, atol=1e-6):
+            raise ValueError("NPU repeat output differs from the first result")
+        report["repeat_seconds"] = timings[0]
+        report["warm_seconds"] = timings
     print(json.dumps(report))
 
 

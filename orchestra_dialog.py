@@ -38,10 +38,13 @@ def open_orchestra(studio):
     selection = tk.StringVar(value=MODES[0])
     ttk.Combobox(frame, values=MODES + tuple(stages_by_label), textvariable=selection, state="readonly",
                  width=33).pack(anchor="w", pady=8)
+    explanation = tk.StringVar(master=dialog)
+    ttk.Label(frame, textvariable=explanation, wraplength=675).pack(anchor="w", pady=(0, 6))
 
     def register():
         choice = stages_by_label.get(selection.get(), selection.get())
         if choice in MODES:
+            requested = choice
             availability = {
                 **installed, "triposg": bool(runtime),
                 "triposr": bool(runtime and all(Path(studio.triposr_options.get(key) or "_").exists()
@@ -59,6 +62,15 @@ def open_orchestra(studio):
                 if policy.budget_gib < 7:
                     availability["triposg"] = False
             choice = select_engine(choice, availability)
+            reasons = {
+                MODES[0]: "Prioridad según runtime y perfil de recursos.",
+                MODES[1]: "Prioriza las seis vistas revisables y el atlas de InstantMesh.",
+                MODES[2]: "Prioriza TripoSR por la latencia observada en los controles.",
+                MODES[3]: "Prioriza una etapa de síntesis con revisión antes del 3D.",
+                MODES[4]: "Prioriza forma localizada con un recorte alfa revisado.",
+            }
+            engine_label = STAGES[choice][0] if choice in STAGES else choice or "sin candidato disponible"
+            explanation.set(f"{requested} · {engine_label}. {reasons[requested]} Regla experimental.")
         if choice == "charactergen":
             dialog.destroy()
             studio._queue_character_gen(queue_only=True)

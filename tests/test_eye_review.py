@@ -5,7 +5,7 @@ import numpy as np
 import trimesh
 
 from aethryx_modular import EYES
-from scripts.build_eye_review import build_eye_review
+from scripts.build_eye_review import build_eye_review, pose_auxiliary_eyes
 
 
 class EyeReviewTests(unittest.TestCase):
@@ -28,6 +28,15 @@ class EyeReviewTests(unittest.TestCase):
             self.assertEqual(eye.visual.material.name, name)
             textures.append(np.asarray(eye.visual.material.baseColorTexture))
         self.assertFalse(np.array_equal(*textures))
+
+        posed = pose_auxiliary_eyes(scene, 12, 7, 5)
+        for name in EYES:
+            neutral, _ = scene.graph[name]
+            rotated, _ = posed.graph[name]
+            np.testing.assert_array_equal(neutral[:3, 3], rotated[:3, 3])
+            np.testing.assert_allclose(rotated[:3, :3].T @ rotated[:3, :3], np.eye(3), atol=1e-12)
+            self.assertFalse(np.allclose(rotated[:3, 2], neutral[:3, 2]))
+        self.assertFalse(np.allclose(posed.graph[EYES[0]][0][:3, 2], posed.graph[EYES[1]][0][:3, 2]))
 
         placements[EYES[0]]["center"] = placements[EYES[1]]["center"]
         with self.assertRaises(ValueError):

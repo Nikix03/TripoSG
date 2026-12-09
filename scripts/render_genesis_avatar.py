@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from aethryx_rendering import orthographic_camera
 
 
-def render_review(source, output, *, toon=False, front_z=1, audit=False):
+def render_review(source, output, *, toon=False, front_z=1, audit=False, quarter=False):
     scene = trimesh.load(source, force="scene", process=False)
     bounds = np.asarray(scene.bounds)
     center = bounds.mean(axis=0)
@@ -26,6 +26,9 @@ def render_review(source, output, *, toon=False, front_z=1, audit=False):
         ("Posterior", None, [0, 0, -front_z], None),
         ("Rostro", closeup + [0, .018 * height, 0], [0, 0, front_z], .134),
     )
+    if quarter:
+        cameras += (("Tres cuartos izquierdo", None, [front_z, 0, front_z], None),
+                    ("Tres cuartos derecho", None, [-front_z, 0, front_z], None))
     if audit:
         vertices = np.concatenate([
             trimesh.transform_points(scene.geometry[scene.graph[node][1]].vertices, scene.graph[node][0])
@@ -108,5 +111,7 @@ if __name__ == "__main__":
     parser.add_argument("--toon", action="store_true")
     parser.add_argument("--front-z", type=int, choices=(-1, 1), default=1)
     parser.add_argument("--audit", action="store_true", help="Add the opposite side and both lateral extremities.")
+    parser.add_argument("--quarter", action="store_true", help="Add both three-quarter views.")
     args = parser.parse_args()
-    render_review(args.scene, args.output, toon=args.toon, front_z=args.front_z, audit=args.audit)
+    render_review(args.scene, args.output, toon=args.toon, front_z=args.front_z, audit=args.audit,
+                  quarter=args.quarter)

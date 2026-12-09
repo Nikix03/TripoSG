@@ -46,13 +46,21 @@ def inspect_stage(stage, generation_python):
         return None, [f"Falta external/{base_name} en los recursos locales."]
     source, weights = base / "source", base / "weights"
     python = os.environ.get(f"AETHRYX_{stage.upper()}_PYTHON")
-    if not python and stage == "instantmesh_mesh":
-        python = find_resource("external/charactergen-experiment/runtime/Scripts/python.exe")
     if not python:
         local_python = base / "runtime" / "Scripts" / "python.exe"
         if local_python.is_file():
             python = local_python
-    python = python or generation_python
+    if not python and stage == "instantmesh_mesh":
+        relative = Path("external/charactergen-experiment/runtime/Scripts/python.exe")
+        python = find_resource(relative)
+        if not python and generation_python:
+            worker = Path(generation_python).resolve()
+            if worker.parent.name.casefold() == "scripts" and len(worker.parents) >= 3:
+                candidate = worker.parents[2] / relative
+                if candidate.is_file():
+                    python = candidate
+    if stage != "instantmesh_mesh":
+        python = python or generation_python
     runner = find_script("scripts/inference_instantmesh.py" if instant else "scripts/inference_hunyuan_shape.py")
     if stage == "instantmesh_views":
         required = (source / "zero123plus/pipeline.py", weights / "zero123/model_index.json",
@@ -83,17 +91,26 @@ def inspect_stage(stage, generation_python):
     overlay = base / "overlay"
     return {"python": str(python), "runner": str(runner), "source": str(source),
             "weights": str(weights), "overlay": str(overlay) if overlay.is_dir() else "",
-            "modules": modules}, []
+            "modules": modules, "native_probe": stage == "instantmesh_mesh"}, []
 
 
 def missing_dependencies(runtime):
-    env = {**os.environ, "PYTHONPATH": runtime["overlay"]}
+    env = {**os.environ, "PYTHONPATH": runtime["overlay"], "PYTHONUTF8": "1"}
     code = ("import importlib.util as u, json, sys;"
             "print(json.dumps([m for m in sys.argv[1:] if u.find_spec(m) is None]))")
     probe = subprocess.run([runtime["python"], "-c", code, *runtime["modules"]],
                            env=env, capture_output=True, text=True, timeout=15, check=True,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    return json.loads(probe.stdout)
+    missing = json.loads(probe.stdout)
+    if not missing and runtime.get("native_probe"):
+        native = subprocess.run(
+            [runtime["python"], "-c", "import torch; import nvdiffrast.torch; import xatlas"],
+            env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        if native.returncode:
+            missing.append("carga nativa de nvdiffrast/xatlas en el runtime configurado")
+    return missing
 
 
 def admission(stage, policy, hardware, available_disk):
@@ -158,7 +175,7 @@ def run_stage(data, runtime, folder, policy, cancelled):
     started = monotonic()
     log_path = folder / "worker.log"
     with log_path.open("xb") as log, subprocess.Popen(
-        command, env=policy.worker_environment({**os.environ, "PYTHONPATH": runtime["overlay"]}),
+        command, env=policy.worker_environment({**os.environ, "PYTHONPATH": runtime["overlay"], "PYTHONUTF8": "1"}),
         stdout=log, stderr=subprocess.STDOUT, creationflags=policy.creation_flags,
     ) as process:
         while process.poll() is None:

@@ -51,6 +51,29 @@ def _texture_visual(vertices, faces, uv, uv_faces, texture):
     return vertices[pairs[:, 0]], indices.reshape(-1, 3), visual
 
 
+def _extract_extended_floor(model, planes, resolution, threshold, samples, torch):
+    """Evaluate additional field samples below the original floor at unchanged spacing."""
+    import mcubes
+
+    synthesizer = model.synthesizer
+    minimum = synthesizer.rendering_kwargs["sampler_bbox_min"]
+    maximum = synthesizer.rendering_kwargs["sampler_bbox_max"]
+    spacing = (maximum - minimum) / (resolution - 1)
+    axis = torch.linspace(minimum, maximum, resolution, device=planes.device)
+    lower = minimum - spacing * torch.arange(samples, 0, -1, device=planes.device)
+    points = torch.stack(torch.meshgrid(axis, axis, lower, indexing="ij"), dim=-1)
+    extra = synthesizer.forward_points(planes, points.reshape(1, -1, 3))["sigma"]
+    field = synthesizer.forward_grid(planes, grid_size=resolution)["sigma"]
+    density = torch.cat((extra.reshape(1, resolution, resolution, samples, 1), field), dim=3)
+    vertices, faces = mcubes.marching_cubes(density[0, ..., 0].cpu().numpy(), threshold)
+    vertices = vertices * spacing + [minimum, minimum, minimum - samples * spacing]
+    if len(vertices) == 0:
+        return vertices, faces, np.empty((0, 3), dtype=np.uint8)
+    positions = torch.as_tensor(vertices, dtype=torch.float32, device=planes.device).unsqueeze(0)
+    rgb = synthesizer.forward_points(planes, positions)["rgb"][0].cpu().numpy()
+    return vertices, faces, (np.clip(rgb, 0, 1) * 255).astype(np.uint8)
+
+
 def reconstruct(args, torch):
     from einops import rearrange
     from omegaconf import OmegaConf
@@ -77,10 +100,14 @@ def reconstruct(args, torch):
     cameras = get_zero123plus_input_cameras(batch_size=1, radius=4.0).to("cuda")
     with torch.inference_mode():
         planes = model.forward_planes(images, cameras)
-        result = model.extract_mesh(
-            planes, mesh_resolution=args.resolution, mesh_threshold=config.infer_config.mesh_threshold,
-            use_texture_map=args.atlas, texture_resolution=1024,
-        )
+        if args.lower_samples:
+            result = _extract_extended_floor(model, planes, args.resolution,
+                                             config.infer_config.mesh_threshold, args.lower_samples, torch)
+        else:
+            result = model.extract_mesh(
+                planes, mesh_resolution=args.resolution, mesh_threshold=config.infer_config.mesh_threshold,
+                use_texture_map=args.atlas, texture_resolution=1024,
+            )
     if args.atlas:
         vertices, faces, uv, uv_faces, texture = (item.detach().cpu().numpy() for item in result)
         texture = texture.transpose(1, 2, 0)
@@ -101,7 +128,7 @@ def reconstruct(args, torch):
     with args.output.open("xb") as stream:
         stream.write(mesh.export(file_type="glb"))
     return {"faces": len(faces), "vertices": len(vertices), "resolution": args.resolution,
-            "watertight_before_uv_seams": closed, "precision": "float32",
+            "watertight_before_uv_seams": closed, "precision": "float32", "lower_samples": args.lower_samples,
             "appearance": "atlas_1024" if args.atlas else "vertex_colors"}
 
 
@@ -116,6 +143,8 @@ def main():
     parser.add_argument("--seed", type=int, default=2333)
     parser.add_argument("--resolution", type=int, default=128, choices=(96, 128, 192, 256))
     parser.add_argument("--atlas", action="store_true", help="Bake a UV atlas with xatlas and nvdiffrast.")
+    parser.add_argument("--lower-samples", type=int, default=0, choices=range(17), metavar="0–16",
+                        help="Experimental extra Z-up samples below the standard floor.")
     args = parser.parse_args()
     extension = ".png" if args.stage == "views" else ".glb"
     if args.output.suffix.lower() != extension or args.output.exists():
@@ -124,6 +153,8 @@ def main():
         parser.error("The input image and a local InstantMesh checkout are required.")
     if args.atlas and args.stage != "mesh":
         parser.error("--atlas applies to reconstruction.")
+    if args.lower_samples and (args.stage != "mesh" or args.atlas):
+        parser.error("--lower-samples requires vertex-color reconstruction.")
     os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1")
     os.environ.setdefault("HF_MODULES_CACHE", str(args.output.resolve().parent / ".instantmesh-modules"))
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
