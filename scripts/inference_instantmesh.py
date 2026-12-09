@@ -38,6 +38,19 @@ def synthesize(args, torch):
     return {"views": 6, "steps": args.steps, "seed": args.seed, "precision": "float16"}
 
 
+def _texture_visual(vertices, faces, uv, uv_faces, texture):
+    import trimesh
+
+    # glTF uses one index for position and UV, so duplicate position/UV pairs at seams.
+    pairs, indices = np.unique(np.column_stack((faces.ravel(), uv_faces.ravel())),
+                               axis=0, return_inverse=True)
+    pixels = np.rint(np.clip(texture, 0, 1) * 255).astype(np.uint8)
+    atlas = Image.fromarray(np.ascontiguousarray(pixels[::-1]))
+    material = trimesh.visual.material.PBRMaterial(baseColorTexture=atlas, metallicFactor=0)
+    visual = trimesh.visual.TextureVisuals(uv=uv[pairs[:, 1]], material=material)
+    return vertices[pairs[:, 0]], indices.reshape(-1, 3), visual
+
+
 def reconstruct(args, torch):
     from einops import rearrange
     from omegaconf import OmegaConf
@@ -64,17 +77,32 @@ def reconstruct(args, torch):
     cameras = get_zero123plus_input_cameras(batch_size=1, radius=4.0).to("cuda")
     with torch.inference_mode():
         planes = model.forward_planes(images, cameras)
-        vertices, faces, colors = model.extract_mesh(
+        result = model.extract_mesh(
             planes, mesh_resolution=args.resolution, mesh_threshold=config.infer_config.mesh_threshold,
+            use_texture_map=args.atlas, texture_resolution=1024,
         )
+    if args.atlas:
+        vertices, faces, uv, uv_faces, texture = (item.detach().cpu().numpy() for item in result)
+        texture = texture.transpose(1, 2, 0)
+        if not np.isfinite(uv).all() or not np.isfinite(texture).all():
+            raise ValueError("InstantMesh returned invalid UV or atlas values.")
+    else:
+        vertices, faces, colors = result
     if not len(faces) or not np.isfinite(vertices).all():
         raise ValueError("InstantMesh returned empty or invalid geometry.")
-    vertices = vertices * np.array([-1, 1, -1])
-    mesh = trimesh.Trimesh(vertices=vertices, faces=faces, vertex_colors=colors, process=False)
+    # InstantMesh cameras use +X front and Z up. Studio uses +Z front and Y up.
+    vertices = vertices[:, [1, 2, 0]]
+    closed = bool(trimesh.Trimesh(vertices=vertices, faces=faces, process=False).is_watertight)
+    if args.atlas:
+        vertices, faces, visual = _texture_visual(vertices, faces, uv, uv_faces, texture)
+    else:
+        visual = trimesh.visual.ColorVisuals(vertex_colors=colors)
+    mesh = trimesh.Trimesh(vertices=vertices, faces=faces, visual=visual, process=False)
     with args.output.open("xb") as stream:
         stream.write(mesh.export(file_type="glb"))
     return {"faces": len(faces), "vertices": len(vertices), "resolution": args.resolution,
-            "watertight": bool(mesh.is_watertight), "precision": "float32", "appearance": "vertex_colors"}
+            "watertight_before_uv_seams": closed, "precision": "float32",
+            "appearance": "atlas_1024" if args.atlas else "vertex_colors"}
 
 
 def main():
@@ -87,12 +115,15 @@ def main():
     parser.add_argument("--steps", type=int, default=30, choices=range(1, 151), metavar="1–150")
     parser.add_argument("--seed", type=int, default=2333)
     parser.add_argument("--resolution", type=int, default=128, choices=(96, 128, 192, 256))
+    parser.add_argument("--atlas", action="store_true", help="Bake a UV atlas with xatlas and nvdiffrast.")
     args = parser.parse_args()
     extension = ".png" if args.stage == "views" else ".glb"
     if args.output.suffix.lower() != extension or args.output.exists():
         parser.error(f"Choose a new {extension} output.")
     if not args.input.is_file() or not (args.source / "configs" / "instant-nerf-base.yaml").is_file():
         parser.error("The input image and a local InstantMesh checkout are required.")
+    if args.atlas and args.stage != "mesh":
+        parser.error("--atlas applies to reconstruction.")
     os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1")
     os.environ.setdefault("HF_MODULES_CACHE", str(args.output.resolve().parent / ".instantmesh-modules"))
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
