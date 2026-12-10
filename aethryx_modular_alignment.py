@@ -117,6 +117,8 @@ def save_hybrid_review(donor, target, annotation_path, report_path, output):
     alignment = review_mesh_registration(donor, target, annotations)
     blockers = [blocker for blocker in alignment["blockers"] if blocker != "spatial_mismatch"]
     report = {"alignment": alignment, "status": "hold_for_review", "blockers": blockers}
+    if "landmark_evidence" in annotations:
+        report["landmark_evidence"] = annotations["landmark_evidence"]
     if not blockers:
         scene = _load_scene(donor)
         if len(scene.graph.nodes_geometry) != 1:
@@ -125,7 +127,9 @@ def save_hybrid_review(donor, target, annotation_path, report_path, output):
         mesh = scene.geometry[name]
         if not isinstance(mesh, trimesh.Trimesh):
             raise ValueError("La superficie portadora debe estar triangulada.")
-        source_fit, target_fit, source_held, target_held = map(np.asarray, _paired_landmarks(annotations))
+        source_fit, target_fit, source_held, target_held = (
+            np.asarray(points, dtype=float) for points in _paired_landmarks(annotations)
+        )
         extent = np.linalg.norm(np.ptp(target_fit, axis=0))
         center = target_fit.mean(axis=0)
         rigid = np.array(alignment["transform"])
@@ -134,7 +138,9 @@ def save_hybrid_review(donor, target, annotation_path, report_path, output):
         rbf = RBFInterpolator((rigid_fit - center) / extent, (target_fit - rigid_fit) / extent,
                               kernel="thin_plate_spline", smoothing=1e-5)
         held = rigid_held + rbf((rigid_held - center) / extent) * extent
-        holdout_error = float(np.linalg.norm(held - target_held, axis=1).max() / extent)
+        rigid_errors = np.linalg.norm(rigid_held - target_held, axis=1) / extent
+        adjusted_errors = np.linalg.norm(held - target_held, axis=1) / extent
+        holdout_error = float(adjusted_errors.max())
         baseline = trimesh.transform_points(mesh.vertices, rigid @ world)
         offsets = rbf((baseline - center) / extent) * extent
         adjusted = baseline + offsets
@@ -152,6 +158,13 @@ def save_hybrid_review(donor, target, annotation_path, report_path, output):
         report.update(holdout_error=holdout_error, max_relative_displacement=displacement,
                       edge_ratio=[float(ratios.min()), float(ratios.max())], flipped_or_degenerate_faces=fold_count,
                       vertices=len(mesh.vertices), triangles=len(mesh.faces))
+        report["holdout_landmarks"] = {
+            name: {"similarity_error": float(initial), "nonrigid_error": float(final)}
+            for name, initial, final in zip(
+                (name for name, pair in annotations["landmarks"].items() if pair["role"] == "holdout"),
+                rigid_errors, adjusted_errors,
+            )
+        }
         if holdout_error > .025 or holdout_error >= alignment["holdout_error"] - 1e-6:
             blockers.append("independent_holdout")
         if displacement > .08 or ratios.min() < .60 or ratios.max() > 1.60 or fold_count:
