@@ -34,6 +34,7 @@ def screen_topology(mesh):
     main = max(parts, key=lambda part: len(part.faces))
     area, volume = float(main.area), float(main.volume)
     closed = bool(main.is_watertight and main.is_winding_consistent)
+    edge_incidence = np.bincount(main.edges_unique_inverse)
     euler = int(main.euler_number)
     genus = (2 - euler) // 2 if closed and euler <= 2 and euler % 2 == 0 else None
     compactness = float(36 * np.pi * volume**2 / area**3) if closed and volume > 0 and area > 0 else None
@@ -49,6 +50,8 @@ def screen_topology(mesh):
     return {"faces": int(len(mesh.faces)), "components": int(len(parts)),
             "dominant_faces": int(len(main.faces)), "closed_consistent": closed,
             "euler": euler, "estimated_genus": genus, "area": area, "volume": volume,
+            "dominant_boundary_edges": int(np.count_nonzero(edge_incidence == 1)),
+            "dominant_nonmanifold_edges": int(np.count_nonzero(edge_incidence > 2)),
             "compactness": compactness, "flags": flags,
             "status": "hold_for_review" if flags else "visual_review_required"}
 
