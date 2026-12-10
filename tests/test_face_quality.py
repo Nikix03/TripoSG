@@ -6,10 +6,22 @@ import trimesh
 import numpy as np
 
 from face_quality import screen_head
-from scripts.review_hunyuan_field import extract_field
+from scripts.review_hunyuan_field import classify_air, extract_field
 
 
 class FaceQualityTests(unittest.TestCase):
+    def test_air_classification_preserves_diagonal_exterior_passage(self):
+        field = np.ones((8, 8, 8), dtype=np.float32)
+        for index in range(4):
+            field[index, index, index] = -1
+        field[5:7, 2:4, 4:6] = -1
+        cavities, report = classify_air(field, 0)
+        self.assertFalse(cavities[3, 3, 3])
+        self.assertTrue(cavities[5:7, 2:4, 4:6].all())
+        self.assertEqual(report["exterior_air_voxels"], 4)
+        self.assertEqual(report["enclosed_regions"], 1)
+        self.assertEqual(report["enclosed_air_voxels"], 8)
+
     def test_grid_extraction_round_trip_preserves_topology(self):
         xyz = np.indices((17, 17, 17), dtype=np.float32) - 8
         field = (np.sum(xyz**2, axis=0) - 24.5)[None]
