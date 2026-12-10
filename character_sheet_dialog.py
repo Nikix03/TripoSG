@@ -28,6 +28,7 @@ class CharacterSheetDialog(tk.Toplevel):
         self.image_path = os.path.abspath(image_path)
         self.regions = validate_reference_regions(regions)
         self.result = None
+        self.generate_requested = False
         self.pending_bbox = None
         self.drag_start = None
         self.drag_rectangle = None
@@ -69,6 +70,22 @@ class CharacterSheetDialog(tk.Toplevel):
             wraplength=1080,
         ).pack(anchor="w", padx=14, pady=(0, 10))
 
+        buttons = ttk.Frame(self, padding=(12, 8))
+        buttons.pack(side="bottom", fill="x")
+        ttk.Button(buttons, text="Cancelar", command=self.cancel).pack(side="right", padx=(6, 0))
+        ttk.Button(buttons, text="Aplicar regiones", command=self.accept).pack(side="right")
+        ttk.Button(buttons, text="Aplicar y generar malla",
+                   command=lambda: self.accept(generate=True)).pack(side="right", padx=6)
+
+
+        self.status = tk.StringVar(value="Arrastra sobre la imagen para marcar una región.")
+        ttk.Label(
+            self,
+            textvariable=self.status,
+            background="#11141b",
+            foreground="#00d9ff",
+            wraplength=1060,
+        ).pack(side="bottom", anchor="w", padx=14, pady=(7, 3))
         body = ttk.Panedwindow(self, orient="horizontal")
         body.pack(fill="both", expand=True, padx=12, pady=4)
         image_panel = ttk.Frame(body, padding=4)
@@ -133,7 +150,7 @@ class CharacterSheetDialog(tk.Toplevel):
             columns=("view", "role", "bounds"),
             show="headings",
             selectmode="browse",
-            height=14,
+            height=7,
         )
         self.region_tree.heading("view", text="Región")
         self.region_tree.heading("role", text="Uso")
@@ -146,19 +163,6 @@ class CharacterSheetDialog(tk.Toplevel):
         ttk.Button(controls, text="Eliminar recorte seleccionado", command=self.remove_region).pack(
             fill="x"
         )
-
-        self.status = tk.StringVar(value="Arrastra sobre la imagen para marcar una región.")
-        ttk.Label(
-            self,
-            textvariable=self.status,
-            background="#11141b",
-            foreground="#00d9ff",
-            wraplength=1060,
-        ).pack(anchor="w", padx=14, pady=(7, 3))
-        buttons = ttk.Frame(self, padding=(12, 8))
-        buttons.pack(fill="x")
-        ttk.Button(buttons, text="Cancelar", command=self.cancel).pack(side="right", padx=(6, 0))
-        ttk.Button(buttons, text="Aplicar regiones", command=self.accept).pack(side="right")
 
     def _populate_regions(self):
         for region in self.regions:
@@ -459,12 +463,16 @@ class CharacterSheetDialog(tk.Toplevel):
             )
             self._render_image()
 
-    def accept(self):
+    def accept(self, *, generate=False):
+        if generate and not any(r["primary"] for r in self.regions):
+            self.status.set("Selecciona y aprueba una vista principal primero.")
+            return
         try:
             self.result = validate_reference_regions(self.regions)
         except ValueError as exc:
             messagebox.showerror("Regiones inválidas", str(exc), parent=self)
             return
+        self.generate_requested = generate
         self.destroy()
 
     def cancel(self):

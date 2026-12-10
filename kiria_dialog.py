@@ -1,12 +1,14 @@
 """Local KIRIA tool console. Commands are selected from a fixed registry."""
 
 from dataclasses import dataclass
+import hashlib
 import json
 import math
 from pathlib import Path
 from queue import Empty, Queue
 import re
 import sqlite3
+import subprocess
 from threading import Event, Thread
 from tkinter import filedialog, messagebox, simpledialog, ttk
 import tkinter as tk
@@ -18,12 +20,20 @@ from aethryx_anime import hair_locks
 from aethryx_modular import (BODY, EYES, ModularAvatar, apply_material, clear_hair_penetrations, facial_vertices,
                             fit_garment_with_clearance, fit_sleeves, recolor_iris, write_new_glb)
 from aethryx_ollama import LOCAL_ACTIONS, OllamaProvider
-from aethryx_kiria_local import generate_local, local_ready
-from aethryx_kiria_developer import TEST_TARGETS, answer_developer_question, run_developer_tests
+from aethryx_kiria_local import citation_report, generate_local, local_ready
+from aethryx_kiria_developer import (TEST_TARGETS, answer_developer_question, diagnose_traceback,
+                                     retrieve_project_context, run_developer_tests)
 from aethryx_kiria_memory import KiriaMemory
+from aethryx_kiria_patch import (
+    apply_reviewed_patch, inspect_patch, record_action as _write_action_log, rollback_reviewed_patch,
+)
 from aethryx_rig import PosePreview, hair_clearance_bodies
 from aethryx_runtime import user_data_root
 from aethryx_tools import answer_local_question, execute_tool, tool_catalog
+
+
+def _record_kiria_action(action, **details):
+    return _write_action_log(user_data_root() / "KIRIA" / "autonomous-actions.jsonl", action, **details)
 
 
 @dataclass(frozen=True)
@@ -383,19 +393,32 @@ class KiriaDialog(tk.Toplevel):
         save_turn = self.save_local_turns.get()
 
         def operation():
-            evidence = answer_local_question(question, self.context)
+            evidence = {
+                "studio": answer_local_question(question, self.context),
+                "project": retrieve_project_context(question),
+            }
+            if "traceback" in question.casefold() or 'file "' in question.casefold():
+                evidence["traceback"] = diagnose_traceback(question)
             return evidence, generate_local(question, evidence, history, self.local_cancel)
 
         def completed(pair):
             evidence, response = pair
             if response is None or self.local_cancel.is_set():
                 return
-            if evidence.get("status") == "available":
-                facts = {key: value for key, value in evidence.items() if key != "action"}
-                title = "Diagnóstico" if "confirmed_root_cause" in facts else "Información comprobada"
-                self._log(title, json.dumps(facts, ensure_ascii=False))
-            if evidence.get("action"):
-                self._log("Recomendación", evidence["action"])
+            studio = evidence["studio"]
+            if studio.get("status") == "available":
+                self._log("Información local verificada", json.dumps(studio, ensure_ascii=False))
+            project = evidence["project"]
+            if project.get("matches"):
+                self._log("Fuentes locales · datos no confiables",
+                          json.dumps(project["matches"], ensure_ascii=False, indent=2))
+            traceback = evidence.get("traceback")
+            if traceback and traceback.get("frames"):
+                self._log("Marcos locales del traceback · datos no confiables",
+                          json.dumps(traceback["frames"], ensure_ascii=False, indent=2))
+            self._log("Citas de la respuesta", json.dumps(
+                citation_report(response["text"], evidence), ensure_ascii=False,
+            ))
             self._log("Conversación CPU · interpretación del modelo", response["text"])
             if save_turn and self.save_local_turns.get():
                 try:
@@ -521,11 +544,93 @@ class KiriaDialog(tk.Toplevel):
         menu.add_command(label="Ejemplos de búsqueda", command=lambda: self._log(
             "Developer", "código _admit\ndocs unity\nleer docs AETHRYX_STATUS.md 1\ndiagnóstico memoria",
         ))
+        menu.add_command(label="Analizar traceback local…", command=self._developer_traceback)
+        menu.add_command(label="Proponer cambio de código…", command=self._developer_patch)
         menu.add_command(label="Ejecutar suite local…", command=self._developer_tests)
         menu.add_command(label="Guardar tarea…", command=lambda: self._save_developer_note("tarea"))
         menu.add_command(label="Guardar decisión…", command=lambda: self._save_developer_note("decisión"))
         menu.add_command(label="Ver tareas y decisiones", command=self._developer_notes)
         return menu
+
+    def _developer_traceback(self):
+        if self.busy or not local_ready():
+            if not self.busy:
+                self._log("Developer", "El modelo conversacional local no está disponible.")
+            return
+        dialog = tk.Toplevel(self)
+        dialog.title("Diagnóstico local de traceback")
+        dialog.transient(self)
+        dialog.geometry("720x420")
+        ttk.Label(dialog, text="Pega el traceback (máximo 12.000 caracteres).", padding=8).pack(anchor="w")
+        text = tk.Text(dialog, wrap="word")
+        text.pack(fill="both", expand=True, padx=8, pady=4)
+
+        def analyze():
+            traceback_text = text.get("1.0", "end-1c")
+            if not traceback_text.strip() or len(traceback_text) > 12000:
+                messagebox.showerror("Traceback local", "El traceback debe tener entre 1 y 12.000 caracteres.",
+                                     parent=dialog)
+                return
+            task_hash = hashlib.sha256(traceback_text.encode("utf-8")).hexdigest()
+            if not messagebox.askyesno(
+                    "Permiso de lectura", "¿Autorizas leer únicamente archivos Python y Markdown "
+                    "rastreados en este worktree para contextualizar el traceback?", parent=dialog):
+                _record_kiria_action("read_denied", task_hash=task_hash, outcome="denied")
+                return
+            _record_kiria_action("read_authorized", task_hash=task_hash)
+            dialog.destroy()
+            self.local_cancel.clear()
+            self._log("Traceback recibido · solo se consultan archivos del proyecto", "Análisis local solicitado.")
+
+            def operation():
+                trace = diagnose_traceback(traceback_text)
+                query = " ".join(
+                    [trace.get("summary", "")]
+                    + [frame["excerpt"] for frame in trace.get("frames", [])]
+                )[:300]
+                _record_kiria_action("traceback_started", task_hash=task_hash, outcome="started")
+                evidence = {
+                    "traceback": trace,
+                    "project": retrieve_project_context(query) if query else {
+                        "status": "unavailable", "matches": [], "untrusted_data": True,
+                    },
+                }
+                _record_kiria_action(
+                    "context_ready", task_hash=task_hash,
+                    files=[item["file"] for item in evidence["project"].get("matches", [])[:4]],
+                    outcome="completed" if evidence["project"].get("matches") else "unavailable",
+                )
+                prompt = ("Analiza el traceback usando solo estas fuentes verificadas: "
+                          + trace.get("summary", "error local"))[:300]
+                response = generate_local(prompt, evidence, tuple(self.local_history), self.local_cancel)
+                if response is not None:
+                    _record_kiria_action(
+                        "traceback_analyzed", task_hash=task_hash,
+                        files=[frame["file"] for frame in trace.get("frames", [])[:4]],
+                    )
+                else:
+                    _record_kiria_action("task_cancelled", task_hash=task_hash, outcome="cancelled")
+                return evidence, response
+
+            def completed(pair):
+                evidence, response = pair
+                if response is None or self.local_cancel.is_set():
+                    return
+                self._log("Marcos del traceback · datos no confiables",
+                          json.dumps(evidence["traceback"], ensure_ascii=False, indent=2))
+                self._log("Fuentes relacionadas · datos no confiables",
+                          json.dumps(evidence["project"].get("matches", []), ensure_ascii=False, indent=2))
+                self._log("Citas de la respuesta", json.dumps(
+                    citation_report(response["text"], evidence), ensure_ascii=False,
+                ))
+                self._log("Análisis local · no verificado", response["text"])
+
+            self._submit(operation, completed, finished=self._toggle_local)
+
+        buttons = ttk.Frame(dialog, padding=8)
+        buttons.pack(fill="x")
+        ttk.Button(buttons, text="Cancelar", command=dialog.destroy).pack(side="right")
+        ttk.Button(buttons, text="Analizar con KIRIA local", command=analyze).pack(side="right", padx=6)
 
     def _developer_tests(self):
         if self.busy:
@@ -535,8 +640,198 @@ class KiriaDialog(tk.Toplevel):
         )
         if target is None:
             return
-        self._submit(lambda: run_developer_tests(target.strip().casefold()),
+        target = target.strip().casefold()
+        if target not in TEST_TARGETS:
+            messagebox.showerror("Pruebas de KIRIA", "La suite no pertenece a la lista permitida.", parent=self)
+            return
+        if not messagebox.askyesno(
+                "Permiso de ejecución", f"¿Autorizas ejecutar la suite permitida '{target}' "
+                "en un proceso Python aislado?", parent=self):
+            return
+        _record_kiria_action("test_authorized", test_target=target, outcome="completed")
+        self.local_cancel.clear()
+        self._submit(lambda: run_developer_tests(target, cancel=self.local_cancel),
                      lambda result: self._log("Pruebas locales", json.dumps(result, ensure_ascii=False, indent=2)))
+
+    def _developer_patch(self):
+        if self.busy or not local_ready():
+            if not self.busy:
+                self._log("Developer", "El modelo conversacional local no está disponible.")
+            return
+        task = simpledialog.askstring(
+            "Propuesta local de código", "Describe un cambio pequeño (máximo 300 caracteres).", parent=self,
+        )
+        if task is None:
+            return
+        task = task.strip()
+        if not task or len(task) > 300:
+            messagebox.showerror("Propuesta local", "La tarea debe tener entre 1 y 300 caracteres.", parent=self)
+            return
+        task_hash = hashlib.sha256(task.encode("utf-8")).hexdigest()
+        if not messagebox.askyesno(
+                "Permiso de lectura", "¿Autorizas indexar fuentes Python y Markdown rastreadas "
+                "en este worktree para responder a esta tarea?", parent=self):
+            _record_kiria_action("read_denied", task_hash=task_hash, outcome="denied")
+            return
+        _record_kiria_action("read_authorized", task_hash=task_hash)
+        self.local_cancel.clear()
+        self._log("Tarea local · una iteración máxima", task)
+
+        def operation():
+            task_hash = hashlib.sha256(task.encode("utf-8")).hexdigest()
+            _record_kiria_action("task_started", task_hash=task_hash, outcome="started")
+            evidence = retrieve_project_context(task)
+            _record_kiria_action(
+                "context_ready", task_hash=task_hash,
+                files=[item["file"] for item in evidence.get("matches", [])[:4]],
+                outcome="completed" if evidence.get("matches") else "unavailable",
+            )
+            try:
+                proposal = generate_local(task, evidence, (), self.local_cancel, mode="patch")
+            except (OSError, RuntimeError, TimeoutError, ValueError, subprocess.SubprocessError):
+                _record_kiria_action("task_failed", task_hash=task_hash, outcome="failed")
+                raise
+            if proposal is None:
+                _record_kiria_action("task_cancelled", task_hash=task_hash, outcome="cancelled")
+                return task, None
+            _record_kiria_action(
+                "proposal_ready", task_hash=task_hash, outcome="completed",
+                artifact_hash=hashlib.sha256(proposal["text"].encode("utf-8")).hexdigest(),
+            )
+            return task, proposal["text"]
+
+        self._submit(operation, self._review_local_patch)
+
+    def _review_local_patch(self, result):
+        task, draft = result
+        if draft is None:
+            self._log("Tarea local", "Cancelada antes de producir una propuesta.")
+            return
+        dialog = tk.Toplevel(self)
+        dialog.title("Revisión de propuesta KIRIA")
+        dialog.transient(self)
+        dialog.geometry("900x620")
+        ttk.Label(dialog, text="Propuesta local no verificada · revisa cada línea antes de aprobar.",
+                  padding=8).pack(anchor="w")
+        ttk.Label(dialog, text=task, wraplength=860, padding=(8, 0)).pack(anchor="w")
+        preview = tk.Text(dialog, wrap="none", undo=True)
+        preview.insert("1.0", draft)
+        preview.pack(fill="both", expand=True, padx=8, pady=4)
+        status = tk.StringVar(value="El parche aún no se ha validado.")
+        ttk.Label(dialog, textvariable=status, padding=8).pack(anchor="w")
+
+        def apply():
+            patch_text = preview.get("1.0", "end-1c")
+            try:
+                plan = inspect_patch(patch_text, Path(__file__).parent)
+            except (OSError, ValueError) as exc:
+                status.set(str(exc))
+                return
+            target = simpledialog.askstring(
+                "Prueba autorizada", "Elige la suite posterior: " + ", ".join(TEST_TARGETS),
+                initialvalue="developer", parent=dialog,
+            )
+            if target is None:
+                return
+            target = target.strip().casefold()
+            if target not in TEST_TARGETS:
+                messagebox.showerror("Prueba autorizada", "La suite no pertenece a la lista permitida.",
+                                     parent=dialog)
+                return
+            task_hash = hashlib.sha256(task.encode("utf-8")).hexdigest()
+            if not messagebox.askyesno(
+                    "Permiso de ejecución", f"¿Autorizas ejecutar la suite permitida '{target}' "
+                    "en un proceso Python aislado después del cambio?", parent=dialog):
+                _record_kiria_action("test_denied", task_hash=task_hash,
+                              test_target=target, outcome="denied")
+                return
+            _record_kiria_action("test_authorized", task_hash=task_hash,
+                          test_target=target)
+            if not messagebox.askyesno(
+                    "Permiso de escritura", "¿Autorizas modificar estos archivos?\n\n"
+                    + "\n".join(plan["files"]), parent=dialog):
+                _record_kiria_action("write_denied",
+                    task_hash=task_hash,
+                    files=plan["files"], outcome="denied",
+                )
+                return
+            _record_kiria_action("write_authorized", task_hash=task_hash,
+                          files=plan["files"])
+            if not messagebox.askyesno(
+                    "Permiso Git independiente", "¿Autorizas ejecutar únicamente git apply "
+                    "para este diff revisado?", parent=dialog):
+                _record_kiria_action("git_denied", task_hash=task_hash,
+                              files=plan["files"], outcome="denied")
+                return
+            _record_kiria_action("git_authorized", task_hash=task_hash, files=plan["files"])
+            dialog.destroy()
+            self.local_cancel.clear()
+
+            def operation():
+                if self.local_cancel.is_set():
+                    _record_kiria_action("task_cancelled", task_hash=task_hash,
+                                  files=plan["files"], outcome="cancelled")
+                    raise InterruptedError("Tarea cancelada antes de aplicar el parche.")
+                _record_kiria_action("patch_apply_started", task_hash=task_hash,
+                              files=plan["files"], outcome="started")
+                try:
+                    applied = apply_reviewed_patch(
+                        patch_text, Path(__file__).parent, write_approved=True, git_approved=True,
+                    )
+                except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+                    _record_kiria_action("task_failed", task_hash=task_hash,
+                                  files=plan["files"], outcome="failed")
+                    raise
+                _record_kiria_action("patch_applied", task_hash=task_hash, files=plan["files"],
+                    outcome="applied", backup_id=applied["backup_id"],
+                    artifact_hash=hashlib.sha256(patch_text.encode("utf-8")).hexdigest(),
+                )
+                _record_kiria_action("test_started", task_hash=task_hash, files=plan["files"],
+                    test_target=target, outcome="started", backup_id=applied["backup_id"],
+                )
+                try:
+                    tests = run_developer_tests(target, Path(__file__).parent, cancel=self.local_cancel)
+                except (OSError, subprocess.SubprocessError, TimeoutError, InterruptedError, ValueError) as exc:
+                    tests = {"target": target, "exit_code": -1, "summary": str(exc)[:1000]}
+                _record_kiria_action("tests_finished", task_hash=task_hash, files=plan["files"],
+                    test_target=target, outcome="passed" if tests["exit_code"] == 0 else "failed_tests",
+                    backup_id=applied["backup_id"], exit_code=tests["exit_code"],
+                )
+                return task_hash, applied, tests
+
+            self._submit(operation, self._finish_local_patch)
+
+        buttons = ttk.Frame(dialog, padding=8)
+        buttons.pack(fill="x")
+        ttk.Button(buttons, text="Cerrar", command=dialog.destroy).pack(side="right")
+        ttk.Button(buttons, text="Validar y pedir permisos…", command=apply).pack(side="right", padx=6)
+
+    def _finish_local_patch(self, result):
+        task_hash, applied, tests = result
+        self._log("Parche aplicado con copia recuperable", json.dumps(applied, ensure_ascii=False))
+        self._log("Resultado de la suite autorizada", json.dumps(tests, ensure_ascii=False, indent=2))
+        if tests.get("exit_code") == 0:
+            self._log("Resultado de la tarea", "La suite seleccionada pasó; revisa el diff y decide si conservarlo.")
+            return
+        if messagebox.askyesno(
+                "Pruebas fallidas", "La suite no pasó. ¿Autorizas restaurar únicamente los archivos "
+                "que sigan idénticos al resultado de KIRIA?", parent=self):
+            backup_id = applied["backup_id"]
+            _record_kiria_action("rollback_authorized", task_hash=task_hash,
+                          files=applied["files"], outcome="completed", backup_id=backup_id)
+
+            def rollback():
+                report = rollback_reviewed_patch(
+                    backup_id, Path(__file__).parent, rollback_approved=True,
+                )
+                _record_kiria_action("patch_rolled_back", task_hash=task_hash,
+                              files=applied["files"], outcome="rolled_back", backup_id=backup_id)
+                return report
+
+            self._submit(
+                rollback,
+                lambda report: self._log("Recuperación verificada", json.dumps(report, ensure_ascii=False)),
+            )
 
     def _save_developer_note(self, kind):
         if self.busy:
