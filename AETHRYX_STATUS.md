@@ -1041,3 +1041,5 @@ El SDK 3.10.6 marcó SkinnedMeshCount como causa de Very Poor en PC para Ascensi
 ## Genesis Metamorphosis X2
 
 La rama de misión conserva Ascension X2 y recupera el detector facial experimental de KIRIA. Neural Orchestra ofrece el cribado de cabezas aisladas y el diagnóstico de campos de Hunyuan compara la extracción con el GLB reabierto. La referencia, la semilla, la precisión por etapa y los incidentes de memoria se documentan en [el informe de misión](AETHRYX_METAMORPHOSIS_X2_REPORT.md).
+
+Hunyuan reprodujo el control FP16 a 128³ y conservó las estrías con FP32 a igual resolución. A 256³ el mismo latente produjo un rostro con rasgos exteriores más legibles y 29 componentes frente a 161 en el control FP32 de 128³. El género dominante estimado fue 1.374. La envolvente 128³ redujo el recuento a tres componentes y conserva 100 bordes abiertos. Los GLB siguen como candidatos experimentales. Pasaron 284 pruebas y se verificó el inspector de cabeza desde Tk.
