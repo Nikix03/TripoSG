@@ -13,7 +13,7 @@ from PIL import Image, ImageTk
 from aethryx_identity_lock import reference_image
 from aethryx_adaptive import detect_hardware
 from aethryx_orchestra import (
-    MODES, PHYSICAL_CAPABILITIES, STAGES, admission, inspect_stage, job_parameters, select_engine,
+    MODES, PHYSICAL_CAPABILITIES, REGIONS, STAGES, admission, inspect_stage, job_parameters, select_engine,
 )
 from aethryx_runtime import find_model, find_resource
 from identity_lock_dialog import IdentityLockDialog
@@ -47,8 +47,8 @@ def open_orchestra(studio):
     explanation = tk.StringVar(master=dialog)
     ttk.Label(frame, textvariable=explanation, wraplength=675).pack(anchor="w", pady=(0, 6))
 
-    def register():
-        choice = stages_by_label.get(selection.get(), selection.get())
+    def register(region=None):
+        choice = "hunyuan_shape" if region else stages_by_label.get(selection.get(), selection.get())
         if choice in MODES:
             requested = choice
             availability = {
@@ -99,9 +99,17 @@ def open_orchestra(studio):
         source = filedialog.askopenfilename(parent=dialog, title="Referencia o recorte con alfa revisado",
                                             filetypes=[("PNG", "*.png")])
         if source:
-            queue_stage(studio, dialog, choice, source)
+            queue_stage(studio, dialog, choice, source, region=region)
 
     ttk.Button(frame, text="Preparar trabajo…", command=register).pack(anchor="w")
+    region_by_label = {label: region for region, label in REGIONS.items()}
+    region_selection = tk.StringVar(master=dialog, value=REGIONS["face"])
+    regional = ttk.Frame(frame)
+    regional.pack(anchor="w", pady=4)
+    ttk.Combobox(regional, values=tuple(region_by_label), textvariable=region_selection, state="readonly",
+                 width=21).pack(side="left")
+    ttk.Button(regional, text="Regenerar región con Hunyuan…",
+               command=lambda: register(region_by_label[region_selection.get()])).pack(side="left", padx=(6, 0))
     ttk.Button(frame, text="Cola de componentes…", command=studio.open_component_jobs).pack(anchor="w", pady=4)
     ttk.Button(frame, text="CharacterGen…",
                command=lambda: studio._queue_character_gen(queue_only=True)).pack(anchor="w", pady=4)
@@ -302,7 +310,7 @@ def inspect_geometry(parent, *, depth=False, head=False):
     text.configure(state="disabled")
 
 
-def queue_stage(studio, parent, stage, source, *, digest=None, original_sha256=None):
+def queue_stage(studio, parent, stage, source, *, digest=None, original_sha256=None, region=None):
     default = 8 if stage == "hunyuan_shape" else 30
     steps = default
     resolution = 128
@@ -324,11 +332,12 @@ def queue_stage(studio, parent, stage, source, *, digest=None, original_sha256=N
         atlas = messagebox.askyesno("Materiales", "¿Generar atlas UV de 1.024²?", parent=parent)
     try:
         data = job_parameters(stage, source, resolution=resolution, steps=steps, atlas=atlas,
-                              accepted_views=digest)
+                              accepted_views=digest, region=region)
         if original_sha256 is not None:
             data["original_sha256"] = original_sha256
         studio.open_component_jobs()
-        studio.component_jobs.add(STAGES[stage][0], data)
+        label = STAGES[stage][0] if region is None else f"{STAGES[stage][0]} · {REGIONS[region]}"
+        studio.component_jobs.add(label, data)
         studio.jobs_dialog.refresh()
     except (OSError, ValueError, sqlite3.Error) as exc:
         messagebox.showerror("Neural Orchestra", str(exc), parent=parent)

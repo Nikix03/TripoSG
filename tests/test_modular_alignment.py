@@ -7,10 +7,58 @@ from tempfile import TemporaryDirectory
 import trimesh
 
 from aethryx_geometry_recovery import sha256_file
-from aethryx_modular_alignment import review_donor_alignment, review_mesh_registration
+from aethryx_modular_alignment import review_donor_alignment, review_mesh_registration, save_hybrid_review
 
 
 class ModularAlignmentTests(unittest.TestCase):
+    def test_bounded_nonrigid_fit_preserves_faces_uv_and_node_transform(self):
+        import json
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            donor, target = root / "donor.glb", root / "target.glb"
+            mesh = trimesh.creation.icosphere(subdivisions=2)
+            uv = mesh.vertices[:, :2] * .5 + .5
+            mesh.visual = trimesh.visual.TextureVisuals(uv=uv)
+            transform = trimesh.transformations.translation_matrix([2., 1., -1.])
+            scene = trimesh.Scene()
+            scene.add_geometry(mesh, transform=transform)
+            scene.export(donor)
+            displaced = mesh.copy()
+            displaced.vertices[:, 2] += .14 * np.square(displaced.vertices[:, 0])
+            target_scene = trimesh.Scene()
+            target_scene.add_geometry(displaced, transform=transform)
+            target_scene.export(target)
+            points = np.arange(0, len(mesh.vertices), 7)
+            annotations = {"donor_sha256": sha256_file(donor), "target_sha256": sha256_file(target),
+                           "landmarks": {
+                               str(i): {"role": "holdout" if i % 4 == 0 else "fit",
+                                        "donor": (mesh.vertices[i] + transform[:3, 3]).tolist(),
+                                        "target": (displaced.vertices[i] + transform[:3, 3]).tolist()}
+                               for i in points}}
+            manifest = root / "landmarks.json"
+            manifest.write_text(json.dumps(annotations), encoding="utf-8")
+            output = root / "hybrid.glb"
+            result = save_hybrid_review(donor, target, manifest, root / "fit.json", output)
+            self.assertEqual(result["status"], "visual_review_required")
+            self.assertLess(result["holdout_error"], result["alignment"]["holdout_error"])
+            self.assertEqual(result["flipped_or_degenerate_faces"], 0)
+            recovered = trimesh.load(output, force="scene", process=False)
+            matrix, name = recovered.graph[recovered.graph.nodes_geometry[0]]
+            np.testing.assert_allclose(matrix, transform)
+            np.testing.assert_array_equal(recovered.geometry[name].faces, mesh.faces)
+            np.testing.assert_allclose(recovered.geometry[name].visual.uv, uv, atol=1e-6)
+            self.assertEqual(sha256_file(donor), annotations["donor_sha256"])
+            for landmark in annotations["landmarks"].values():
+                if landmark["role"] == "holdout":
+                    landmark["target"] = [0, 0, 0]
+                    break
+            manifest.write_text(json.dumps(annotations), encoding="utf-8")
+            blocked = root / "blocked.glb"
+            bad = save_hybrid_review(donor, target, manifest, root / "blocked.json", blocked)
+            self.assertIn("landmark_off_surface", bad["blockers"])
+            self.assertFalse(blocked.exists())
+
     def test_hashed_mesh_registration_rejects_off_surface_control(self):
         with TemporaryDirectory() as directory:
             path = Path(directory) / "box.glb"

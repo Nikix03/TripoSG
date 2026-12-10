@@ -9,7 +9,7 @@ from time import monotonic
 
 from PIL import Image
 
-from aethryx_geometry_recovery import sha256_file
+from aethryx_geometry_recovery import _gltf_document, sha256_file
 from aethryx_runtime import find_resource, find_script
 from aethryx_workers import terminate_worker
 
@@ -21,6 +21,12 @@ STAGES = {
 }
 MODES = ("Automático", "Máxima fidelidad", "Generación rápida",
          "Reconstrucción multivista", "Reconstrucción localizada")
+REGIONS = {
+    "face": "Rostro", "eyes": "Ojos y párpados", "head": "Cabeza",
+    "hair": "Cabello y trenzas", "torso": "Torso", "arms": "Brazos",
+    "hands": "Manos y dedos", "legs": "Piernas", "feet": "Pies",
+    "clothes": "Ropa", "accessories": "Accesorios",
+}
 
 # Historical execution evidence from AETHRYX_STATUS.md.
 PHYSICAL_CAPABILITIES = {
@@ -147,7 +153,9 @@ def admission(stage, policy, hardware, available_disk):
 
 
 def job_parameters(stage, source, *, resolution=128, steps=None, seed=2333, atlas=True,
-                   accepted_views=None):
+                   accepted_views=None, region=None):
+    if region is not None and (stage != "hunyuan_shape" or region not in REGIONS):
+        raise ValueError("Selecciona una región válida para la reconstrucción con Hunyuan.")
     source = Path(source).resolve(strict=True)
     digest = sha256_file(source)
     with Image.open(source) as image:
@@ -156,10 +164,40 @@ def job_parameters(stage, source, *, resolution=128, steps=None, seed=2333, atla
                 raise ValueError("La lámina debe coincidir con las seis vistas revisadas.")
         elif image.convert("RGBA").getchannel("A").getextrema() != (0, 255):
             raise ValueError("Selecciona una imagen con máscara alfa revisada.")
-    return {"engine": stage, "image": str(source), "input_sha256": digest,
-            "accepted_views_sha256": accepted_views,
-            "settings": {"seed": seed, "resolution": resolution,
-                         "steps": steps or (8 if stage == "hunyuan_shape" else 30), "atlas": atlas}}
+    parameters = {"engine": stage, "image": str(source), "input_sha256": digest,
+                  "accepted_views_sha256": accepted_views,
+                  "settings": {"seed": seed, "resolution": resolution,
+                               "steps": steps or (8 if stage == "hunyuan_shape" else 30), "atlas": atlas}}
+    if region is not None:
+        parameters["region"] = region
+    return parameters
+
+
+def review_regional_candidate(output, region):
+    """Record the engine's native placement and diagnostics for a reviewed alpha crop."""
+    document = _gltf_document(output)
+    accessors = document["accessors"]
+    primitives = [primitive for mesh in document["meshes"] for primitive in mesh["primitives"]]
+    vertices = [accessors[primitive["attributes"]["POSITION"]]["count"] for primitive in primitives]
+    triangles = sum((accessors[primitive["indices"]]["count"] if "indices" in primitive else count) // 3
+                    for primitive, count in zip(primitives, vertices) if primitive.get("mode", 4) == 4)
+    report = {
+        "region": region, "acceptance": "pending_review",
+        "reference_kind": "reviewed_alpha_crop", "orientation": "native_unverified",
+        "node_transforms": [
+            {key: node[key] for key in ("name", "matrix", "translation", "rotation", "scale") if key in node}
+            for node in document.get("nodes", [])
+        ],
+        "mesh_count": len(document["meshes"]), "primitive_vertex_count": sum(vertices),
+        "triangle_list_face_count": triangles,
+    }
+    if region in ("face", "head"):
+        from face_quality import screen_head
+        try:
+            report["facial_topology"] = screen_head(output)
+        except (OSError, ValueError, MemoryError) as exc:
+            report["facial_diagnostic_error"] = str(exc)
+    return report
 
 
 def run_stage(data, runtime, folder, policy, cancelled):
@@ -208,7 +246,12 @@ def run_stage(data, runtime, folder, policy, cancelled):
     else:
         from studio_project import validate_glb
         validate_glb(output)
+    provenance = {**data, "runtime": runtime, "output_sha256": sha256_file(output),
+                  "elapsed_seconds": monotonic() - started, "policy": vars(policy)}
+    if data.get("region") is not None:
+        provenance["regional_review"] = review_regional_candidate(output, data["region"])
+    if cancelled.is_set():
+        return None
     with (folder / "provenance.json").open("x", encoding="utf-8") as stream:
-        json.dump({**data, "runtime": runtime, "output_sha256": sha256_file(output),
-                   "elapsed_seconds": monotonic() - started, "policy": vars(policy)}, stream, indent=2)
+        json.dump(provenance, stream, indent=2, allow_nan=False)
     return output

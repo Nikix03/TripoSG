@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 import trimesh
 
-from aethryx_geometry_recovery import sha256_file
+from aethryx_geometry_recovery import _load_scene, sha256_file
 
 
 def review_donor_alignment(source_fit, target_fit, source_holdout, target_holdout, *,
@@ -54,19 +54,23 @@ def review_donor_alignment(source_fit, target_fit, source_holdout, target_holdou
             "blockers": blockers, "review_required": True}
 
 
-def review_mesh_registration(donor, target, annotations):
-    """Check source-bound landmarks and both surfaces before proposing a transform."""
-    donor, target = Path(donor), Path(target)
-    hashes = [sha256_file(mesh) for mesh in (donor, target)]
-    if [annotations["donor_sha256"], annotations["target_sha256"]] != hashes:
-        raise ValueError("Las anclas deben corresponder a los GLB exactos.")
+def _paired_landmarks(annotations):
     pairs = annotations["landmarks"]
     if not isinstance(pairs, dict) or any(not name.strip() or not isinstance(pair, dict)
                                          or pair.get("role") not in ("fit", "holdout")
                                          for name, pair in pairs.items()):
         raise ValueError("Cada ancla necesita nombre y rol fit o holdout.")
     fit, held = ([pair for pair in pairs.values() if pair["role"] == role] for role in ("fit", "holdout"))
-    points = [[pair[side] for pair in group] for group in (fit, held) for side in ("donor", "target")]
+    return [[pair[side] for pair in group] for group in (fit, held) for side in ("donor", "target")]
+
+
+def review_mesh_registration(donor, target, annotations):
+    """Check source-bound landmarks and both surfaces before proposing a transform."""
+    donor, target = Path(donor), Path(target)
+    hashes = [sha256_file(mesh) for mesh in (donor, target)]
+    if [annotations["donor_sha256"], annotations["target_sha256"]] != hashes:
+        raise ValueError("Las anclas deben corresponder a los GLB exactos.")
+    points = _paired_landmarks(annotations)
     scenes = [trimesh.load(mesh, force="scene", process=False) for mesh in (donor, target)]
     donor_has_uv = all(
         getattr(mesh.visual, "uv", None) is not None and
@@ -89,12 +93,77 @@ def review_mesh_registration(donor, target, annotations):
     if max(distances.values()) > .005:
         report["blockers"].append("landmark_off_surface")
     return {**report, "donor_sha256": hashes[0], "target_sha256": hashes[1],
-            "max_surface_distance_relative": distances, "landmark_count": len(pairs)}
+            "max_surface_distance_relative": distances, "landmark_count": len(annotations["landmarks"])}
 
 
 def save_registration_review(donor, target, annotation_path, output):
     annotations = json.loads(Path(annotation_path).read_text(encoding="utf-8"))
     report = review_mesh_registration(donor, target, annotations)
     with Path(output).open("x", encoding="utf-8") as stream:
+        json.dump(report, stream, indent=2, allow_nan=False)
+    return report
+
+
+def save_hybrid_review(donor, target, annotation_path, report_path, output):
+    """Fit the carrier in world space and export a positional review copy when it passes."""
+    from scipy.interpolate import RBFInterpolator
+
+    report_path, output = Path(report_path), Path(output)
+    if (Path(donor).suffix.lower() != ".glb" or Path(target).suffix.lower() != ".glb"
+            or report_path.suffix.lower() != ".json" or output.suffix.lower() != ".glb"
+            or report_path.exists() or output.exists()):
+        raise ValueError("Selecciona dos GLB de entrada y rutas nuevas JSON y GLB de salida.")
+    annotations = json.loads(Path(annotation_path).read_text(encoding="utf-8"))
+    alignment = review_mesh_registration(donor, target, annotations)
+    blockers = [blocker for blocker in alignment["blockers"] if blocker != "spatial_mismatch"]
+    report = {"alignment": alignment, "status": "hold_for_review", "blockers": blockers}
+    if not blockers:
+        scene = _load_scene(donor)
+        if len(scene.graph.nodes_geometry) != 1:
+            raise ValueError("El ajuste requiere una sola instancia de la superficie portadora.")
+        world, name = scene.graph[scene.graph.nodes_geometry[0]]
+        mesh = scene.geometry[name]
+        if not isinstance(mesh, trimesh.Trimesh):
+            raise ValueError("La superficie portadora debe estar triangulada.")
+        source_fit, target_fit, source_held, target_held = map(np.asarray, _paired_landmarks(annotations))
+        extent = np.linalg.norm(np.ptp(target_fit, axis=0))
+        center = target_fit.mean(axis=0)
+        rigid = np.array(alignment["transform"])
+        rigid_fit = trimesh.transform_points(source_fit, rigid)
+        rigid_held = trimesh.transform_points(source_held, rigid)
+        rbf = RBFInterpolator((rigid_fit - center) / extent, (target_fit - rigid_fit) / extent,
+                              kernel="thin_plate_spline", smoothing=1e-5)
+        held = rigid_held + rbf((rigid_held - center) / extent) * extent
+        holdout_error = float(np.linalg.norm(held - target_held, axis=1).max() / extent)
+        baseline = trimesh.transform_points(mesh.vertices, rigid @ world)
+        offsets = rbf((baseline - center) / extent) * extent
+        adjusted = baseline + offsets
+        displacement = float(np.linalg.norm(offsets, axis=1).max() / extent)
+        before = baseline[mesh.faces]
+        after = adjusted[mesh.faces]
+        before_edges = np.roll(before, -1, axis=1) - before
+        after_edges = np.roll(after, -1, axis=1) - after
+        lengths = np.linalg.norm(before_edges, axis=2)
+        ratios = np.divide(np.linalg.norm(after_edges, axis=2), lengths,
+                           out=np.zeros_like(lengths), where=lengths > 0)
+        before_normal = np.cross(before_edges[:, 0], before_edges[:, 1])
+        after_normal = np.cross(after_edges[:, 0], after_edges[:, 1])
+        fold_count = int(np.count_nonzero(np.einsum("ij,ij->i", before_normal, after_normal) <= 0))
+        report.update(holdout_error=holdout_error, max_relative_displacement=displacement,
+                      edge_ratio=[float(ratios.min()), float(ratios.max())], flipped_or_degenerate_faces=fold_count,
+                      vertices=len(mesh.vertices), triangles=len(mesh.faces))
+        if holdout_error > .025 or holdout_error >= alignment["holdout_error"] - 1e-6:
+            blockers.append("independent_holdout")
+        if displacement > .08 or ratios.min() < .60 or ratios.max() > 1.60 or fold_count:
+            blockers.append("surface_distortion")
+        if not blockers:
+            if sha256_file(donor) != alignment["donor_sha256"] or sha256_file(target) != alignment["target_sha256"]:
+                raise ValueError("Las superficies cambiaron durante el ajuste.")
+            mesh.vertices = trimesh.transform_points(adjusted, np.linalg.inv(world))
+            payload = scene.export(file_type="glb")
+            with output.open("xb") as stream:
+                stream.write(payload)
+            report.update(status="visual_review_required", output_sha256=sha256_file(output))
+    with report_path.open("x", encoding="utf-8") as stream:
         json.dump(report, stream, indent=2, allow_nan=False)
     return report

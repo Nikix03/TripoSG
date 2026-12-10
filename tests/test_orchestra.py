@@ -1,4 +1,5 @@
 from pathlib import Path
+import json
 import sys
 from subprocess import CompletedProcess
 import tempfile
@@ -15,6 +16,31 @@ from aethryx_orchestra import MODES, admission, job_parameters, missing_dependen
 
 
 class OrchestraTests(unittest.TestCase):
+    def test_regional_worker_limits_the_face_diagnostic_to_face_and_head(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source, runner = root / "crop.png", root / "worker.py"
+            image = Image.new("RGBA", (4, 4))
+            image.putpixel((1, 1), (255, 0, 0, 255))
+            image.save(source)
+            fixture = root / "fixture.glb"
+            trimesh.creation.icosphere().export(fixture)
+            runner.write_text("import shutil, sys\n"
+                              "shutil.copyfile(sys.argv[4], sys.argv[2])\n", encoding="utf-8")
+            runtime = {"python": sys.executable, "runner": str(runner), "source": str(fixture),
+                       "weights": folder, "overlay": ""}
+            for region in ("face", "hair"):
+                data = job_parameters("hunyuan_shape", source, region=region)
+                result = run_stage(data, runtime, root / region, RESOURCE_PRESETS["gaming"], Event())
+                evidence = json.loads((result.parent / "provenance.json").read_text(encoding="utf-8"))
+                self.assertEqual(evidence["input_sha256"], sha256_file(source))
+                self.assertEqual(evidence["output_sha256"], sha256_file(fixture))
+                review = evidence["regional_review"]
+                self.assertEqual(review["acceptance"], "pending_review")
+                self.assertEqual(review["region"], region)
+                self.assertEqual(review["triangle_list_face_count"], 1280)
+                self.assertEqual("facial_topology" in review, region == "face")
+
     @patch("aethryx_orchestra.subprocess.run")
     def test_native_import_failure_blocks_an_otherwise_discoverable_runtime(self, run):
         run.side_effect = [CompletedProcess([], 0, stdout="[]"), CompletedProcess([], 1)]
