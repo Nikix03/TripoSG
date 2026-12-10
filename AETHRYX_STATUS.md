@@ -1,5 +1,12 @@
 # Estado de AETHRYX Studio
 
+## 9 de diciembre de 2026 · Genesis Metamorphosis X3
+
+- Partió de `9f36fc4` en la rama aislada `kiria/genesis-metamorphosis-x3`. Pasaron 287 pruebas en Windows con el entorno compartido. El informe [Metamorphosis X3](AETHRYX_METAMORPHOSIS_X3_REPORT.md) registra controles, errores, licencias, recursos y resultados.
+- El relleno con conectividad exterior de 26 vecinos halló cero cavidades cerradas en los campos Hunyuan crudos de 128³ y 256³. Quitó tres cavidades de la envolvente 256³, con IoU 1,000 y 106 bordes abiertos dominantes. Se detuvo el barrido de resolución. Las vistas y candidatos quedan en el expediente privado.
+- El ajuste híbrido por anclas bajó el error máximo independiente de 2,783 % a 0,219 % en una prueba controlada y conservó índices, UV y colocación de instancia. Neural Orchestra registra procedencia por región y aplica el cribado facial a rostro y cabeza aislados. Siguen pendientes la portadora anatómica de Niki, la transferencia de detalle, la reproyección y las pruebas de deformación.
+- En una copia aislada de Unity 2022.3.22f1 con SDK 3.10.6, el ensayo de 13 texturas BC7 redujo de 74,56 a 34,25 MB sobre Poiyomi. El SDK conservó 69.702 triángulos, 53 huesos, 15 visemas y 23 morphs. Very Poor persiste por los 18 skinned renderers. El seguimiento facial nativo está disponible en el SDK y requiere pruebas de deformación y seguimiento. TexTransTool, VPM CLI y UniVRM aún requieren validar sus dependencias. La aceptación de Niki y la aprobación de distribución siguen pendientes.
+
 ## 28 de noviembre de 2026 · Genesis Evolution X
 
 - Pasaron 120 pruebas con `.\.venv\Scripts\python.exe -m unittest discover -s tests`.
