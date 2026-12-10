@@ -1,21 +1,29 @@
 """Read-only topology screening for an isolated, unrigged head candidate."""
 import argparse
-import hashlib
 import json
 from pathlib import Path
 
 import numpy as np
 import trimesh
+from aethryx_geometry_recovery import sha256_file
 
 
 def screen_head(path):
     path = Path(path)
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    digest = sha256_file(path)
     scene = trimesh.load(path, force="scene", process=False)
     meshes = scene.dump()
     if not len(meshes) or not all(isinstance(m, trimesh.Trimesh) for m in meshes):
         raise ValueError("Expected a triangular scene")
     mesh = trimesh.util.concatenate(meshes)
+    report = screen_topology(mesh)
+    if sha256_file(path) != digest:
+        raise ValueError("Source changed during review")
+    return {"sha256": digest, **report}
+
+
+def screen_topology(mesh):
+    """Measure a static, isolated surface without modifying the source."""
     if not len(mesh.faces) or not np.isfinite(mesh.vertices).all():
         raise ValueError("Expected nonempty finite geometry")
     vertices, inverse = np.unique(mesh.vertices, axis=0, return_inverse=True)
@@ -38,9 +46,7 @@ def screen_head(path):
         flags.append("very_low_compactness")
     if len(parts) > 32:
         flags.append("fragmentation")
-    if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
-        raise RuntimeError("Source changed during review")
-    return {"sha256": digest, "faces": int(len(mesh.faces)), "components": int(len(parts)),
+    return {"faces": int(len(mesh.faces)), "components": int(len(parts)),
             "dominant_faces": int(len(main.faces)), "closed_consistent": closed,
             "euler": euler, "estimated_genus": genus, "area": area, "volume": volume,
             "compactness": compactness, "flags": flags,

@@ -3,10 +3,23 @@ import unittest
 from pathlib import Path
 
 import trimesh
+import numpy as np
+
 from face_quality import screen_head
+from scripts.review_hunyuan_field import extract_field
 
 
 class FaceQualityTests(unittest.TestCase):
+    def test_grid_extraction_round_trip_preserves_topology(self):
+        xyz = np.indices((17, 17, 17), dtype=np.float32) - 8
+        field = (np.sum(xyz**2, axis=0) - 24.5)[None]
+        mesh = extract_field(field)
+        report = self.screen(mesh)
+        self.assertEqual(report["faces"], len(mesh.faces))
+        self.assertEqual(report["components"], 1)
+        self.assertEqual(report["estimated_genus"], 0)
+        self.assertGreater(abs(report["volume"]), 0)
+
     def screen(self, mesh):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "candidate.glb"

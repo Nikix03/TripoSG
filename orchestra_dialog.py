@@ -107,6 +107,8 @@ def open_orchestra(studio):
                command=lambda: studio._queue_character_gen(queue_only=True)).pack(anchor="w", pady=4)
     ttk.Button(frame, text="Inspeccionar bordes geométricos…",
                command=lambda: inspect_geometry(dialog)).pack(anchor="w", pady=4)
+    ttk.Button(frame, text="Revisar topología de cabeza aislada…",
+               command=lambda: inspect_geometry(dialog, head=True)).pack(anchor="w", pady=4)
     ttk.Button(frame, text="Reparar piso conservando el atlas…",
                command=lambda: repair_floor(studio, dialog)).pack(anchor="w", pady=4)
     ttk.Button(frame, text="Validar anclas 3D de un donante…",
@@ -261,13 +263,14 @@ def repair_floor(studio, parent):
     studio.load_model(output)
 
 
-def inspect_geometry(parent, *, depth=False):
+def inspect_geometry(parent, *, depth=False, head=False):
     import json
     from aethryx_geometry_recovery import _world_mesh_from_path, review_boundary_groups
     from scripts.review_depth_layers import compare_depth_layers
 
     paths = filedialog.askopenfilenames(parent=parent, filetypes=[("Mallas GLB", "*.glb")],
-                                        title="Dos volúmenes aislados" if depth else "Una malla GLB")
+                                        title=("Dos volúmenes aislados" if depth else
+                                               "Candidato de cabeza estático y aislado" if head else "Una malla GLB"))
     if not paths:
         return
     try:
@@ -282,6 +285,10 @@ def inspect_geometry(parent, *, depth=False):
                 raise ValueError("Elige x, y o z.")
             report = compare_depth_layers([_world_mesh_from_path(path) for path in paths],
                                           "xyz".index(axis.strip().lower()))
+        elif head:
+            from face_quality import screen_head
+            report = screen_head(paths[0])
+            report["scope"] = "Cribado experimental de topología. Requiere revisión visual y anatómica."
         else:
             report = review_boundary_groups(paths[0])
     except (OSError, ValueError) as exc:
