@@ -108,6 +108,9 @@ class NikixEvolutionTests(unittest.TestCase):
                 self.assertTrue(piece.is_volume)
                 self.assertEqual(list(component_pose_contacts(scene, name).values()),
                                  [{"contacts": 0, "inside": 0}] * 3)
+        poses = component_pose_contacts(scene, "prenda-pantalon", include_strain=True)
+        self.assertAlmostEqual(poses["reposo"]["edge_strain"]["p95_relative_change"], 0, places=4)
+        self.assertGreater(poses["brazos elevados"]["edge_strain"]["edges"], 0)
 
     def test_layered_hair_uses_head_bounds_on_an_unstyled_template(self):
         body = load_body_template(BUNDLED_BODY)

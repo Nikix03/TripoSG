@@ -711,7 +711,7 @@ class ComponentDialog(tk.Toplevel):
 
         def check():
             lines = []
-            for pose, report in component_pose_contacts(self.avatar.scene, node).items():
+            for pose, report in component_pose_contacts(self.avatar.scene, node, include_strain=True).items():
                 strain = report["edge_strain"]
                 change = strain["p95_relative_change"]
                 detail = f", cambio P95 de aristas {change:.1%}" if change is not None else ""
