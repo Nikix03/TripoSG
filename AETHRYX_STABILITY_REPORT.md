@@ -48,3 +48,18 @@ A 60° las botas activas se desplazan en promedio 0,216 y 0,219 unidades, la opu
 ## Genesis Voice
 
 Desde motion-final.glb intacto (b81d0b7aab115df227846e471ba69994b93fa6b288cfe072b125afcfa3fecdc7), primera copia oral.glb 6a01f342f19a223baa81691de5373ca0dd5020ace56f21ec42e49b351b6a708c. Sustitución local de 206 caras por 174 con labios y fondo interior. Se descartó el trazado angular por cruces y se trianguló el anillo en la carta UV original. 69.968 caras. Cero caras cruzadas en reposo y 21 controles individuales reabiertos. Aperturas verticales aa 0,009, oh 0,0076, ou 0,0047, ff 0,0023 y pp 0,00006 en unidades GLB. Pendiente comprobación de accesorios orales y SDK. Sin aprobación de entrega.
+
+## Genesis Voice - Recuperacion final
+
+- Candidato local: user_images/voice.glb.
+- SHA-256: 53a5dd721e78fb30bd8ea7cbb8ac916c28e1710e8b56b036780d744b8472c8b7.
+- 70.000 triangulos.
+- Placa dental superior y lengua procedural.
+- 15 visemas evaluados.
+- 22 estados sin autointersecciones detectadas.
+- SHA-256 del GLB coincide con voice.json.
+- Sintaxis Python y suite de regresion correctas.
+- Evidencia visual local: voice.png.
+- Pendiente validacion final en Unity y SDK VRChat.
+- Avatar experimental sin aprobacion de entrega.
+

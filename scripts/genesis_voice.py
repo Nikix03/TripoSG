@@ -37,7 +37,7 @@ def patch(v, f):
     loop = [max(boundary, key=lambda i: v[i, 0])]
     while boundary[loop[-1]] != loop[0]:
         if len(loop) >= len(boundary):
-            raise ValueError("Contorno oral invÃ¡lido")
+            raise ValueError("Contorno oral inválido")
         loop.append(boundary[loop[-1]])
     if len(loop) != 46 or cut.sum() != 206:
         raise ValueError("Parche oral inesperado")
@@ -79,6 +79,28 @@ def strip(a, b):
     return triangles
 
 
+def oral_details(lift, width=11.5, height=.28, ff=False):
+    # One upper dental plate, then a flattened ten-sided tongue inside the recess.
+    span = min(6.4, width*.6)
+    bottom = 370.34 if ff else 371.3
+    teeth = trimesh.creation.box(extents=[2*span, 2.2, 1.2])
+    teeth.apply_translation([0, bottom+1.1, 118.2])
+    t = np.arange(10)*2*np.pi/10
+    # A rounded front and a deeper base behind the lower lip.
+    tongue = np.c_[span*np.cos(t), 366.35+lift+2.35*np.sin(t), np.full(10, 114.)]
+    tongue = np.vstack([tongue, [0, 367.3+lift, 117.4], [0, 366.5+lift, 111.8]])
+    faces = []
+    for i in range(10):
+        j = (i+1)%10
+        faces.extend([[i, j, 10], [j, i, 11]])
+    points = np.vstack((teeth.vertices, tongue))
+    dental_uv = (teeth.vertices[:, :2]-[0, 371.35])*[.18, .4]
+    dental_uv += (teeth.vertices[:, 2:3]-120.4)*[.15, .18]
+    uv = np.vstack(([377, 183]+dental_uv,
+                    [185, 741]+(tongue[:, :2]-[0, 366])*.17))
+    return points, np.vstack((teeth.faces, np.array(faces)+8)), (uv+.5)/1024
+
+
 def mouth(name):
     key = name.removeprefix("vrc.v_")
     height, width, push, lift = SPEECH.get(key, (.28, 11.5, 0, 0))
@@ -93,7 +115,7 @@ def mouth(name):
     cheek = np.c_[20*X, 371+np.where(Y > 0, 11, 9.4)*Y, 130-10*X**2+4.5*Y]
     chamber = np.c_[width*X, 370+7.5*Y, np.full(N, 112.)]
     # Repeated corners isolate skin, lip and cavity UV charts.
-    return np.vstack([cheek, crest, crest, rim, rim, chamber, [0, 370, 105]])*.001
+    return np.vstack([cheek, crest, crest, rim, rim, chamber, [0, 370, 105], oral_details(lift, width, height, key == "ff")[0]])*.001
 
 
 def swatch(center, scale):
@@ -109,11 +131,13 @@ def rebuild(g):
     base = mouth("rest")
     uv = np.vstack([sample(base[:2*N, :2]), swatch((856, 46), 1.3), swatch((856, 46), .6),
                     swatch((717, 839), 1.6), swatch((717, 839), .8), np.array([717.5, 839.5])/1024])
+    _, details, detail_uv = oral_details(0)
+    uv = np.vstack((uv, detail_uv))
     triangles = bridge(a["TEXCOORD_0"], loop, uv[:N])
     for offset in (0, 2*N, 4*N):
         triangles.extend(strip(len(v)+offset, len(v)+offset+N))
     triangles.extend([[len(v)+5*N+i, len(v)+5*N+(i+1)%N, len(v)+6*N] for i in range(N)])
-    faces = np.vstack([f[~cut], triangles])
+    faces = np.vstack([f[~cut], triangles, details+len(v)+6*N+1])
     # Remove unused vertices inside the old disk. Keep all remaining attributes verbatim.
     used, remap = np.unique(faces, return_inverse=True)
     j = np.zeros((len(base), 4), np.uint16)
