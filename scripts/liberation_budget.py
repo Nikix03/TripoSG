@@ -1,4 +1,4 @@
-﻿"""Reduce a modular research rig by retaining original UV and skin samples."""
+"""Reduce a modular research rig by retaining original UV and skin samples."""
 import argparse
 from hashlib import sha256
 from pathlib import Path
@@ -31,17 +31,23 @@ def audit(parts):
                 watertight=bool(mesh.is_volume), faces=len(f), euler=int(mesh.euler_number))
 
 
-def simplify_batch(attrs, f, pivots, limit):
+def simplify_batch(attrs, f, pivots, limit, *, refine=False, reverse=False):
     v = attrs["POSITION"]
     mesh = trimesh.Trimesh(v, f, process=False)
     edges = mesh.edges_unique
     lock = (v[:, 1] > .32) | (abs(v[:, 0]) > .32)
+    if refine:
+        lock = (v[:, 1] > .327) & (v[:, 2] > .055) & (abs(v[:, 0]) < .105)
+        # Preserve both cuffs across intermediate arm rotations.
+        lock |= abs(v[:, 0]) > .32
     for point in pivots:
-        lock |= np.linalg.norm(v-point, axis=1) < .023
+        lock |= np.linalg.norm(v-point, axis=1) < (.012 if refine else .023)
     lock[edges[np.bincount(mesh.edges_unique_inverse) != 2]] = True
     # Protect creases and silhouette edges for front and profile.
     normals = mesh.face_normals[mesh.face_adjacency]
     contour = ((normals[:, 0]*normals[:, 1])[:, [0, 2]] < 0).any(1)
+    if refine:
+        contour &= mesh.face_adjacency_angles > .45
     lock[mesh.face_adjacency_edges[contour | (mesh.face_adjacency_angles > .7)]] = True
     a, b = edges.T
     graph = csr_matrix((np.ones(len(a)), (a, b)), shape=(len(v),)*2)
@@ -56,7 +62,7 @@ def simplify_batch(attrs, f, pivots, limit):
         i, j = edges[k]
         if busy[i] or busy[j]:
             continue
-        if lock[i]:
+        if lock[i] or (reverse and not lock[j]):
             i, j = j, i
         mapping[i] = j
         busy[graph.indices[graph.indptr[i]:graph.indptr[i+1]]] = True
