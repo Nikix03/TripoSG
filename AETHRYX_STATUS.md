@@ -1073,3 +1073,4 @@ ISNet en lote verificado en cuatro vistas con una compilación NPU. CPU más rá
 
 ## Genesis Stability
 Rodilla derecha 195 → 0 caras autointersectadas a 25°. Persiste un puente entre pantorrillas. Pendientes brazos y cortes. Ver AETHRYX_STABILITY_REPORT.md.
+Stability. Cero caras cruzadas en ambos brazos a 30° y cero distancia entre cortes en dos combinaciones de poses. Falta optimización.
