@@ -212,3 +212,39 @@ class CharacterGenTests(unittest.TestCase):
             self.assertEqual(admit.call_count, 2)
             self.assertEqual(len(attempts), 2)
             self.assertEqual(json.loads((attempts[0] / "resources.json").read_text())["status"], "memory")
+
+    def test_reviewed_view_roles_leave_synthesized_views_intact(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            tools = root / "source" / "first_life"
+            tools.mkdir(parents=True)
+            worker = root / "runtime" / "Scripts" / "python.exe"
+            worker.parent.mkdir(parents=True)
+            worker.touch()
+            for script in ("first-life-2d.py", "first-life-3d.py"):
+                (tools / script).touch()
+            image = root / "input.png"
+            Image.new("RGB", (2, 2)).save(image)
+            data = {"inputs": [str(image)], "hashes": [fingerprint(image)],
+                    "settings": {"steps": 48, "seed": 617}}
+
+            def stage(command, scratch, cancel, **options):
+                if "first-life-2d.py" in command[2]:
+                    for index in range(4):
+                        Image.new("RGB", (2, 2), (index * 50, 0, 0)).save(scratch / f"view-{index:02}.png")
+                else:
+                    ordered = Path(command[-2])
+                    record = json.loads((ordered / "view-integrity.json").read_text())
+                    self.assertEqual(record["original_indices"], [0, 2, 1, 3])
+                    self.assertEqual(record["origin"], "synthesized_reviewed")
+                    self.assertEqual(fingerprint(ordered / "view-01.png"),
+                                     fingerprint(root / "job/views/view-02.png"))
+                    textured_fixture(scratch / "output.glb")
+
+            with (
+                patch.dict("os.environ", AETHRYX_CHARACTERGEN_ROOT=str(root)),
+                patch("aethryx_charactergen._admit"),
+                patch("aethryx_charactergen._execute", stage),
+            ):
+                self.assertTrue(Path(run_character_gen(root / "job", data, Event(), lambda *_: None,
+                                                        review_views=lambda _: (0, 2, 1, 3))).is_file())

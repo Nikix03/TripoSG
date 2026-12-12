@@ -1535,10 +1535,19 @@ class AethryxStudio(tk.Tk):
         policy = self.resource_policy
         events = Queue()
 
+        def review_views(paths):
+            reviewed = []
+            ready = threading.Event()
+            events.put(("review", (paths, reviewed, ready)))
+            while not cancelled.is_set() and not ready.wait(.2):
+                pass
+            return reviewed[0] if reviewed else None
+
         def work():
             try:
                 result = run_character_gen(folder, data, cancelled,
-                                           lambda index, label: events.put(("stage", (index, label))), policy)
+                                           lambda index, label: events.put(("stage", (index, label))), policy,
+                                           review_views=review_views)
             except CharacterGenCancelled:
                 events.put(("cancelled", None))
             except Exception as exc:
@@ -1557,6 +1566,16 @@ class AethryxStudio(tk.Tk):
                 self.progress.configure(value=50 * index)
                 self.status.set(f"{index + 1}/2 · {label}")
                 self.after(100, poll)
+            elif state == "review":
+                paths, reviewed, ready = value
+                try:
+                    if not cancelled.is_set():
+                        reviewed.append(self._review_character_gen_views(paths))
+                except (OSError, tk.TclError) as exc:
+                    self.append_log(f"No se completó la revisión de vistas: {exc}")
+                finally:
+                    ready.set()
+                self.after(100, poll)
             elif state == "cancelled" or cancelled.is_set():
                 self._generation_cancelled(detail="CharacterGen cancelado. Reintenta desde la cola.")
             elif state == "failed":
@@ -1568,6 +1587,45 @@ class AethryxStudio(tk.Tk):
 
         threading.Thread(target=work, daemon=True).start()
         self.after(100, poll)
+
+    def _review_character_gen_views(self, paths):
+        thumbnails = []
+        for path in paths:
+            with Image.open(path) as source:
+                tile = source.convert("RGBA")
+                tile.thumbnail((160, 244))
+            thumbnails.append(tile)
+        dialog = tk.Toplevel(self)
+        dialog.title("Revisar vistas sintéticas de CharacterGen")
+        dialog.transient(self)
+        dialog.grab_set()
+        roles = ("Derecha", "Espalda", "Izquierda", "Frente")
+        roles_by_view = []
+        previews = []
+        reviewed = []
+        for column, (tile, role) in enumerate(zip(thumbnails, roles)):
+            photo = ImageTk.PhotoImage(tile, master=dialog)
+            previews.append(photo)
+            ttk.Label(dialog, image=photo).grid(row=0, column=column, padx=4, pady=8)
+            selection = tk.StringVar(dialog, value=role)
+            roles_by_view.append(selection)
+            ttk.Combobox(dialog, values=roles, textvariable=selection, state="readonly",
+                         width=12).grid(row=1, column=column, padx=4)
+
+        def accept():
+            chosen = [value.get() for value in roles_by_view]
+            if set(chosen) != set(roles):
+                messagebox.showerror("CharacterGen", "Asigna cada ángulo a una sola vista.", parent=dialog)
+                return
+            reviewed.append([chosen.index(role) for role in roles])
+            dialog.destroy()
+
+        ttk.Button(dialog, text="Reconstruir con este orden", command=accept).grid(
+            row=2, column=0, columnspan=2, padx=4, pady=8)
+        ttk.Button(dialog, text="Dejar para después", command=dialog.destroy).grid(
+            row=2, column=2, columnspan=2, padx=4, pady=8)
+        self.wait_window(dialog)
+        return reviewed[0] if reviewed else None
 
     def _choose_autorig_component(self, components):
         suggestion = suggest_body_candidate(components)

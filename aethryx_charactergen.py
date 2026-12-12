@@ -323,7 +323,7 @@ def _execute(command, folder, cancel, *, on_progress=None, steps=None, policy=No
             raise ValueError(f"CharacterGen salió con código {process.returncode}. Registro: {folder}\n{tail}")
 
 
-def run_character_gen(folder, data, cancel, on_stage, policy=None, *, on_progress=None):
+def run_character_gen(folder, data, cancel, on_stage, policy=None, *, on_progress=None, review_views=None):
     local = heavy_resources_root() / "External" / "charactergen-experiment"
     fallback = local if local.is_dir() else install_root() / "external" / "charactergen-experiment"
     root = Path(os.environ.get("AETHRYX_CHARACTERGEN_ROOT") or fallback).resolve()
@@ -444,7 +444,28 @@ def run_character_gen(folder, data, cancel, on_stage, policy=None, *, on_progres
                         "--seed", str(data["settings"]["seed"])]
             run_stage(0, "first-life-2d.py", views, staged_arguments, "Segmentación y síntesis multivista")
 
-    run_stage(1, "first-life-3d.py", result, lambda path: [str(views), str(path)],
+    reconstruction_views = views
+    if review_views is not None and len(data["inputs"]) == 1:
+        inputs = tuple(views / f"view-{index:02}.png" for index in range(4))
+        expected = [fingerprint(path) for path in inputs]
+        order = review_views(inputs)
+        check_cancel()
+        if order is None:
+            raise CharacterGenCancelled()
+        if (len(order) != 4 or any(type(index) is not int for index in order)
+                or set(order) != {0, 1, 2, 3}):
+            raise ValueError("Confirma un orden que use las cuatro vistas exactamente una vez.")
+        reconstruction_views = Path(mkdtemp(prefix="vistas-revisadas-", dir=folder))
+        for destination, index in enumerate(order):
+            target = reconstruction_views / f"view-{destination:02}.png"
+            copyfile(inputs[index], target)
+            if fingerprint(target) != expected[index]:
+                raise ValueError("Una vista cambió durante la revisión.")
+        (reconstruction_views / "view-integrity.json").write_text(
+            json.dumps({"origin": "synthesized_reviewed", "roles": ["right", "back", "left", "front"],
+                        "input_sha256": data["hashes"], "original_indices": list(order),
+                        "views": [expected[index] for index in order]}), encoding="utf-8")
+    run_stage(1, "first-life-3d.py", result, lambda path: [str(reconstruction_views), str(path)],
               "Reconstrucción neural, UV y texturas")
     check_cancel()
     return native_review_mesh(result)
