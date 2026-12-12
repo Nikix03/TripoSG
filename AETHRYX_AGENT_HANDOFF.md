@@ -230,3 +230,7 @@ El checkpoint artístico `d64ffe4` pasó 193 pruebas. Connect añadió después 
 ## 12 de diciembre de 2026 · Genesis Ascension X
 
 La rama independiente publicó el checkpoint funcional e90a9a8. El candidato de rostro Hunyuan de Niki se verificó en Unity como prefab estático de 987.482 triángulos. Los ajustes híbridos global y localizado quedaron bloqueados por sus controles independientes y distorsión superficial. Para continuar, hacen falta correspondencias anatómicas genuinamente independientes y una superficie que conserve ojos, boca y contactos. La captura de origen, los informes y los productos de Unity quedan en los artefactos locales. Consultar [el informe de Ascension X](AETHRYX_ASCENSION_X_REPORT.md) para la recuperación de ramas, las mediciones y las pruebas.
+
+## 12 de diciembre de 2026 · Genesis Singularity X
+
+La rama independiente parte del SHA remoto de Ascension X. Se dispone de una variante estática de Niki de 70.000 triángulos importada en Unity y una de 100.000 para revisión. ICP y MediaPipe se evaluaron contra los controles independientes existentes y no superaron el 2,5 %. La prioridad para retomar anatomía es obtener observaciones laterales independientes y revisar las correspondencias en el plano frontal, especialmente labio y mentón. Los dos GLB nuevos de TripoSR y las comparaciones permanecen en evidencia privada. Los filtros de geometría, el flujo de Studio y las mediciones se describen en el [informe Singularity X](AETHRYX_SINGULARITY_X_REPORT.md).
