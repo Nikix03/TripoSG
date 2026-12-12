@@ -14,8 +14,11 @@ def main():
     parser.add_argument("landmarks", type=Path)
     parser.add_argument("report", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--localized", action="store_true",
+                        help="Fade residual deformation outside the landmark region.")
     args = parser.parse_args()
-    report = save_hybrid_review(args.carrier, args.target, args.landmarks, args.report, args.output)
+    report = save_hybrid_review(args.carrier, args.target, args.landmarks, args.report, args.output,
+                                localized=args.localized)
     print(json.dumps(report, indent=2, allow_nan=False))
     return int(bool(report["blockers"]))
 

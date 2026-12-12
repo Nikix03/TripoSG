@@ -400,6 +400,36 @@ public static class AethryxBridgeSmoke {
         catch (Exception exc) { Debug.LogException(exc); EditorApplication.Exit(1); }
     }
 
+    public static void TestStaticReview()
+    {
+        try
+        {
+            var path = Environment.GetEnvironmentVariable("AETHRYX_UNITY_STATIC");
+            if (string.IsNullOrWhiteSpace(path))
+                throw new InvalidOperationException("AETHRYX_UNITY_STATIC is required.");
+            var before = AssetDatabase.FindAssets("GenesisStaticReview t:Prefab").ToHashSet();
+            var instance = AethryxImporter.ImportStatic(path);
+            try
+            {
+                var guid = AssetDatabase.FindAssets("GenesisStaticReview t:Prefab").Single(id => !before.Contains(id));
+                var asset = AssetDatabase.GUIDToAssetPath(guid);
+                var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(asset);
+                var meshes = prefab.GetComponentsInChildren<MeshFilter>();
+                int faces = meshes.Sum(filter => filter.sharedMesh.triangles.Length / 3);
+                if (faces == 0 || prefab.GetComponent<Animator>() != null ||
+                    prefab.GetComponentsInChildren<SkinnedMeshRenderer>().Length != 0)
+                    throw new InvalidOperationException("The static prefab has an unexpected geometry or rig.");
+                if (int.TryParse(Environment.GetEnvironmentVariable("AETHRYX_UNITY_STATIC_TRIANGLES"), out var expected)
+                    && faces != expected)
+                    throw new InvalidOperationException($"Expected {expected} triangles, imported {faces}.");
+                Debug.Log($"AETHRYX_STATIC_REVIEW triangles={faces} meshes={meshes.Length} prefab={asset}");
+            }
+            finally { UnityEngine.Object.DestroyImmediate(instance); }
+            EditorApplication.Exit(0);
+        }
+        catch (Exception exc) { Debug.LogException(exc); EditorApplication.Exit(1); }
+    }
+
     static int CaptureStaticCandidate()
     {
         var candidate = AethryxImporter.ImportStatic(Environment.GetEnvironmentVariable("AETHRYX_UNITY_STATIC"));

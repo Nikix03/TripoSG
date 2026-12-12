@@ -47,6 +47,7 @@ def conversation_request(question, evidence, history):
 
 
 ALLOWED_DEVICES = ("CPU", "NPU")
+WORKER_SYSTEM_VARIABLES = {"SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "PATH", "COMSPEC", "TEMP", "TMP"}
 
 
 def _select_device(requested=None):
@@ -54,6 +55,14 @@ def _select_device(requested=None):
     if device not in ALLOWED_DEVICES:
         raise ValueError("El dispositivo local de KIRIA debe ser CPU o NPU.")
     return device
+
+
+def _worker_environment(root, cache, source=None):
+    source = os.environ if source is None else source
+    env = {key: value for key, value in source.items() if key.upper() in WORKER_SYSTEM_VARIABLES}
+    env.update(AETHRYX_KIRIA_RUNTIME=str(root), AETHRYX_OPENVINO_KIRIA_CACHE=str(cache),
+               OPENVINO_TELEMETRY_OPTOUT="1", HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1")
+    return env
 
 
 def generate_local(question, evidence, history, cancel, *, device=None):
@@ -73,11 +82,7 @@ def generate_local(question, evidence, history, cancel, *, device=None):
     script = find_script("aethryx_kiria_local.py")
     if script is None:
         raise RuntimeError("Falta el worker de KIRIA en esta instalación.")
-    env = {
-        **os.environ,
-        "AETHRYX_KIRIA_RUNTIME": str(root),
-        "AETHRYX_OPENVINO_KIRIA_CACHE": str(user_data_root() / "Cache" / "OpenVINO-KIRIA"),
-    }
+    env = _worker_environment(root, user_data_root() / "Cache" / "OpenVINO-KIRIA")
     args = [str(root / "venv/Scripts/python.exe"), "-I", str(script)]
     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           env=env, text=True, encoding="utf-8",

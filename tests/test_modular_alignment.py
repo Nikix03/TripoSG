@@ -8,9 +8,19 @@ import trimesh
 
 from aethryx_geometry_recovery import sha256_file
 from aethryx_modular_alignment import review_donor_alignment, review_mesh_registration, save_hybrid_review
+from scripts.review_projected_landmarks import lift_front_pixels
 
 
 class ModularAlignmentTests(unittest.TestCase):
+    def test_pixel_rays_distinguish_visible_and_hidden_layers_from_each_side(self):
+        mesh = trimesh.creation.box()
+        for front_z in (1, -1):
+            visible, outside = lift_front_pixels(mesh, mesh.bounds, [[49.5, 49.5], [0, 0]],
+                                                 (100, 100), front_z)
+            np.testing.assert_allclose(visible["position"], [0, 0, .5 * front_z])
+            self.assertEqual(visible["depth_layers"], 2)
+            self.assertIsNone(outside)
+
     def test_bounded_nonrigid_fit_preserves_faces_uv_and_node_transform(self):
         import json
 
@@ -49,6 +59,10 @@ class ModularAlignmentTests(unittest.TestCase):
             np.testing.assert_array_equal(recovered.geometry[name].faces, mesh.faces)
             np.testing.assert_allclose(recovered.geometry[name].visual.uv, uv, atol=1e-6)
             self.assertEqual(sha256_file(donor), annotations["donor_sha256"])
+            localized = save_hybrid_review(donor, target, manifest, root / "localized.json",
+                                           root / "localized.glb", localized=True)
+            self.assertEqual(localized["status"], "visual_review_required")
+            self.assertEqual(localized["deformation"], "localized")
             for landmark in annotations["landmarks"].values():
                 if landmark["role"] == "holdout":
                     landmark["target"] = [0, 0, 0]
