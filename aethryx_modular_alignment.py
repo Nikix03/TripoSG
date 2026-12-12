@@ -104,6 +104,71 @@ def save_registration_review(donor, target, annotation_path, output):
     return report
 
 
+def save_icp_review(donor, target, annotation_path, output):
+    """Compare a normal-filtered surface registration with the original similarity."""
+    from aethryx_anatomical_icp import refine_anatomical_icp
+
+    annotations = json.loads(Path(annotation_path).read_text(encoding="utf-8"))
+    report = review_mesh_registration(donor, target, annotations)
+    donor_fit, target_fit, donor_holdout, target_holdout = map(np.asarray, _paired_landmarks(annotations))
+    extent = np.linalg.norm(np.ptp(target_fit, axis=0))
+    similarity = np.asarray(report["transform"])
+    refined = similarity
+    steps = []
+    blockers = [blocker for blocker in report["blockers"] if blocker != "spatial_mismatch"]
+    if not blockers:
+        surfaces = [trimesh.util.concatenate(_load_scene(path).dump()) for path in (donor, target)]
+        refined, steps = refine_anatomical_icp(*surfaces, similarity, donor_fit, target_fit)
+
+    def errors(points, expected, transform):
+        return np.linalg.norm(trimesh.transform_points(points, transform) - expected, axis=1) / extent
+
+    fit_error = float(errors(donor_fit, target_fit, refined).max())
+    initial = errors(donor_holdout, target_holdout, similarity)
+    final = errors(donor_holdout, target_holdout, refined)
+    if not steps:
+        blockers.append("insufficient_surface_correspondence")
+    if fit_error > .025 or final.max() > .025 or final.max() >= initial.max() - 1e-6:
+        blockers.append("independent_registration_failed")
+    report.update(method="anchored_regional_icp", surface_iterations=steps,
+                  refined_transform=refined.tolist(), refined_fit_error=fit_error,
+                  refined_holdout_error=float(final.max()), fit_extent=float(extent), icp_blockers=blockers,
+                  holdout_landmarks={
+                      name: {"similarity": float(before), "icp": float(after)}
+                      for name, before, after in zip(
+                          (name for name, pair in annotations["landmarks"].items() if pair["role"] == "holdout"),
+                          initial, final,
+                      )
+                  })
+    evidence = annotations.get("landmark_evidence")
+    if isinstance(evidence, dict):
+        report["landmark_evidence"] = evidence
+        if evidence.get("kind") == "visible_surface_rays":
+            # This is a projection diagnostic in the declared target camera basis.
+            offsets = (trimesh.transform_points(donor_holdout, refined) - target_holdout) / extent
+            for record, offset in zip(report["holdout_landmarks"].values(), offsets):
+                record.update(in_plane_error=float(np.linalg.norm(offset[:2])),
+                              depth_error=float(abs(offset[2])))
+    with Path(output).open("x", encoding="utf-8") as stream:
+        json.dump(report, stream, indent=2, allow_nan=False)
+    return report
+
+
+def summarize_icp_review(report):
+    """Provide a path-free diagnosis for Studio and KIRIA."""
+    blockers = report["icp_blockers"]
+    checks = tuple(report["holdout_landmarks"].values())
+    worst = max(checks, key=lambda check: check["icp"])
+    recommendation = "Revisa el encaje visual por región antes de continuar."
+    if blockers:
+        recommendation = "Revisa las correspondencias y aporta controles independientes."
+        if worst.get("depth_error", 0) > worst.get("in_plane_error", 0):
+            recommendation = "Revisa la profundidad del control más afectado en una vista independiente."
+    return {"status": "available", "blocked": bool(blockers), "similarity_error": report["holdout_error"],
+            "icp_error": report["refined_holdout_error"], "threshold": .025,
+            "independent_points": len(checks), "recommendation": recommendation}
+
+
 def save_hybrid_review(donor, target, annotation_path, report_path, output, *, localized=False):
     """Fit the carrier in world space and export a positional review copy when it passes."""
     from scipy.interpolate import RBFInterpolator

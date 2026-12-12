@@ -986,7 +986,7 @@ def hair_clearance_bodies(preview):
 
 
 def component_pose_contacts(scene, node):
-    """Check a component in rest, demonstration pose and raised arms."""
+    """Check contacts and edge deformation on a component in representative poses."""
     from aethryx_modular import body_contacts
 
     solver = PosePreview(scene)
@@ -999,11 +999,24 @@ def component_pose_contacts(scene, node):
         poses["flexión anatómica de dedos"] = finger_curl_rotations(solver.skeleton, hand, 20)
         poses["flexión de estrés (X)"] = {hand + finger + "Proximal": (20, 0, 0)
                                          for finger in ("Index", "Middle", "Ring", "Little")}
+    rest = solver.parts[node]
+    left, right = rest.edges_unique.T
+    rest_lengths = np.linalg.norm(rest.vertices[right] - rest.vertices[left], axis=1)
+    valid = rest_lengths > np.finfo(float).eps
+    left, right, rest_lengths = left[valid], right[valid], rest_lengths[valid]
     for name, pose in poses.items():
         vertices, _ = solver.evaluate(pose)
         body, component = (solver.parts[key].copy() for key in (BODY, node))
         body.vertices, component.vertices = vertices[BODY], vertices[node]
-        result[name] = body_contacts(body, component)
+        report = body_contacts(body, component)
+        moved_lengths = np.linalg.norm(component.vertices[right] - component.vertices[left], axis=1)
+        ratios = moved_lengths / rest_lengths
+        report["edge_strain"] = {
+            "edges": len(ratios),
+            "p95_relative_change": float(np.quantile(np.abs(ratios - 1), .95)) if len(ratios) else None,
+            "shortened_below_10_percent": int(np.count_nonzero(ratios < .1)),
+        }
+        result[name] = report
     return result
 
 

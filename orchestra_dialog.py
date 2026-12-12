@@ -21,6 +21,8 @@ from studio_project import validate_settings
 
 
 def open_orchestra(studio):
+    from anatomical_marks_dialog import open_anatomical_marks
+
     dialog = tk.Toplevel(studio)
     dialog.title("Neural Orchestra")
     dialog.transient(studio)
@@ -121,6 +123,11 @@ def open_orchestra(studio):
                command=lambda: repair_floor(studio, dialog)).pack(anchor="w", pady=4)
     ttk.Button(frame, text="Validar anclas 3D de un donante…",
                command=lambda: review_registration(dialog)).pack(anchor="w", pady=4)
+    ttk.Button(frame, text="Revisar marcas anatómicas…",
+               command=lambda: open_anatomical_marks(studio, dialog)).pack(anchor="w", pady=4)
+    icp_review = ttk.Button(frame, text="Comparar registro anatómico con ICP…",
+                            command=lambda: review_registration(dialog, studio=studio, button=icp_review))
+    icp_review.pack(anchor="w", pady=4)
     ttk.Button(frame, text="Inspeccionar capas en profundidad…",
                command=lambda: inspect_geometry(dialog, depth=True)).pack(anchor="w")
     npu_mode = tk.StringVar(value="Automático")
@@ -215,8 +222,8 @@ def register_legacy(studio, parent, engine):
         messagebox.showerror("Neural Orchestra", str(exc), parent=parent)
 
 
-def review_registration(parent):
-    from aethryx_modular_alignment import save_registration_review
+def review_registration(parent, *, studio=None, button=None):
+    from aethryx_modular_alignment import save_icp_review, save_registration_review, summarize_icp_review
 
     selected = []
     for title, extension in (("GLB donante", ".glb"), ("GLB de destino", ".glb"),
@@ -228,6 +235,34 @@ def review_registration(parent):
     output = filedialog.asksaveasfilename(parent=parent, title="Guardar informe de registro",
                                           defaultextension=".json", filetypes=[("JSON", "*.json")])
     if not output:
+        return
+    if studio is not None:
+        button.state(["disabled"])
+
+        def finish(summary, error):
+            if not parent.winfo_exists():
+                return
+            button.state(["!disabled"])
+            if error:
+                messagebox.showerror("Registro anatómico", error, parent=parent)
+                return
+            studio.last_anatomical_review = summary
+            status = "Rechazado" if summary["blocked"] else "Requiere revisión visual"
+            messagebox.showinfo("Registro anatómico",
+                                f"Similitud {summary['similarity_error']:.2%} · "
+                                f"ICP {summary['icp_error']:.2%}\n"
+                                f"{status}. {summary['recommendation']}", parent=parent)
+
+        def work():
+            try:
+                report = save_icp_review(*selected, output)
+                summary = summarize_icp_review(report)
+            except Exception as exc:
+                studio.after(0, finish, None, str(exc))
+            else:
+                studio.after(0, finish, summary, None)
+
+        Thread(target=work, daemon=True).start()
         return
     try:
         report = save_registration_review(*selected, output)

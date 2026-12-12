@@ -710,10 +710,13 @@ class ComponentDialog(tk.Toplevel):
             return
 
         def check():
-            return " · ".join(
-                f"{pose}: {report['contacts']} contactos, {report['inside']} dentro"
-                for pose, report in component_pose_contacts(self.avatar.scene, node).items()
-            )
+            lines = []
+            for pose, report in component_pose_contacts(self.avatar.scene, node).items():
+                strain = report["edge_strain"]
+                change = strain["p95_relative_change"]
+                detail = f", cambio P95 de aristas {change:.1%}" if change is not None else ""
+                lines.append(f"{pose}: {report['contacts']} contactos, {report['inside']} dentro{detail}")
+            return " · ".join(lines)
 
         self._edit_background(check, node, updates_scene=False)
 

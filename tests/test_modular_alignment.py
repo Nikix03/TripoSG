@@ -1,5 +1,7 @@
 ﻿import unittest
 
+import json
+
 import numpy as np
 
 from pathlib import Path
@@ -7,7 +9,8 @@ from tempfile import TemporaryDirectory
 import trimesh
 
 from aethryx_geometry_recovery import sha256_file
-from aethryx_modular_alignment import review_donor_alignment, review_mesh_registration, save_hybrid_review
+from aethryx_modular_alignment import (review_donor_alignment, review_mesh_registration, save_hybrid_review,
+                                       save_icp_review, summarize_icp_review)
 from scripts.review_projected_landmarks import lift_front_pixels
 
 
@@ -19,11 +22,36 @@ class ModularAlignmentTests(unittest.TestCase):
                                                  (100, 100), front_z)
             np.testing.assert_allclose(visible["position"], [0, 0, .5 * front_z])
             self.assertEqual(visible["depth_layers"], 2)
+            self.assertAlmostEqual(visible["depth_span"], 1)
+            np.testing.assert_allclose(visible["visible_normal"], [0, 0, front_z])
             self.assertIsNone(outside)
 
-    def test_bounded_nonrigid_fit_preserves_faces_uv_and_node_transform(self):
-        import json
+    def test_icp_holdout_changes_scores_without_changing_the_fit(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            surface = root / "surface.glb"
+            mesh = trimesh.creation.icosphere(subdivisions=2)
+            mesh.visual = trimesh.visual.TextureVisuals(uv=mesh.vertices[:, :2] * .5 + .5)
+            mesh.export(surface)
+            digest = sha256_file(surface)
+            anchors = root / "anchors.json"
+            landmarks = {
+                str(index): {"role": "fit" if index in (0, 1, 4, 8) else "holdout",
+                             "donor": mesh.vertices[index].tolist(), "target": mesh.vertices[index].tolist()}
+                for index in (0, 1, 4, 8, 9, 10)
+            }
+            spec = {"donor_sha256": digest, "target_sha256": digest, "landmarks": landmarks}
+            anchors.write_text(json.dumps(spec), encoding="utf-8")
+            baseline = save_icp_review(surface, surface, anchors, root / "first.json")
+            landmarks["9"]["target"] = mesh.vertices[11].tolist()
+            anchors.write_text(json.dumps(spec), encoding="utf-8")
+            report = save_icp_review(surface, surface, anchors, root / "second.json")
+            self.assertTrue(report["surface_iterations"])
+            np.testing.assert_allclose(report["refined_transform"], baseline["refined_transform"])
+            self.assertGreater(report["refined_holdout_error"], baseline["refined_holdout_error"])
+            self.assertTrue(summarize_icp_review(report)["blocked"])
 
+    def test_bounded_nonrigid_fit_preserves_faces_uv_and_node_transform(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             donor, target = root / "donor.glb", root / "target.glb"

@@ -45,9 +45,14 @@ def lift_front_pixels(mesh, bounds, pixels, size, front_z):
             continue
         z = triangles[eligible[hit], :, 2]
         depth = (z[:, 0] + u[hit] * (z[:, 1] - z[:, 0]) + v[hit] * (z[:, 2] - z[:, 0]))
-        visible = depth[np.argmax(front_z * depth)]
-        layers = 1 + np.count_nonzero(np.diff(np.sort(depth)) > units * .1)
-        results.append({"position": [*point.tolist(), float(visible)], "depth_layers": int(layers)})
+        visible_index = int(np.argmax(front_z * depth))
+        sorted_depth = np.sort(depth)
+        layers = 1 + np.count_nonzero(np.diff(sorted_depth) > units * .1)
+        normal = mesh.face_normals[eligible[hit][visible_index]]
+        results.append({"position": [*point.tolist(), float(depth[visible_index])],
+                        "depth_layers": int(layers),
+                        "depth_span": float(sorted_depth[-1] - sorted_depth[0]),
+                        "visible_normal": normal.tolist()})
     return results
 
 
@@ -56,6 +61,8 @@ def build_annotations(donor, target, spec, output):
     landmarks = spec["landmarks"]
     report = {"landmarks": {name: {"role": pair["role"]} for name, pair in landmarks.items()},
               "landmark_evidence": {"kind": "visible_surface_rays", "depth": "inferred_from_mesh"}}
+    if isinstance(spec.get("annotation_provenance"), str):
+        report["landmark_evidence"]["annotation_provenance"] = spec["annotation_provenance"]
     for side, path in (("donor", donor), ("target", target)):
         view = spec[side]
         digest = sha256_file(path)
@@ -77,7 +84,9 @@ def build_annotations(donor, target, spec, output):
         details = {}
         for index, (name, pixel, hit) in enumerate(zip(landmarks, pixels, hits), start=1):
             report["landmarks"][name][side] = hit["position"]
-            details[name] = {"pixel": pixel, "depth_layers": hit["depth_layers"]}
+            details[name] = {"pixel": pixel, **{
+                field: hit[field] for field in ("depth_layers", "depth_span", "visible_normal")
+            }}
             x, y = pixel
             color = "#e7ff74" if landmarks[name]["role"] == "holdout" else "#26e5eb"
             draw.ellipse((x-3, y-3, x+3, y+3), outline=color, width=2)

@@ -263,6 +263,11 @@ TOOL_REGISTRY = {
         "Muestra las métricas de la última priorización regional sin abrir ni exponer archivos.",
         {}, ("read",), True, True,
     ),
+    "get_anatomical_review": ToolDefinition(
+        "get_anatomical_review",
+        "Resume el último registro anatómico ejecutado en Studio.",
+        {}, ("read",), True, True,
+    ),
     "get_generation_preferences": ToolDefinition(
         "get_generation_preferences",
         "Muestra la selección del motor y la configuración local sin exponer rutas.",
@@ -362,6 +367,7 @@ def answer_local_question(question, context):
     normalized = unicodedata.normalize("NFKD", question.casefold())
     words = set(re.findall(r"[a-z]+", "".join(char for char in normalized if not unicodedata.combining(char))))
     routes = (
+        ({"anatomia", "anatomico", "anclas", "icp"}, "get_anatomical_review"),
         ({"error", "fallo", "falla", "fallan", "funciona"}, "get_last_worker_diagnostic"),
         ({"vram", "ram", "gpu", "cpu", "npu", "hardware", "recursos"}, "get_hardware_snapshot"),
         ({"motor", "motores", "modelo", "modelos", "runtime", "runtimes"}, "get_installed_environment"),
@@ -409,6 +415,10 @@ def execute_tool(name, inputs, project_context=None, write_allowed=False):
         })
         if name == "get_project_context":
             return get_project_context(context)
+        if name == "get_anatomical_review":
+            return context.get("last_anatomical_review") or {
+                "status": "unavailable", "reason": "Ejecuta la comparación anatómica en Neural Orchestra.",
+            }
         if name == "analyze_project_diagnostics":
             return analyze_project_diagnostics(context)
         if name == "get_avatar_scene_graph":
