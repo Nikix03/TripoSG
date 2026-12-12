@@ -1076,3 +1076,4 @@ Rodilla derecha 195 → 0 caras autointersectadas a 25°. Persiste un puente ent
 Stability. Cero caras cruzadas en ambos brazos a 30° y cero distancia entre cortes en dos combinaciones de poses. Falta optimización.
 Stability 70k. Unity Humanoid y SDK Medium en PC, Very Poor en móvil. Cero cruces en 20 poses y una combinación. Pendiente estiramiento localizado en pantorrillas. Sin aprobación de entrega.
 Stability. Suite final de 300 pruebas correctas en 96,649 s, incluida la comprobación del GLB privado.
+Refinement. Pantorrillas separadas, máximo a 60° de 4,02× a 1,42×. Tres pruebas correctas, PC Medium. Persisten 16 caras cruzadas en el control adicional de tronco.

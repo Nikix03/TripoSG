@@ -23,3 +23,14 @@ Desde la copia estable de 101.200 y la variante conservada de 87.670 (5727030d95
 - Unity 2022.3.22f1, proyecto temporal aislado. GenesisAvatar.prefab e39fd43d3bc687481d64de48471bba45e16e88b627cad8d72ad10690191e7164 → GenesisPoiyomi.prefab 2a7c836fe9a731b963ef6142e6286bf1b7556649e26fce9844e8871944756c76 → Research.prefab 0c6b3ebd755d982726bc0aaac6bf3c0805f305ac2b22cba256562edbe7d43dd2. Humanoid válido, albedo corporal conservado, 57 huesos, 15 visemas, 1 PhysBone, 1 collider y 2 clips. SDK PC Medium, móvil Very Poor por polígonos, seis renderizadores y seis materiales. Sin aprobación ni publicación de avatar. Evidencias locales en user_images/UnityStable, unity-stable.log, sweep.json y strain.json.
 
 Tres pruebas dirigidas y 300 pruebas finales correctas en 96,649 s con el entorno del padre. El control físico de regresión requiere la copia local stable.glb.
+
+## Genesis Refinement
+
+Una estrategia sobre stable.glb intacto. Ejecutar `../.venv/Scripts/python.exe -m scripts.refine_calves user_images/stable.glb user_images/refined.glb` con destino nuevo. Se sustituyeron los 27 triángulos del puente por dos cierres independientes que muestrean sus UV originales. Se retiró la influencia cruzada. SHA-256 d27aee41c3cf90df424c278b7bd7394ab40daec862e77fbbcfb7d44ee66d83a6.
+
+| Flexión derecha | Estiramiento máximo | Cambio relativo absoluto P95 |
+|---|---|---|
+| 25° | 2,02× → 1,19× | 19,60 % → 11,21 % |
+| 60° | 4,02× → 1,42× | 44,86 % → 25,01 % |
+
+A 60° las botas activas se desplazan en promedio 0,216 y 0,219 unidades, la opuesta menos de 1e−7. Cero cruces en reposo, 20 poses, cabeza, cabello y combinación. Cero separación entre cortes. El control adicional de tronco conserva las mismas 16 caras cruzadas de origen. Tres pruebas dirigidas correctas. Unity Humanoid y SDK Medium en PC, 70.000 triángulos, 57 huesos, 15 visemas y PhysBone en el prefab de investigación. Sin aprobación ni subida.
