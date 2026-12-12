@@ -1065,3 +1065,4 @@ Las variantes faciales Hunyuan de 100.000 y 70.000 triángulos conservaron la to
 
 ## Liberation X
 Niki 617 separada en cuatro nodos experimentales con atlas. Arrastre reducido con anclajes rígidos. Cortes abiertos, entrega y distribución pendientes. Ver AETHRYX_LIBERATION_X_REPORT.md.
+Reducción 617 a 100.000 sin autointersecciones en reposo. Studio ofrece la operación. La meta de 70.000 sigue abierta.

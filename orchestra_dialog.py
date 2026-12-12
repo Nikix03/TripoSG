@@ -124,6 +124,9 @@ def open_orchestra(studio):
     neural_floor = ttk.Button(frame, text="Cerrar corte de una malla neuronal…",
                               command=lambda: repair_neural_cut(studio, dialog, neural_floor))
     neural_floor.pack(anchor="w", pady=4)
+    liberation = ttk.Button(frame, text="Separar rig 617 y reducir a 100k (experimental)…",
+                             command=lambda: review_liberation(studio, dialog, liberation))
+    liberation.pack(anchor="w", pady=4)
     ttk.Button(frame, text="Validar anclas 3D de un donante…",
                command=lambda: review_registration(dialog)).pack(anchor="w", pady=4)
     ttk.Button(frame, text="Revisar marcas anatómicas…",
@@ -280,13 +283,36 @@ def review_registration(parent, *, studio=None, button=None):
                         f"{report['holdout_error']:.2%}\nResultado · {summary}", parent=parent)
 
 
+def review_liberation(studio, parent, button):
+    from aethryx_liberation import split
+    from scripts.liberation_budget import reduce_rig
+
+    def process(source, output):
+        modular = Path(output).with_suffix(".modular.glb")
+        split(source, modular)
+        report = reduce_rig(modular, output)
+        return (f"{report['after']['faces']} caras. Revisa cabello, falda y botas en el visor. "
+                "Los cortes pueden abrirse en pose. Solo investigación.")
+
+    _review_copy(studio, parent, button, "Rig neuronal verificado 617", process)
+
+
 def repair_neural_cut(studio, parent, button):
     from scripts.repair_neural_floor import repair_neural_floor
+
+    def process(source, output):
+        result = repair_neural_floor(source, output)
+        return f"{result['added_faces']} caras de cierre. Revisa la copia en el visor."
+
+    _review_copy(studio, parent, button, "Superficie neuronal sin textura", process)
+
+
+def _review_copy(studio, parent, button, title, process):
 
     if not studio._workspace_available():
         return
     types = [("Malla GLB", "*.glb")]
-    source = filedialog.askopenfilename(parent=parent, title="Superficie neuronal sin textura", filetypes=types)
+    source = filedialog.askopenfilename(parent=parent, title=title, filetypes=types)
     if not source:
         return
     output = filedialog.asksaveasfilename(parent=parent, title="Copia de revisión",
@@ -300,15 +326,14 @@ def repair_neural_cut(studio, parent, button):
             return
         button.state(["!disabled"])
         if error:
-            messagebox.showerror("Corte neuronal", error, parent=parent)
+            messagebox.showerror(title, error, parent=parent)
             return
         studio.load_model(output)
-        messagebox.showinfo("Corte neuronal", f"{result['added_faces']} caras de cierre. Revisa la copia en el visor.",
-                            parent=parent)
+        messagebox.showinfo(title, result, parent=parent)
 
     def work():
         try:
-            result = repair_neural_floor(source, output)
+            result = process(source, output)
         except Exception as exc:
             studio.after(0, finish, None, str(exc))
         else:

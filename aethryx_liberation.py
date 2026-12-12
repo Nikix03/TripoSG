@@ -76,12 +76,12 @@ def add_part(g, i, name, arrays, faces):
              for key, value in arrays.items()}
     primitive = dict(attributes=attrs, indices=g.accessor(faces.ravel(), "SCALAR", 5125), material=0, mode=4)
     mesh = dict(name=name, primitives=[primitive])
-    if i:
+    if i == len(doc["meshes"]):
         doc["nodes"][0]["children"].append(len(doc["nodes"]))
         doc["nodes"].append(dict(name=name, mesh=i, skin=0))
         doc["meshes"].append(mesh)
     else:
-        doc["meshes"][0] = mesh
+        doc["meshes"][i] = mesh
     return primitive
 
 
