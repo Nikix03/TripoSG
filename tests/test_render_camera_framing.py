@@ -1,11 +1,29 @@
 import unittest
 
 import numpy as np
+import trimesh
 
 from aethryx_rendering import orthographic_camera
+from scripts.review_multiview_landmarks import review_point, view_projection
 
 
 class OrthographicCameraTests(unittest.TestCase):
+    def test_multiview_audit_detects_conflicting_profile_and_unconstrained_depth(self):
+        mesh = trimesh.creation.box()
+        point = np.array([.2, .1, .5])
+        cameras = {
+            "front": view_projection(mesh.bounds, (0, 0, 1), (430, 540)),
+            "side": view_projection(mesh.bounds, (1, 0, 0), (430, 540)),
+        }
+        observations = {name: matrix @ point + offset for name, (matrix, offset) in cameras.items()}
+        measured = review_point(observations, cameras, mesh)
+        self.assertTrue(measured["admissible"])
+        np.testing.assert_allclose(measured["point"], point)
+        observations["side"][1] += 20
+        self.assertFalse(review_point(observations, cameras, mesh)["admissible"])
+        with self.assertRaises(ValueError):
+            review_point(observations, dict.fromkeys(cameras, cameras["front"]), mesh)
+
     def test_full_bounds_fit_front_side_and_rear_non_origin_mesh(self):
         bounds = np.array([[3., -2., -1.], [5., 4., 2.]])
         size = (900, 600)

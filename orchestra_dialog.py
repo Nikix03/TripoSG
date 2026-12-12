@@ -121,6 +121,9 @@ def open_orchestra(studio):
                command=lambda: inspect_geometry(dialog, head=True)).pack(anchor="w", pady=4)
     ttk.Button(frame, text="Reparar piso conservando el atlas…",
                command=lambda: repair_floor(studio, dialog)).pack(anchor="w", pady=4)
+    neural_floor = ttk.Button(frame, text="Cerrar corte de una malla neuronal…",
+                              command=lambda: repair_neural_cut(studio, dialog, neural_floor))
+    neural_floor.pack(anchor="w", pady=4)
     ttk.Button(frame, text="Validar anclas 3D de un donante…",
                command=lambda: review_registration(dialog)).pack(anchor="w", pady=4)
     ttk.Button(frame, text="Revisar marcas anatómicas…",
@@ -275,6 +278,43 @@ def review_registration(parent, *, studio=None, button=None):
     messagebox.showinfo("Registro anatómico",
                         f"Error de ajuste {report['fit_error']:.2%} · control independiente "
                         f"{report['holdout_error']:.2%}\nResultado · {summary}", parent=parent)
+
+
+def repair_neural_cut(studio, parent, button):
+    from scripts.repair_neural_floor import repair_neural_floor
+
+    if not studio._workspace_available():
+        return
+    types = [("Malla GLB", "*.glb")]
+    source = filedialog.askopenfilename(parent=parent, title="Superficie neuronal sin textura", filetypes=types)
+    if not source:
+        return
+    output = filedialog.asksaveasfilename(parent=parent, title="Copia de revisión",
+                                         defaultextension=".glb", filetypes=types)
+    if not output:
+        return
+    button.state(["disabled"])
+
+    def finish(result, error):
+        if not parent.winfo_exists():
+            return
+        button.state(["!disabled"])
+        if error:
+            messagebox.showerror("Corte neuronal", error, parent=parent)
+            return
+        studio.load_model(output)
+        messagebox.showinfo("Corte neuronal", f"{result['added_faces']} caras de cierre. Revisa la copia en el visor.",
+                            parent=parent)
+
+    def work():
+        try:
+            result = repair_neural_floor(source, output)
+        except Exception as exc:
+            studio.after(0, finish, None, str(exc))
+        else:
+            studio.after(0, finish, result, None)
+
+    Thread(target=work, daemon=True).start()
 
 
 def repair_floor(studio, parent):

@@ -20,7 +20,7 @@ from aethryx_anime import hair_locks
 from aethryx_modular import (BODY, EYES, ModularAvatar, apply_material, clear_hair_penetrations, facial_vertices,
                             fit_garment_with_clearance, fit_sleeves, recolor_iris, write_new_glb)
 from aethryx_ollama import LOCAL_ACTIONS, OllamaProvider
-from aethryx_kiria_local import generate_local, local_ready
+from aethryx_kiria_local import generate_local, local_ready, technical_model
 from aethryx_kiria_developer import (TEST_TARGETS, answer_developer_question, conversation_code_evidence,
                                      explicit_developer_query, run_developer_tests)
 from aethryx_kiria_memory import KiriaMemory
@@ -188,6 +188,7 @@ class KiriaDialog(tk.Toplevel):
         self.keep_local_history = tk.BooleanVar(value=False)
         self.save_local_turns = tk.BooleanVar(value=False)
         self.local_state = tk.StringVar(value="CPU · Desactivado" if local_ready() else "CPU · Modelo no disponible")
+        self.local_profile = tk.StringVar(value="Ligero")
         self.protocol("WM_DELETE_WINDOW", self.close)
         names = [tool["name"] for tool in tool_catalog() if tool["available"]]
         self.tool = tk.StringVar(value="analyze_project_diagnostics")
@@ -236,6 +237,9 @@ class KiriaDialog(tk.Toplevel):
         ttk.Button(local, text="Borrar historial", command=self._clear_history).pack(side="left")
         ttk.Button(local, text="Conversar", command=self.converse_local).pack(side="left", padx=6)
         ttk.Button(local, text="Cancelar", command=self.local_cancel.set).pack(side="left")
+        if technical_model() is not None:
+            ttk.Combobox(local, textvariable=self.local_profile, values=("Ligero", "Técnico"),
+                         state="readonly", width=8).pack(side="left", padx=4)
         ttk.Label(local, textvariable=self.local_state).pack(side="right")
         privacy = ttk.Frame(self, padding=8)
         privacy.pack(fill="x")
@@ -389,12 +393,17 @@ class KiriaDialog(tk.Toplevel):
         self._log("Consulta para conversación CPU", question)
         history = tuple(self.local_history)
         save_turn = self.save_local_turns.get()
+        profile = self.local_profile.get().casefold()
 
         def operation():
             evidence = conversation_code_evidence(question)
             if evidence is None:
                 evidence = answer_local_question(question, self.context)
-            return evidence, generate_local(question, evidence, history, self.local_cancel, device="CPU")
+            if evidence.get("tool") == "get_anatomical_review" and evidence.get("status") == "available":
+                verdict = "Rechazado." if evidence["blocked"] else "Pendiente de revisión visual."
+                return evidence, {"text": f"{verdict} {evidence['recommendation']}", "profile": "revisión Studio"}
+            return evidence, generate_local(question, evidence, history, self.local_cancel, device="CPU",
+                                            profile=profile)
 
         def completed(pair):
             evidence, response = pair
@@ -408,7 +417,7 @@ class KiriaDialog(tk.Toplevel):
                 self._log(title, json.dumps(facts, ensure_ascii=False))
             if evidence.get("action"):
                 self._log("Recomendación", evidence["action"])
-            self._log("Conversación CPU · interpretación del modelo", response["text"])
+            self._log(f"Conversación CPU · {response.get('profile', profile)}", response["text"])
             if save_turn and self.save_local_turns.get():
                 try:
                     memory = KiriaMemory(user_data_root() / "KIRIA" / "memory.sqlite3")

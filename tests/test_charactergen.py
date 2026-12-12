@@ -16,7 +16,8 @@ import numpy as np
 
 from aethryx_charactergen import CharacterGenMemoryError, GiB, _admit, _execute, fingerprint, run_character_gen
 from aethryx_adaptive import RESOURCE_PRESETS
-from aethryx_charactergen import CharacterGenCancelled, CharacterGenPressure, _await_admission, latest_resource_evidence
+from aethryx_charactergen import (CharacterGenCancelled, CharacterGenPressure, CharacterGenWorkerMemoryError,
+                                 _await_admission, latest_resource_evidence)
 from aethryx_charactergen import (_record_view_integrity, _verify_view_integrity, verified_front_snapshot,
                                  verified_native_orientation)
 
@@ -178,3 +179,36 @@ class CharacterGenTests(unittest.TestCase):
                 result = run_character_gen(root / "job", data, Event(), lambda *_: None)
                 self.assertTrue(Path(result).is_file())
                 self.assertTrue(attempts[0].is_dir())
+
+    def test_worker_oom_readmits_once_without_regenerating_views(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            tools = root / "source" / "first_life"
+            tools.mkdir(parents=True)
+            worker = root / "runtime" / "Scripts" / "python.exe"
+            worker.parent.mkdir(parents=True)
+            worker.touch()
+            (tools / "first-life-3d.py").touch()
+            image = root / "input.png"
+            Image.new("RGB", (2, 2)).save(image)
+            data = {"inputs": [str(image)] * 4, "hashes": [fingerprint(image)] * 4}
+            attempts = []
+
+            def stage(command, scratch, cancel, **options):
+                attempts.append(scratch)
+                if len(attempts) == 1:
+                    image.unlink()
+                    raise CharacterGenWorkerMemoryError("simulated allocation failure")
+                textured_fixture(scratch / "output.glb")
+
+            with (
+                patch.dict("os.environ", AETHRYX_CHARACTERGEN_ROOT=str(root)),
+                patch("aethryx_charactergen._admit") as admit,
+                patch("aethryx_charactergen._execute", stage),
+            ):
+                result = run_character_gen(root / "job", data, Event(), lambda *_: None,
+                                           RESOURCE_PRESETS["máximo rendimiento"])
+            self.assertTrue(Path(result).is_file())
+            self.assertEqual(admit.call_count, 2)
+            self.assertEqual(len(attempts), 2)
+            self.assertEqual(json.loads((attempts[0] / "resources.json").read_text())["status"], "memory")

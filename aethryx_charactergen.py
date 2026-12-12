@@ -32,6 +32,10 @@ class CharacterGenPressure(CharacterGenMemoryError):
     """A transient condition that can be rechecked without starting a worker."""
 
 
+class CharacterGenWorkerMemoryError(CharacterGenMemoryError):
+    """The isolated worker exited after failing a memory check or allocation."""
+
+
 GiB = 1024**3
 _PEAKS = ("peak_process_rss_bytes", "peak_cuda_reserved_bytes", "peak_cuda_allocated_bytes")
 
@@ -310,8 +314,9 @@ def _execute(command, folder, cancel, *, on_progress=None, steps=None, policy=No
                 stream.seek(max(0, stream.seek(0, 2) - 2000))
                 tail = stream.read().decode("utf-8", errors="replace")
             if any(marker in tail.casefold() for marker in ("cuda out of memory", "outofmemoryerror",
-                                                           "cuda error: out of memory", "not enough memory", "memoryerror")):
-                raise CharacterGenMemoryError(
+                                                           "cuda error: out of memory", "not enough memory", "memoryerror",
+                                                           "memoria ram disponible insuficiente")):
+                raise CharacterGenWorkerMemoryError(
                     f"CharacterGen informó memoria insuficiente. Se conservaron las etapas válidas. "
                     f"Reintenta cuando haya recursos. Registro: {folder}\n{tail}"
                 )
@@ -333,7 +338,7 @@ def run_character_gen(folder, data, cancel, on_stage, policy=None, *, on_progres
         if cancel.is_set():
             raise CharacterGenCancelled()
 
-    def run_stage(number, script, output, arguments, label):
+    def attempt_stage(number, script, output, arguments, label):
         check_cancel()
         if not python.is_file() or not (tools / script).is_file():
             raise ValueError("Falta el runtime privado CharacterGen. Configura AETHRYX_CHARACTERGEN_ROOT.")
@@ -382,6 +387,15 @@ def run_character_gen(folder, data, cancel, on_stage, policy=None, *, on_progres
             evidence.update(elapsed_seconds=perf_counter() - started, worker=_worker_measurements(scratch))
             (scratch / "resources.json").write_text(json.dumps(evidence, indent=2, allow_nan=False), encoding="utf-8")
         scratch.rename(output)
+
+    def run_stage(number, script, output, arguments, label):
+        try:
+            attempt_stage(number, script, output, arguments, label)
+        except CharacterGenWorkerMemoryError:
+            if policy is None or not policy.wait_seconds:
+                raise
+            on_stage(number, "Memoria insuficiente · volver a comprobar antes de reintentar una vez")
+            attempt_stage(number, script, output, arguments, label)
 
     check_cancel()
     if result.is_dir():

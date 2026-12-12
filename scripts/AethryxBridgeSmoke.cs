@@ -539,6 +539,8 @@ public static class AethryxBridgeSmoke {
                 throw new InvalidOperationException("The imported body did not deform after rotating the upper arm.");
             Debug.Log("AETHRYX_GENERATED_IMPORT renderers=" + renderers.Length
                 + " humanoid=True upperArmDisplacement=" + displacement);
+            if (Environment.GetEnvironmentVariable("AETHRYX_UNITY_RESEARCH_SDK") == "1")
+                ReportX2("NeuralResearch", root);
             EditorApplication.Exit(0);
         }
         catch (Exception error)

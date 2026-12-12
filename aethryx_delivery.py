@@ -23,6 +23,8 @@ from studio_project import load_project, save_project, validate_finite_json
 
 def package_for_unity(avatar, output, *, hair_chains=None):
     audit = inspect_avatar_glb(avatar)
+    if audit.get("research_only"):
+        raise ValueError("El rig experimental carece de aprobación para preparar una entrega.")
     if not audit["valid_native_glb"]:
         raise ValueError("El paquete requiere un GLB articulado válido.")
     from aethryx_runtime import find_resource, find_unity_package
@@ -41,6 +43,8 @@ def package_for_unity(avatar, output, *, hair_chains=None):
     }
     if hair_chains:
         chains_audit = inspect_avatar_glb(hair_chains)
+        if chains_audit.get("research_only"):
+            raise ValueError("La variante experimental de cadenas requiere aprobación para entrega.")
         if not chains_audit["valid_native_glb"]:
             raise ValueError("La variante de cadenas capilares no pasó la auditoría GLB.")
         manifest["hair_chain_variant"] = "Assets/AETHRYX/avatar-cadenas.glb"

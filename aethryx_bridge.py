@@ -176,6 +176,8 @@ def inspect_avatar_glb(path):
         errors.append("El clip nativo de prueba no deforma el cuerpo.")
     return {
         "valid_native_glb": not errors and bool(skinned), "errors": errors,
+        "research_only": (doc.get("extras") or {}).get("aethryxResearchOnly") is True
+                         if isinstance(doc.get("extras"), dict) else False,
         "joints": len(joints), "skinned_nodes": skinned, "triangles": triangles,
         "skinned_material_slots": material_slots,
         "base_color_materials": sum("base_color" in channels for channels in maps),

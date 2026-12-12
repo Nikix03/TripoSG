@@ -749,7 +749,8 @@ def _batch_pc_character(glb, nodes):
         _batch_skin_nodes(glb, [node for node in skinned if "skin" in node and node["name"].startswith(prefix)])
 
 
-def export_rigged_avatar(scene, path, influences=4, *, profile="Studio Original", estimate_face=True):
+def export_rigged_avatar(scene, path, influences=4, *, profile="Studio Original", estimate_face=True,
+                        research_only=False):
     avatar = ModularAvatar(scene)
     if BODY not in avatar.nodes:
         raise ValueError("La escena necesita un nodo cuerpo-base creado por Genesis.")
@@ -770,6 +771,8 @@ def export_rigged_avatar(scene, path, influences=4, *, profile="Studio Original"
     facial = facial_morphs(body) if estimate_face else {}
     glb = _GlbBuffers(trimesh.Scene(parts).export(file_type="glb", include_normals=True))
     data = glb.document
+    if research_only:
+        data.setdefault("extras", {})["aethryxResearchOnly"] = True
     guides = hair_physics_guides(originals)
     if guides:
         data.setdefault("extras", {})["aethryxHairGuides"] = guides
