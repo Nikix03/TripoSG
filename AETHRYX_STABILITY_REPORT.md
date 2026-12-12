@@ -34,3 +34,7 @@ Una estrategia sobre stable.glb intacto. Ejecutar `../.venv/Scripts/python.exe -
 | 60° | 4,02× → 1,42× | 44,86 % → 25,01 % |
 
 A 60° las botas activas se desplazan en promedio 0,216 y 0,219 unidades, la opuesta menos de 1e−7. Cero cruces en reposo, 20 poses, cabeza, cabello y combinación. Cero separación entre cortes. El control adicional de tronco conserva las mismas 16 caras cruzadas de origen. Tres pruebas dirigidas correctas. Unity Humanoid y SDK Medium en PC, 70.000 triángulos, 57 huesos, 15 visemas y PhysBone en el prefab de investigación. Sin aprobación ni subida.
+
+## Genesis Motion
+
+`../.venv/Scripts/python.exe -m scripts.genesis_motion user_images/refined.glb user_images/motion.glb`. SHA-256 23cf075cecdd42d7a5a55328403de699a34a9d8af2ea86560827e311da18d287. Se descartó una redistribución global por altura por introducir cruces. La transferencia regional en hombros y paneles frontal y posterior reduce de 16 a cero las caras cruzadas del control del tronco. Sin cruces ni grietas en los 37 controles de motion.json, incluidos reposo, pecho en tres ejes a ±5° y ±10°, rodillas, brazos, cabeza, cabello y combinación. Media del pecho al flexionar 10° de 0,03461 a 0,03937, cadera 0,01606 en ambos. En combinación las mangas cambian menos de 0,00001 y las botas mantienen el desplazamiento. Pendiente confirmación del SDK. Sin aprobación de entrega.
