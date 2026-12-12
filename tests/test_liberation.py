@@ -22,3 +22,14 @@ class LiberationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 split(path, path)
             self.assertEqual(path.read_bytes(), b"other")
+
+    def test_controls_localized_distinct(self):
+        from scripts.liberation_face import controls
+        vertices = np.array([[0, .361, .12], [.011, .37, .13], [.033, .41, .11],
+                             [0, .371, -.1], [.21, .371, .13]])
+        shapes = controls(vertices)
+        speech = [v for k, v in shapes.items() if k.startswith("vrc.v_")]
+        self.assertEqual(len({v.tobytes() for v in speech}), 15)
+        for delta in shapes.values():
+            self.assertTrue(np.any(delta))
+            self.assertFalse(np.any(delta[-2:]))

@@ -127,6 +127,9 @@ def open_orchestra(studio):
     liberation = ttk.Button(frame, text="Separar rig 617 y reducir a 100k (experimental)…",
                              command=lambda: review_liberation(studio, dialog, liberation))
     liberation.pack(anchor="w", pady=4)
+    face617 = ttk.Button(frame, text="Añadir mirada y visemas a 617 de 100k…",
+                         command=lambda: review_face617(studio, dialog, face617))
+    face617.pack(anchor="w", pady=4)
     ttk.Button(frame, text="Validar anclas 3D de un donante…",
                command=lambda: review_registration(dialog)).pack(anchor="w", pady=4)
     ttk.Button(frame, text="Revisar marcas anatómicas…",
@@ -281,6 +284,18 @@ def review_registration(parent, *, studio=None, button=None):
     messagebox.showinfo("Registro anatómico",
                         f"Error de ajuste {report['fit_error']:.2%} · control independiente "
                         f"{report['holdout_error']:.2%}\nResultado · {summary}", parent=parent)
+
+
+def review_face617(studio, parent, button):
+    from scripts.liberation_face import facial
+
+    def process(source, output):
+        report = facial(source, output)
+        return (f"19 controles y dos iris experimentales. Máximo de caras autointersectadas "
+                f"en expresiones individuales: {max(report['intersections'].values())}. "
+                "La boca sigue cerrada y falta validar el contacto de párpados.")
+
+    _review_copy(studio, parent, button, "Copia 617 reducida a 100k", process)
 
 
 def review_liberation(studio, parent, button):
