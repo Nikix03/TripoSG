@@ -42,6 +42,8 @@ class SegmentationBackend:
                                      "compile_seconds": worker_report["compile_seconds"],
                                      "first_seconds": worker_report["first_seconds"],
                                      "loaded_from_cache": worker_report.get("loaded_from_cache")}
+                    if len(tensor) > 1 and "sample_seconds" in worker_report:
+                        self.last_run["sample_seconds"] = worker_report.get("sample_seconds")
                     return result
         self.last_run = report
         return cpu_fallback(tensor)
@@ -69,7 +71,7 @@ class SegmentationBackend:
             result = np.load(output_path, allow_pickle=False)
             if (not isinstance(devices, list) or not devices
                     or any(not isinstance(d, str) or not d.startswith("NPU") for d in devices)
-                    or result.shape != (1, 1, 1024, 1024) or not np.isfinite(result).all()):
+                    or result.shape != (len(tensor), 1, 1024, 1024) or not np.isfinite(result).all()):
                 raise ValueError("La ejecución NPU no produjo una salida atribuible y válida.")
             for key in ("compile_seconds", "first_seconds"):
                 value = report.get(key)

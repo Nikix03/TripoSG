@@ -42,11 +42,12 @@ def main():
     benchmark = arguments[:1] == ["--benchmark"]
     model_path, tensor_path, output_path = arguments[1:] if benchmark else arguments
     tensor = np.load(tensor_path, allow_pickle=False)
-    if tensor.shape != (1, 3, 1024, 1024) or tensor.dtype != np.float32:
+    if (tensor.ndim != 4 or tensor.shape[1:] != (3, 1024, 1024) or not 1 <= len(tensor) <= 4
+            or tensor.dtype != np.float32 or (benchmark and len(tensor) != 1)):
         raise ValueError("Invalid ISNet input")
     core = ov.Core()
     model = core.read_model(model_path)
-    model.reshape({model.input(0): list(tensor.shape)})
+    model.reshape({model.input(0): [1, 3, 1024, 1024]})
     config = {}
     if cache_root := os.environ.get("AETHRYX_OPENVINO_CACHE"):
         try:
@@ -64,12 +65,16 @@ def main():
     devices = execution_devices(compiled)
     if not devices or any(not device.startswith("NPU") for device in devices):
         raise RuntimeError("OpenVINO did not attribute the inference to the NPU")
-    start = perf_counter()
-    scores = compiled([tensor])[compiled.output(0)]
-    first_seconds = perf_counter() - start
+    samples, timings = [], []
+    for sample in tensor:
+        start = perf_counter()
+        samples.append(compiled([sample[None]])[compiled.output(0)].copy())
+        timings.append(perf_counter() - start)
+    scores = np.concatenate(samples)
+    first_seconds = timings[0]
     np.save(output_path, scores, allow_pickle=False)
     report = {"devices": devices, "compile_seconds": compile_seconds,
-              "first_seconds": first_seconds}
+              "first_seconds": first_seconds, "sample_seconds": timings}
     try:
         report["loaded_from_cache"] = bool(compiled.get_property("LOADED_FROM_CACHE"))
     except RuntimeError:

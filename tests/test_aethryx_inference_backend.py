@@ -90,3 +90,22 @@ class SegmentationBackendTests(unittest.TestCase):
             self.assertNotEqual(base, cache_key(model, "runtime", "new-driver", "device"))
             model.write_bytes(b"changed")
             self.assertNotEqual(base, cache_key(model, "runtime", "driver", "device"))
+
+    def test_four_views_share_one_worker_with_individual_crops(self):
+        with TemporaryDirectory() as folder:
+            model = Path(folder) / "isnet.onnx"
+            model.touch()
+            segmenter = AnimeSilhouette(path=model, defer_cpu=True)
+            segmenter.backend.mode = "prefer-npu"
+            segmenter.backend.python = __file__
+            images = [Image.new("RGB", (3+i, 7-i)) for i in range(4)]
+            report = dict(devices=["NPU"], compile_seconds=1., first_seconds=.2)
+            values = np.broadcast_to(np.array([0., 1., 0., 1.])[:, None, None, None], (4, 1, 1024, 1024))
+            with patch.object(segmenter.backend, "_isolated_run", return_value=(values, report)) as worker:
+                masks = segmenter.predict_many(images)
+                worker.assert_called_once()
+                self.assertEqual([m.size for m in masks], [i.size for i in images])
+                self.assertEqual([m.getpixel((0, 0)) for m in masks], [0, 255, 0, 255])
+                self.assertIsNone(segmenter.session)
+                with self.assertRaises(ValueError):
+                    segmenter.predict_many(images + images)

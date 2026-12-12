@@ -128,18 +128,30 @@ class AnimeSilhouette:
         self.session = session
 
     def predict(self, image):
-        tensor, (x, y, w, h) = isnet_input(image)
+        return self.predict_many([image])[0]
+
+    def predict_many(self, images):
+        """Share one isolated NPU compilation across at most four distinct views."""
+        if not 1 <= len(images) <= 4:
+            raise ValueError("Selecciona entre una y cuatro vistas.")
+        samples, crops = zip(*(isnet_input(image) for image in images))
+        tensor = np.concatenate(samples) if len(images) > 1 else samples[0]
         def run_session(data):
             if self.session is None:
                 self._load_session()
+            if len(data) > 1:
+                return np.concatenate([run_session(sample[None]) for sample in data])
             (scores,) = self.session.run(None, {self.input.name: data})
             return scores
 
         scores = self.backend.run(tensor, run_session) if self.backend is not None else run_session(tensor)
-        if scores.shape != (1, 1, 1024, 1024) or not np.isfinite(scores).all():
+        if scores.shape != (len(images), 1, 1024, 1024) or not np.isfinite(scores).all():
             raise ValueError("La salida de ISNet no contiene un mapa de primer plano válido.")
-        foreground = cv2.resize(scores[0, 0, y:y+h, x:x+w], image.size, interpolation=cv2.INTER_LINEAR)
-        return Image.fromarray(np.uint8(foreground >= .5) * 255)
+        masks = []
+        for image, (x, y, w, h), score in zip(images, crops, scores):
+            foreground = cv2.resize(score[0, y:y+h, x:x+w], image.size, interpolation=cv2.INTER_LINEAR)
+            masks.append(Image.fromarray(np.uint8(foreground >= .5) * 255))
+        return masks
 
 
 def default_see_through_paths(root=None):

@@ -26,8 +26,20 @@ def open_orchestra(studio):
     dialog = tk.Toplevel(studio)
     dialog.title("Neural Orchestra")
     dialog.transient(studio)
-    frame = ttk.Frame(dialog, padding=12)
-    frame.pack(fill="both", expand=True)
+    canvas = tk.Canvas(dialog, highlightthickness=0)
+    scrollbar = ttk.Scrollbar(dialog, command=canvas.yview)
+    scrollbar.pack(side="right", fill="y")
+    canvas.configure(yscrollcommand=scrollbar.set)
+    canvas.pack(side="left", fill="both", expand=True)
+    frame = ttk.Frame(canvas, padding=12)
+    canvas.create_window(0, 0, window=frame, anchor="nw")
+
+    def fit(event):
+        canvas.configure(scrollregion=canvas.bbox("all"), width=event.width,
+                         height=min(event.height, int(dialog.winfo_screenheight()*.8)))
+
+    frame.bind("<Configure>", fit)
+    dialog.bind("<MouseWheel>", lambda event: canvas.yview_scroll(-int(event.delta/120), "units"))
     runtime = studio._resolve_worker_python()
     installed = {}
     for stage, (label, ram, vram, disk, seconds) in STAGES.items():
@@ -145,7 +157,7 @@ def open_orchestra(studio):
     npu_mode = tk.StringVar(value="Automático")
     ttk.Combobox(frame, values=("Automático", "CPU", "NPU"), textvariable=npu_mode,
                  state="readonly", width=15).pack(anchor="w", pady=(8, 0))
-    prepare = ttk.Button(frame, text="Preparar referencia con alfa…",
+    prepare = ttk.Button(frame, text="Preparar hasta 4 referencias con alfa…",
                          command=lambda: prepare_alpha(studio, dialog, prepare, npu_mode.get()))
     prepare.pack(anchor="w")
 
@@ -154,15 +166,21 @@ def prepare_alpha(studio, parent, button, mode):
     from aethryx_inference_backend import default_openvino_python
     from aethryx_reference import AnimeSilhouette
 
-    source = filedialog.askopenfilename(parent=parent, title="Referencia original")
-    if not source:
+    sources = filedialog.askopenfilenames(parent=parent, title="Selecciona hasta cuatro referencias")
+    if not sources:
         return
-    target = filedialog.asksaveasfilename(parent=parent, title="Nueva referencia RGBA",
+    if len(sources) > 4:
+        messagebox.showerror("Máscara alfa", "Selecciona hasta cuatro referencias.", parent=parent)
+        return
+    target = filedialog.asksaveasfilename(parent=parent, title="Nueva referencia RGBA o nombre base del lote",
                                           defaultextension=".png", filetypes=[("PNG", "*.png")])
     if not target:
         return
-    if Path(target).suffix.lower() != ".png" or Path(target).exists():
-        messagebox.showerror("Máscara alfa", "Elige un archivo PNG nuevo.", parent=parent)
+    base = Path(target)
+    outputs = [base] if len(sources) == 1 else [
+        base.with_name(f"{base.stem}-{idx:02d}-{Path(source).stem}.png") for idx, source in enumerate(sources)]
+    if base.suffix.lower() != ".png" or any(path.exists() for path in outputs):
+        messagebox.showerror("Máscara alfa", "Elige un nombre PNG nuevo.", parent=parent)
         return
     button.state(["disabled"])
 
@@ -175,26 +193,27 @@ def prepare_alpha(studio, parent, button, mode):
     def work():
         start = perf_counter()
         try:
-            image, _ = reference_image(source)
+            images = [reference_image(source)[0] for source in sources]
             segmenter = AnimeSilhouette(defer_cpu=mode == "NPU")
             segmenter.backend.mode = {"Automático": "auto", "CPU": "off", "NPU": "prefer-npu"}[mode]
             segmenter.backend.python = default_openvino_python()
-            mask = segmenter.predict(image)
-            if mask.getextrema() != (0, 255):
-                raise ValueError("La máscara necesita fondo y primer plano para revisión.")
-            rgba = image.convert("RGBA")
-            rgba.putalpha(mask)
-            with Path(target).open("xb") as stream:
-                rgba.save(stream, format="PNG")
+            masks = segmenter.predict_many(images)
+            if any(mask.getextrema() != (0, 255) for mask in masks):
+                raise ValueError("Cada máscara necesita fondo y primer plano para revisión.")
+            for image, mask, output in zip(images, masks, outputs):
+                rgba = image.convert("RGBA")
+                rgba.putalpha(mask)
+                with output.open("xb") as stream:
+                    rgba.save(stream, format="PNG")
             report = segmenter.backend.last_run
         except Exception as exc:
             studio.after(0, finish, str(exc), True)
         else:
             elapsed = perf_counter() - start
-            summary = f"{report.get('device')} · {elapsed:.2f} s totales\n{report.get('npu_status')}"
+            summary = f"{len(images)} vistas · {report.get('device')} · {elapsed:.2f} s totales\n{report.get('npu_status')}"
             if report.get("npu_status") == "verified":
                 summary += (f"\nPreparación NPU {report['compile_seconds']:.3f} s"
-                            f" · inferencia {report['first_seconds']:.3f} s")
+                            f" · primera inferencia {report['first_seconds']:.3f} s")
             studio.after(0, studio.append_log, f"ISNet · {summary}")
             studio.after(0, finish, summary + "\nRevisa el alfa antes de generar.")
 
