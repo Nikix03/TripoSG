@@ -1078,3 +1078,4 @@ Stability 70k. Unity Humanoid y SDK Medium en PC, Very Poor en móvil. Cero cruc
 Stability. Suite final de 300 pruebas correctas en 96,649 s, incluida la comprobación del GLB privado.
 Refinement. Pantorrillas separadas, máximo a 60° de 4,02× a 1,42×. Tres pruebas correctas, PC Medium. Persisten 16 caras cruzadas en el control adicional de tronco.
 Motion. Tronco de 16 a cero cruces. 37 controles correctos sobre copia del GLB reabierta. Pendiente Unity.
+Motion final. Párpados independientes y 37 controles verificados. SDK Medium en PC. 306 pruebas en primera variante y tres dirigidas finales. Persisten dos avisos de memoria del editor de Unity al salir.
