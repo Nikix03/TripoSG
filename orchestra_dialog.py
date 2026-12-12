@@ -130,6 +130,9 @@ def open_orchestra(studio):
     face617 = ttk.Button(frame, text="Añadir mirada y visemas a 617 de 100k…",
                          command=lambda: review_face617(studio, dialog, face617))
     face617.pack(anchor="w", pady=4)
+    motion617 = ttk.Button(frame, text="Probar cadena capilar e índice 617…",
+                           command=lambda: review_motion617(studio, dialog, motion617))
+    motion617.pack(anchor="w", pady=4)
     ttk.Button(frame, text="Validar anclas 3D de un donante…",
                command=lambda: review_registration(dialog)).pack(anchor="w", pady=4)
     ttk.Button(frame, text="Revisar marcas anatómicas…",
@@ -284,6 +287,18 @@ def review_registration(parent, *, studio=None, button=None):
     messagebox.showinfo("Registro anatómico",
                         f"Error de ajuste {report['fit_error']:.2%} · control independiente "
                         f"{report['holdout_error']:.2%}\nResultado · {summary}", parent=parent)
+
+
+def review_motion617(studio, parent, button):
+    from scripts.liberation_motion import motion
+
+    def process(source, output):
+        report = motion(source, output)
+        return (f"Caras autointersectadas en poses individuales. Cabello {report['hair']['intersections']}, "
+                f"índice {report['index']['intersections']}, brazo {report['arm']['intersections']}. "
+                "Copia de investigación sin aprobación de entrega.")
+
+    _review_copy(studio, parent, button, "Copia facial 617", process)
 
 
 def review_face617(studio, parent, button):
