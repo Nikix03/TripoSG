@@ -1,4 +1,4 @@
-﻿"""Measure index cross-talk and attach a four-bone research hair chain."""
+"""Measure index cross-talk and attach a four-bone research hair chain."""
 import argparse
 from hashlib import sha256
 from pathlib import Path
@@ -28,6 +28,12 @@ def measure(g, key, angles, hand=False):
         moved[delta < 1e-7] = v[delta < 1e-7]
         posed.append(({"POSITION": moved}, f))
         report[g.document["meshes"][idx]["name"]] = int((delta > .001).sum())
+        if idx == 0:
+            sleeve = (v[:, 0] > .31) & (v[:, 1] > .08) & (v[:, 1] < .18)
+            report["left_sleeve_mean"] = float(delta[sleeve].mean())
+            report["below_waist_peak"] = float(delta[v[:, 1] < .035].max())
+            report["body_peak"] = float(delta.max())
+            report["body_p95"] = float(np.quantile(delta, .95))
         if idx != 0 or not hand:
             continue
         fingers = [i for i, name in enumerate(names) if name.startswith("Left")

@@ -366,6 +366,8 @@ def answer_local_question(question, context):
         return {"status": "unavailable", "reason": "Escribe una consulta de hasta 300 caracteres."}
     normalized = unicodedata.normalize("NFKD", question.casefold())
     words = set(re.findall(r"[a-z]+", "".join(char for char in normalized if not unicodedata.combining(char))))
+    if words & {"poses", "pose", "liberation", "arrastre"} and context and context.get("last_liberation_review"):
+        return {"tool": "get_anatomical_review", **context["last_liberation_review"]}
     routes = (
         ({"anatomia", "anatomico", "anclas", "icp"}, "get_anatomical_review"),
         ({"error", "fallo", "falla", "fallan", "funciona"}, "get_last_worker_diagnostic"),

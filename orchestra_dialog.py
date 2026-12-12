@@ -291,12 +291,13 @@ def review_registration(parent, *, studio=None, button=None):
 
 def review_motion617(studio, parent, button):
     from scripts.liberation_motion import motion
+    from scripts.liberation_seams import transition, compare_poses
 
     def process(source, output):
-        report = motion(source, output)
-        return (f"Caras autointersectadas en poses individuales. Cabello {report['hair']['intersections']}, "
-                f"índice {report['index']['intersections']}, brazo {report['arm']['intersections']}. "
-                "Copia de investigación sin aprobación de entrega.")
+        intermediate = Path(output).with_suffix(".chain.glb")
+        before = motion(source, intermediate)
+        after = transition(intermediate, output)
+        return compare_poses(before, after)
 
     _review_copy(studio, parent, button, "Copia facial 617", process)
 
@@ -359,6 +360,9 @@ def _review_copy(studio, parent, button, title, process):
             messagebox.showerror(title, error, parent=parent)
             return
         studio.load_model(output)
+        if isinstance(result, dict):
+            studio.last_liberation_review = result
+            result = result["recommendation"]
         messagebox.showinfo(title, result, parent=parent)
 
     def work():

@@ -33,3 +33,19 @@ class LiberationTests(unittest.TestCase):
         for delta in shapes.values():
             self.assertTrue(np.any(delta))
             self.assertFalse(np.any(delta[-2:]))
+
+    def test_chain_identity_and_deterministic_pose_verdict(self):
+        from scripts.liberation_seams import compare_poses
+        from aethryx_tools import answer_local_question
+        before = dict(output_sha256="a", arm={"intersections": 213})
+        after = dict(source_sha256="b", output_sha256="c")
+        with self.assertRaises(ValueError):
+            compare_poses(before, after)
+        after["source_sha256"] = "a"
+        for k in ("LeftUpperArm", "RightUpperArm", "LeftIndexProximal", "RightLowerLeg"):
+            after[k] = {"intersections": 12}
+        review = compare_poses(before, after)
+        answer = answer_local_question("Compara poses", {"last_liberation_review": review})
+        self.assertTrue(answer["blocked"])
+        self.assertIn("213 → 12", answer["recommendation"])
+        self.assertFalse(answer["delivery_approved"])

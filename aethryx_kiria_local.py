@@ -128,7 +128,9 @@ def generate_local(question, evidence, history, cancel, *, device=None, profile=
     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           env=env, text=True, encoding="utf-8",
                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as worker:
-        deadline = perf_counter() + (120 if selected_device == "NPU" else 90)
+        large_cpu = model is not None and (model / "openvino_model.bin").stat().st_size >= 2 * 1024**3
+        timeout = 180 if large_cpu else (120 if selected_device == "NPU" else 90)
+        deadline = perf_counter() + timeout
         try:
             while not cancel.is_set() and perf_counter() < deadline:
                 try:

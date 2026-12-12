@@ -2638,6 +2638,7 @@ class AethryxStudio(tk.Tk):
             "anatomy_setup": getattr(self, "anatomy_setup", None),
             "last_worker_finding": getattr(self, "last_worker_finding", None),
             "last_failure_stage": getattr(self, "last_failure_stage", None),
+            "last_liberation_review": getattr(self, "last_liberation_review", None),
             "last_anatomical_review": getattr(self, "last_anatomical_review", None),
             "regional_candidate_review": getattr(self, "regional_review", []),
             "generation_preferences": {
