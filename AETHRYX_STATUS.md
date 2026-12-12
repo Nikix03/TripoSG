@@ -1070,3 +1070,6 @@ Unity Humanoid y descriptor verificados en copia 617 facial. SDK Very Poor. Cont
 617 con PhysBone, collider y clips verificados en Unity. Bloqueos por intersecciones de brazo e índice. Suite de 295 correcta antes del último botón.
 Liberation fitted reduce las autointersecciones del brazo izquierdo de 213 a 5. Sin movimiento anatómico del índice. Humanoid verificado, SDK Very Poor. 296 pruebas correctas. KIRIA 4B respondió en CPU.
 ISNet en lote verificado en cuatro vistas con una compilación NPU. CPU más rápida en frío. 297 pruebas correctas en 92,917 s. Tras el ajuste de desplazamiento del diálogo, seis pruebas de Orchestra y apertura Tk correctas. Pendientes rodilla, brazos, mano, interiores, rostro y optimización SDK.
+
+## Genesis Stability
+Rodilla derecha 195 → 0 caras autointersectadas a 25°. Persiste un puente entre pantorrillas. Pendientes brazos y cortes. Ver AETHRYX_STABILITY_REPORT.md.
