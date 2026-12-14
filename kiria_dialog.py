@@ -249,6 +249,11 @@ class KiriaDialog(tk.Toplevel):
         developer_button = ttk.Menubutton(privacy, text="Developer")
         developer_button["menu"] = self._developer_menu(developer_button)
         developer_button.pack(side="left")
+        import os
+        if os.getenv("AETHRYX_GENESIS_ROOT"):
+            from aethryx_genesis_ui import install
+            self.geometry("960x680")
+            install(self)
         log = ttk.Frame(self, padding=8)
         log.pack(fill="both", expand=True)
         self.output = tk.Text(log, wrap="word", bg="#11141b", fg="#eef1f7", state="disabled")

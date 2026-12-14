@@ -203,7 +203,8 @@ def segment_see_through_v2(image_path, size, python, source, checkpoint, *, canc
         output = Path(folder) / "parts.npy"
         args = [python, str(worker), source, checkpoint, image_path, str(output)]
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        from aethryx_genesis import inference_slot
+        with inference_slot(), subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                               encoding="utf-8", errors="replace", env=worker_environment(),
                               creationflags=flags) as child:
             started = monotonic()

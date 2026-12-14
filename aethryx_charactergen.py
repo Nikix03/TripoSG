@@ -277,7 +277,8 @@ def _execute(command, folder, cancel, *, on_progress=None, steps=None, policy=No
         environment = policy.worker_environment(environment)
     if allocator_floor_mib is not None:
         environment["AETHRYX_CHARACTERGEN_ALLOCATOR_FLOOR_MIB"] = str(allocator_floor_mib)
-    with (folder / "worker.log").open("wb") as log, subprocess.Popen(
+    from aethryx_genesis import inference_slot
+    with inference_slot(), (folder / "worker.log").open("wb") as log, subprocess.Popen(
         command, stdout=log, stderr=subprocess.STDOUT, env=environment,
         creationflags=policy.creation_flags if policy else getattr(subprocess, "CREATE_NO_WINDOW", 0),
     ) as process:

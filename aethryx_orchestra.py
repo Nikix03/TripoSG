@@ -223,7 +223,8 @@ def run_stage(data, runtime, folder, policy, cancelled):
         return None
     started = monotonic()
     log_path = folder / "worker.log"
-    with log_path.open("xb") as log, subprocess.Popen(
+    from aethryx_genesis import inference_slot
+    with inference_slot(), log_path.open("xb") as log, subprocess.Popen(
         command, env=policy.worker_environment({**os.environ, "PYTHONPATH": runtime["overlay"], "PYTHONUTF8": "1"}),
         stdout=log, stderr=subprocess.STDOUT, creationflags=policy.creation_flags,
     ) as process:

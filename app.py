@@ -1976,6 +1976,12 @@ class AethryxStudio(tk.Tk):
         nodes = [self.model_parts[index]["node"] for index in self._selected_part_indices()]
         dialog = KiriaDialog(self, self._kiria_context(), self.loaded_scene, nodes, self._hidden_component_nodes())
         self.wait_window(dialog)
+        requested = getattr(dialog, "genesis_action", None)
+        if requested:
+            handlers = {"import": self.choose_image, "sheet": self.analyze_character_sheet,
+                        "anatomy": self.reconstruct_anatomy, "components": self.manage_components}
+            handlers[requested]()
+            return
         if dialog.jobs_requested:
             self.open_component_jobs()
             return
@@ -4237,6 +4243,8 @@ class AethryxStudio(tk.Tk):
         completion = None
         completion_args = ()
         cleanup_errors = []
+        from contextlib import ExitStack
+        reservation = ExitStack()
         try:
             handle, temp_path = tempfile.mkstemp(
                 prefix=f".{os.path.basename(output)}.",
@@ -4256,6 +4264,8 @@ class AethryxStudio(tk.Tk):
 
             policy = getattr(self, "resource_policy", None)
             environment = worker_environment(policy=policy)
+            from aethryx_genesis import inference_slot
+            reservation.enter_context(inference_slot())
             process = subprocess.Popen(
                 command,
                 cwd=worker_cwd(),
@@ -4304,6 +4314,7 @@ class AethryxStudio(tk.Tk):
             completion = self._generation_failed
             completion_args = (str(exc),)
         finally:
+            reservation.close()
             self.generation_process = None
             for temporary_path in (temp_path, temporary_image):
                 if temporary_path and os.path.exists(temporary_path):
