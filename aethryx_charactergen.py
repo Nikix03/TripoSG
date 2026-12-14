@@ -145,6 +145,12 @@ def native_review_mesh(folder):
     rotation = trimesh.transformations.rotation_matrix
     mesh.apply_transform(rotation(pi, (0, 1, 0)) @ rotation(-pi / 2, (1, 0, 0)))
     scratch = Path(mkdtemp(prefix="revision-nativa-", dir=folder)) / target.name
+    # CharacterGen writes map_Kd without Kd. Avoid the OBJ reader's grey default.
+    material = getattr(mesh.visual, "material", None)
+    if getattr(material, "image", None) is not None:
+        from trimesh.visual.material import PBRMaterial
+        mesh.visual.material = PBRMaterial(baseColorTexture=material.image,
+                                           baseColorFactor=[255] * 4, metallicFactor=0., roughnessFactor=1.)
     mesh.export(scratch)
     reviewable_mesh(scratch)
     if sum(len(mesh_part.faces) for mesh_part in
@@ -325,9 +331,8 @@ def _execute(command, folder, cancel, *, on_progress=None, steps=None, policy=No
 
 
 def run_character_gen(folder, data, cancel, on_stage, policy=None, *, on_progress=None, review_views=None):
-    local = heavy_resources_root() / "External" / "charactergen-experiment"
-    fallback = local if local.is_dir() else install_root() / "external" / "charactergen-experiment"
-    root = Path(os.environ.get("AETHRYX_CHARACTERGEN_ROOT") or fallback).resolve()
+    from aethryx_focus import character_root
+    root = character_root()
     python = root / "runtime" / "Scripts" / "python.exe"
     tools = root / "source" / "first_life"
     folder = Path(folder).resolve()

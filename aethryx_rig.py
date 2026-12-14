@@ -769,11 +769,9 @@ def export_rigged_avatar(scene, path, influences=4, *, profile="Studio Original"
         body_joints, body_weights = skin_weights(np.asarray(body.vertices), skeleton, influences)
     tree = cKDTree(body.vertices)
     facial = facial_morphs(body) if estimate_face else {}
-    include_normals = not research_only or all(
-        np.isfinite(mesh.vertex_normals).all() and np.all(np.linalg.norm(mesh.vertex_normals, axis=1) > 1e-12)
-        for mesh in parts.values()
-    )
-    glb = _GlbBuffers(trimesh.Scene(parts).export(file_type="glb", include_normals=include_normals))
+    from aethryx_focus import export_surface
+    surfaces = {name: export_surface(part, name) for name, part in parts.items()}
+    glb = _GlbBuffers(trimesh.Scene(surfaces).export(file_type="glb", include_normals=True))
     data = glb.document
     if research_only:
         data.setdefault("extras", {})["aethryxResearchOnly"] = True
