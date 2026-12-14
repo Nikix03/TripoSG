@@ -1,5 +1,12 @@
 # Estado de AETHRYX Studio
 
+## 14 de diciembre de 2026 · KIRIA Genesis opcional
+
+- Integración 6d32ac5 sobre Stability b1bfd12, con el [núcleo independiente publicado](https://github.com/Nikix03/KIRIA-AI/commit/2d897ac41beaaa69a6f1445f8d5c9901a88281ba). API v1 por proceso local, panel optativo en KIRIA y coordinación de inferencia.
+- Base 303 pruebas con cinco omisiones. La inferencia simultánea bloqueó tres pruebas intermedias. Serie final de 310 en 92,105 s, cinco omisiones por archivos privados y ningún fallo. Nueve pruebas dirigidas de Stability, Refinement y Motion con los GLB originales pasaron por separado.
+- El panel consultó Genesis Academy. Qwen3 8B CUDA explicó los resultados de la auditoría de Voice. Se conservaron 70 000 triángulos, 57 articulaciones, 15 visemas y SHA-256. Activo solo para investigación. Sin validación nueva de Unity, SDK, Poiyomi ni entrega o distribución.
+- [Informe de integración, arranque y límites](AETHRYX_KIRIA_GENESIS_INTEGRATION_REPORT.md).
+
 ## 9 de diciembre de 2026 · Genesis Metamorphosis X3
 
 - Partió de `9f36fc4` en la rama aislada `kiria/genesis-metamorphosis-x3`. Pasaron 287 pruebas en Windows con el entorno compartido. El informe [Metamorphosis X3](AETHRYX_METAMORPHOSIS_X3_REPORT.md) registra controles, errores, licencias, recursos y resultados.
