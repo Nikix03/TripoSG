@@ -64,7 +64,7 @@ class JobsDialog(tk.Toplevel):
             saved_front = verified_front_snapshot(row["result"], data)
             self.studio._oneclick_mesh_avatar(row["result"], geometry_source="charactergen",
                                              saved_front=saved_front,
-                                             reuse_saved_front=bool(saved_front and data["engine"] == "genesis_neural"))
+                                             reuse_saved_front=bool(saved_front))
 
     def perform(self, operation):
         try:

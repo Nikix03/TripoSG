@@ -91,3 +91,39 @@ def audit(glb):
                 if len(doc["skins"]) != 1 or g.packed(attrs["JOINTS_0"]).max() >= len(doc["skins"][0]["joints"]):
                     raise ValueError("Articulación fuera de rango.")
     return g
+
+
+def matching_neural_material(source):
+    """Recover a cached OBJ conversion only with matching atlas and native provenance."""
+    from aethryx_charactergen import verified_native_orientation
+    import numpy as np
+    import trimesh
+
+    if verified_native_orientation(source) is None:
+        return None
+    original = Path(source).with_name("output.glb")
+    if not original.is_file():
+        return None
+
+    def extract(path):
+        scene = trimesh.load(path, force="scene", process=False)
+        if len(scene.geometry) != 1:
+            return None
+        mesh = next(iter(scene.geometry.values()))
+        material = getattr(mesh.visual, "material", None)
+        if getattr(material, "baseColorTexture", None) is None or mesh.visual.uv is None:
+            return None
+        return material
+
+    try:
+        old, neural = extract(source), extract(original)
+        if (old is not None and neural is not None
+                and np.array_equal(old.baseColorFactor, [102, 102, 102, 255])
+                and np.array_equal(neural.baseColorFactor, [255] * 4)
+                and neural.metallicFactor == 0 and neural.roughnessFactor == 1
+                and np.array_equal(old.baseColorTexture.convert("RGBA"),
+                                   neural.baseColorTexture.convert("RGBA"))):
+            return neural
+    except (OSError, ValueError, IndexError, KeyError):
+        return None
+    return None

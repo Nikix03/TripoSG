@@ -228,6 +228,13 @@ class AethryxStudio(tk.Tk):
     def _configure_styles(self):
         style = ttk.Style(self)
         style.theme_use("clam")
+        self.option_add("*TCombobox*Listbox.background", PANEL)
+        self.option_add("*TCombobox*Listbox.foreground", TEXT)
+        self.option_add("*TCombobox*Listbox.selectBackground", "#6840a8")
+        self.option_add("*TCombobox*Listbox.selectForeground", "#ffffff")
+        self.option_add("*Toplevel.background", BG)
+        style.map("Treeview", background=[("selected", "#6840a8")],
+                  foreground=[("selected", "#ffffff")])
         style.configure(".", font=("Segoe UI", 10), background=BG, foreground=TEXT)
         style.configure("TFrame", background=BG)
         style.configure("Panel.TFrame", background=PANEL)
@@ -1253,7 +1260,14 @@ class AethryxStudio(tk.Tk):
 
         def work():
             try:
-                result = import_in_isolated_unity(delivery, generation_recovery_directory() / "Unity")
+                from aethryx_production import preferred_project, produce
+                project = preferred_project()
+                if not project.is_dir():
+                    raise FileNotFoundError("Configura el proyecto de producción en AETHRYX_UNITY_PROJECT.")
+                import_in_isolated_unity(delivery, generation_recovery_directory() / "Unity")
+                from aethryx_delivery import verify_delivery
+                filename = "avatar-articulado.glb"
+                result = produce(Path(delivery) / filename, verify_delivery(delivery)["files"][filename], project)
             except Exception as exc:
                 events.put(("error", str(exc)))
             else:
@@ -1263,7 +1277,7 @@ class AethryxStudio(tk.Tk):
             try:
                 state, value = events.get_nowait()
             except Empty:
-                self.status.set(f"Unity · importando en proyecto aislado · {int(monotonic() - started)} s")
+                self.status.set(f"Unity · validación e importación · {int(monotonic() - started)} s")
                 self.after(200, poll)
                 return
             self.engine_probe_active = False
@@ -1278,7 +1292,7 @@ class AethryxStudio(tk.Tk):
                 project, prefab = value
                 self.oneclick_workfolder = project
                 self.append_log(f"Unity validó el prefab humanoide: {prefab}")
-                self.status.set("Prefab Humanoid verificado · consulta la ruta en la consola")
+                self.status.set("Humanoid validado · abriendo la escena de revisión")
 
         threading.Thread(target=work, daemon=True).start()
         self.after(100, poll)
@@ -1629,6 +1643,9 @@ class AethryxStudio(tk.Tk):
 
     def _choose_autorig_component(self, components):
         suggestion = suggest_body_candidate(components)
+        if suggestion is not None:
+            self.append_log("Candidato geométrico único. La anatomía queda pendiente de revisión.")
+            return suggestion
         dialog = tk.Toplevel(self)
         dialog.title("Revisar candidato del cuerpo")
         dialog.geometry("760x560")
@@ -2238,10 +2255,13 @@ class AethryxStudio(tk.Tk):
                     mesh_set = self._decimate_preview(vertices, faces)
                     vertices = mesh_set.current_mesh().vertex_matrix().astype(np.float32)
                     faces = mesh_set.current_mesh().face_matrix().astype(np.int32)
+                    # Transfer only preview samples. Original UV seams stay on the source.
+                    sample_faces = self._preview_sample_faces(preview_mesh, vertices, faces)
                 else:
-                    texture_color = self._preview_texture_color(preview_mesh, faces)
-                    if texture_color is not None:
-                        color = texture_color
+                    sample_faces = faces
+                texture_color = self._preview_texture_color(preview_mesh, sample_faces)
+                if texture_color is not None:
+                    color = texture_color
                 parts.append(
                     {
                         "node": str(node_name),
@@ -2274,6 +2294,15 @@ class AethryxStudio(tk.Tk):
             self.after(0, lambda error=str(exc): self._model_load_failed(request_id, error))
 
     @staticmethod
+    def _preview_sample_faces(mesh, vertices, faces):
+        if getattr(mesh.visual, "uv", None) is None:
+            return np.empty((0, 3), dtype=int)
+        from scipy.spatial import cKDTree
+        centers = vertices[faces].mean(axis=1)
+        nearest = cKDTree(mesh.triangles_center).query(centers)[1]
+        return mesh.faces[nearest]
+
+    @staticmethod
     def _preview_texture_color(mesh, faces):
         visual = mesh.visual
         uv = getattr(visual, "uv", None)
@@ -2294,7 +2323,11 @@ class AethryxStudio(tk.Tk):
         if colors is None:
             return None
         factor = getattr(material, "baseColorFactor", None)
-        tint = np.asarray(factor, dtype=float)[:3] / 255.0 if factor is not None else 1.0
+        # glTF factors are linear. Matplotlib displays the sampled sRGB colors directly.
+        tint = 1.0
+        if factor is not None:
+            linear = np.asarray(factor, dtype=float)[:3] / 255.0
+            tint = np.where(linear <= .0031308, 12.92 * linear, 1.055 * linear ** (1 / 2.4) - .055)
         return np.clip(np.asarray(colors)[:, :3] / 255.0 * tint, 0, 1)
 
     @staticmethod
@@ -2414,7 +2447,7 @@ class AethryxStudio(tk.Tk):
         self.model_axes.set_xlim(center[0] - radius, center[0] + radius)
         self.model_axes.set_ylim(center[1] - radius, center[1] + radius)
         self.model_axes.set_zlim(center[2] - radius, center[2] + radius)
-        self.model_axes.set_box_aspect((1, 1, 1))
+        self.model_axes.set_box_aspect((1, 1, 1), zoom=1.24)
 
     def frame_model(self):
         if not self.model_parts:

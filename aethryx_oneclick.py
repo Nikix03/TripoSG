@@ -189,7 +189,9 @@ def create_mesh_project(source, destination, component_id, reference_views, prof
         views[name] = {"image": str(image)}
 
     stage(0, "Analizar componentes geométricos")
+    from aethryx_focus import matching_neural_material
     weld_uv = geometry_source == "charactergen"
+    neural_material = matching_neural_material(source) if weld_uv else None
     analysis = split_disconnected_components(source, weld_uv=weld_uv)
     if analysis["status"] != "available":
         raise ValueError(analysis.get("reason", "No se pudieron analizar los componentes."))
@@ -205,6 +207,8 @@ def create_mesh_project(source, destination, component_id, reference_views, prof
     for node, index, piece, transform in _mesh_components(source, weld_uv=weld_uv):
         identifier = f"{node}-component-{index}"
         piece = piece.copy()
+        if neural_material is not None and getattr(piece.visual, "uv", None) is not None:
+            piece.visual.material = neural_material
         if np.asarray(transform).shape != (4, 4) or not np.isfinite(transform).all():
             raise ValueError(f"Transformación no finita o inválida en {identifier}.")
         if not np.isfinite(piece.vertices).all():

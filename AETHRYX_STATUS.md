@@ -1,5 +1,13 @@
 # Estado de AETHRYX Studio
 
+## 14 de diciembre de 2026 · Niki Original en Unity
+
+- La suite final con el intérprete del entorno compartido ejecutó 317 pruebas en 103,678 s, con 5 omitidas y sin errores ni fallos.
+- La copia PC consolidada de 67.648 triángulos obtuvo Good en el SDK para PC. Se abrió Review.unity en el proyecto oficial. El comparador privado conserva las capturas y la referencia fuera del repositorio.
+- Los pesos del brazo arrastran cabello y ropa. La identidad facial, los dedos, visemas, ojos, físicas y prueba en cliente siguen pendientes. Sin aprobación de distribución ni publicación del avatar.
+- [Informe de recuperación, pruebas y continuidad](AETHRYX_NIKIX_ORIGINAL_AWAKENING_REPORT.md).
+
+
 ## 14 de diciembre de 2026 · KIRIA Genesis opcional
 
 - Integración 6d32ac5 sobre Stability b1bfd12, con el [núcleo independiente publicado](https://github.com/Nikix03/KIRIA-AI/commit/2d897ac41beaaa69a6f1445f8d5c9901a88281ba). API v1 por proceso local, panel optativo en KIRIA y coordinación de inferencia.
