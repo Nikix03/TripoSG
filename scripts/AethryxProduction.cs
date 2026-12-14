@@ -110,7 +110,17 @@ public static class AethryxProduction
         Capture("Side", Vector3.right);
         Capture("Face", Vector3.back,true);
         arm.localRotation *= Quaternion.Euler(0,0,20);
+        // Batch mode can reuse the first skinned frame. Render the explicitly baked pose.
+        var pose = new GameObject("Baked pose");
+        pose.transform.SetParent(body.transform, false);
+        pose.AddComponent<MeshFilter>().sharedMesh = after;
+        pose.AddComponent<MeshRenderer>().sharedMaterials = body.sharedMaterials;
+        body.enabled = false;
         Capture("Arm", Vector3.back);
+        body.enabled = true;
+        UnityEngine.Object.DestroyImmediate(pose);
+        UnityEngine.Object.DestroyImmediate(before);
+        UnityEngine.Object.DestroyImmediate(after);
         arm.localRotation = saved;
         Capture("Front", Vector3.back);
         if (usePoi && ShaderUtil.ShaderHasError(shader)) throw new InvalidDataException("Error Poiyomi");
