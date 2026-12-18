@@ -132,3 +132,94 @@ def import_in_isolated_unity(delivery, project_root, *, on_project=None):
     if len(prefabs) != 1 or "AETHRYX_GENERATED_IMPORT" not in log.read_text(encoding="utf-8", errors="replace"):
         raise ValueError(f"Unity terminó sin una importación Humanoid verificada. Consulta {log}.")
     return project, prefabs[0]
+
+def inspect_blender_fbx(source, project_root):
+    """Create a disposable FBX review. Never select an existing production project."""
+    source = Path(source).resolve()
+    report = json.loads(source.with_name(source.name+".quality.json").read_text(encoding="utf8"))
+    if (source.suffix.lower() != ".fbx" or report.get("format") != ".fbx" or
+            report.get("status") != "complete" or report.get("sha256") != sha256_file(source)):
+        raise ValueError("El FBX no coincide con el informe de Blender.")
+    editor = unity_editors().get("2022.3.22f1")
+    if not editor:
+        raise FileNotFoundError("Falta el editor de revisión Unity 2022.3.22f1.")
+    Path(project_root).mkdir(parents=True, exist_ok=True)
+    folder = Path(mkdtemp(prefix="Genesis-FBX-", dir=project_root)).resolve()
+    project = folder/"Review"
+
+    def execute(stage, *args):
+        log = folder/(stage+".log")
+        result = subprocess.run([str(editor), "-batchmode", "-nographics", "-quit",
+            "-logFile", str(log), *args], timeout=300, creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+        if result.returncode:
+            raise RuntimeError(f"Unity {result.returncode}. {unity_license_diagnosis(log)} {log}")
+
+    execute("create", "-createProject", str(project))
+    assets = project/"Assets"
+    (assets/"Editor").mkdir(exist_ok=True)
+    copyfile(source, assets/"Review.fbx")
+    if sha256_file(assets/"Review.fbx") != report["sha256"]:
+        raise ValueError("Copia FBX inconsistente")
+    (assets/"Editor/GenesisProbe.cs").write_text("""
+using UnityEditor;
+using UnityEngine;
+public static class GenesisProbe {
+    public static void Check() {
+        const string path = "Assets/Review.fbx";
+        var importer=(ModelImporter)AssetImporter.GetAtPath(path);
+        AssetDatabase.CreateFolder("Assets","Textures");
+        importer.ExtractTextures("Assets/Textures");
+        AssetDatabase.Refresh();
+        importer.materialImportMode=ModelImporterMaterialImportMode.ImportStandard;
+        importer.animationType=ModelImporterAnimationType.Human;
+        importer.avatarSetup=ModelImporterAvatarSetup.CreateFromThisModel;
+        importer.SaveAndReimport();
+        var model = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+        if (!model) throw new System.Exception("No FBX");
+        int bones=0, uv=0, shapes=0, materials=0, textured=0;
+        foreach (var r in model.GetComponentsInChildren<Renderer>(true)) {
+            var skin=r as SkinnedMeshRenderer;
+            var mesh=skin ? skin.sharedMesh : r.GetComponent<MeshFilter>()?.sharedMesh;
+            if (!mesh) continue;
+            if (skin) bones+=skin.bones.Length;
+            uv+=mesh.uv.Length;
+            shapes+=mesh.blendShapeCount;
+            foreach (var m in r.sharedMaterials) {
+                if (!m) continue;
+                ++materials;
+                if (m.mainTexture) ++textured;
+            }
+        }
+        bool human=false;
+        foreach (var a in AssetDatabase.LoadAllAssetsAtPath(path))
+            if (a is Avatar avatar && avatar.isValid && avatar.isHuman) human=true;
+        var instance=(GameObject)PrefabUtility.InstantiatePrefab(model);
+        var animator=instance.GetComponentInChildren<Animator>();
+        float moved=0;
+        if (animator && animator.isHuman) {
+            var arm=animator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+            var skin=instance.GetComponentInChildren<SkinnedMeshRenderer>();
+            if (arm && skin) {
+                var baked=new Mesh();
+                skin.BakeMesh(baked);
+                var before=baked.vertices;
+                arm.localRotation*=Quaternion.AngleAxis(15,Vector3.forward);
+                skin.BakeMesh(baked);
+                var after=baked.vertices;
+                for(int i=0;i<before.Length;++i)
+                    moved=Mathf.Max(moved,Vector3.Distance(before[i],after[i]));
+                Object.DestroyImmediate(baked);
+            }
+        }
+        Object.DestroyImmediate(instance);
+        var prefab=PrefabUtility.SaveAsPrefabAsset(model, "Assets/GenesisReview.prefab");
+        if (!prefab) throw new System.Exception("No prefab");
+        System.IO.File.WriteAllText(Application.dataPath+"/../quality.txt",
+            $"Bones={bones} UV={uv} Shapes={shapes} Materials={materials} Textured={textured} Humanoid={human} ArmDelta={moved}");
+    }
+}
+""", encoding="utf8")
+    execute("check", "-projectPath", str(project), "-executeMethod", "GenesisProbe.Check")
+    if not (assets/"GenesisReview.prefab").is_file():
+        raise RuntimeError(f"Falta el prefab. Consulta {folder}")
+    return project, (project/"quality.txt").read_text(encoding="utf8")

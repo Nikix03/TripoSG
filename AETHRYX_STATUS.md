@@ -1095,3 +1095,13 @@ Refinement. Pantorrillas separadas, máximo a 60° de 4,02× a 1,42×. Tres prue
 Motion. Tronco de 16 a cero cruces. 37 controles correctos sobre copia del GLB reabierta. Pendiente Unity.
 Motion final. Párpados independientes y 37 controles verificados. SDK Medium en PC. 306 pruebas en primera variante y tres dirigidas finales. Persisten dos avisos de memoria del editor de Unity al salir.
 Voice. Cavidad localizada y 15 visemas comprobados en GLB. Cero cruces individuales, pendiente Unity.
+
+## Genesis Overdrive X · revisión local
+
+Blender Steam 5.3.1 exportó Niki-PC1 a BLEND, GLB y FBX. Unity 2022.3.22f1 en proyecto nuevo leyó el FBX con 53 huesos, 46023 UV y un material. Sin prueba de Humanoid, deformaciones ni SDK de esta copia. No soldar costuras por coincidencia de posición. Evidencia privada en user_images/bridge-0fc1cf3 y UnityProbe del respaldo externo. Pruebas Bridge y Evolution X superadas.
+
+### Genesis Overdrive X · segunda revisión
+
+- Se corrigió el nombre sin extensión del PNG empacado en FBX. La revisión en proyecto nuevo de Unity 2022.3.22f1 generó GenesisReview.prefab con Humanoid válido, 53 huesos, 46.263 entradas UV y un material texturizado de dos entradas. Un giro de 15° del brazo produjo desplazamiento máximo 0,09478721 en coordenadas de malla. El primer ensayo genérico tenía cero texturas vinculadas.
+- El GLB conservó 53 articulaciones, una animación, un skin, una imagen y un conjunto UV. El recuento no garantiza identidad visual. Sin visemas en esta copia. Panel Blender accesible en Archivo. Solo se crean proyectos de revisión nuevos en esta vía.
+- Suite de integración de 318 pruebas con 5 omitidas antes del ajuste de Unity. Después pasaron Bridge, Evolution X y arranque real de Studio. Pendientes validación visual y revisión SDK. No se publicó.

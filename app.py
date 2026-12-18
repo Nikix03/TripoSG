@@ -301,7 +301,18 @@ class AethryxStudio(tk.Tk):
         file_menu.add_command(label="Cola de componentes…", command=self.open_component_jobs)
         file_menu.add_command(label="Neural Orchestra…", command=lambda: open_orchestra(self))
         file_menu.add_command(label="Estadísticas locales de trabajos…", command=lambda: open_analytics(self))
-        file_menu.add_command(label="Preparar exportación con Blender…", command=self.queue_blender_export)
+        bridge = tk.Menu(file_menu, **menu_colors)
+        file_menu.add_cascade(label="Blender", menu=bridge)
+        for title, action in (
+            ("Instalación y versión", self.blender_info),
+            ("Elegir ejecutable para esta sesión…", lambda: self.blender_info(True)),
+            ("Analizar y exportar copia…", lambda: self.queue_blender_export(False)),
+            ("Reparación conservadora y exportación…", lambda: self.queue_blender_export(True)),
+            ("Optimización opcional de atlas…", self.reduce_atlas_faces),
+            ("Ver informe comparativo…", lambda: self.open_bridge_file(False)),
+            ("Edición avanzada en Blender…", lambda: self.open_bridge_file(True)),
+            ("Unity · probar FBX en proyecto nuevo", self.review_blender_fbx)):
+            bridge.add_command(label=title, command=action)
         file_menu.add_command(label="Crear avatar desde imagen…", command=self.create_avatar_from_image)
         file_menu.add_command(label="GENERAR AVATAR PARA UNITY", command=self.generate_avatar_unity)
         file_menu.add_command(label="Preparar avatar desde proyecto revisado…", command=self.build_avatar_delivery)
@@ -3852,10 +3863,65 @@ class AethryxStudio(tk.Tk):
         threading.Thread(target=work, daemon=True).start()
         self.after(100, poll)
 
-    def queue_blender_export(self):
+    def review_blender_fbx(self):
         if not self._workspace_available():
             return
-        executable = find_blender()
+        source = filedialog.askopenfilename(parent=self, filetypes=[("FBX de Blender", "*.fbx")])
+        if not source:
+            return
+        self.engine_probe_active = True
+        self.status.set("Unity · importación en un proyecto nuevo")
+        def finish(text):
+            self.engine_probe_active = False
+            self.status.set(text)
+            self.append_log(text)
+        def work():
+            try:
+                from aethryx_unity import inspect_blender_fbx
+                project, stats = inspect_blender_fbx(source, generation_recovery_directory() / "Unity")
+                text = f"Revisión Unity · {stats} · {project}"
+            except Exception as exc:
+                text = f"Revisión Unity fallida · {exc}"
+            self.after(0, finish, text)
+        threading.Thread(target=work, daemon=True).start()
+
+    def blender_info(self, choose=False):
+        from aethryx_blender import blender_version
+        path = getattr(self, "_bridge_exe", None)
+        if choose:
+            path = filedialog.askopenfilename(parent=self, filetypes=[("Blender", "blender.exe")])
+            if not path:
+                return
+        try:
+            exe = find_blender(path)
+            if not exe:
+                raise ValueError("Selecciona blender.exe en el menú Blender.")
+            version = blender_version(exe)
+            self._bridge_exe = str(exe)
+            messagebox.showinfo("Blender", f"{version}\n{exe}", parent=self)
+        except (ValueError, OSError, subprocess.SubprocessError) as exc:
+            messagebox.showerror("Blender", str(exc), parent=self)
+
+    def open_bridge_file(self, advanced):
+        suffix = ".blend" if advanced else ".quality.json"
+        path = filedialog.askopenfilename(parent=self, filetypes=[("Blender", "*"+suffix)])
+        if not path or not path.lower().endswith(suffix):
+            return
+        try:
+            if advanced:
+                exe = find_blender(getattr(self, "_bridge_exe", None))
+                if not exe:
+                    raise ValueError("Selecciona blender.exe.")
+                subprocess.Popen([str(exe), "--disable-autoexec", str(Path(path).resolve())])
+            else:
+                self.append_log(Path(path).read_text(encoding="utf8"))
+        except (ValueError, OSError) as exc:
+            messagebox.showerror("Blender", str(exc), parent=self)
+
+    def queue_blender_export(self, repair=None):
+        if not self._workspace_available():
+            return
+        executable = find_blender(getattr(self, "_bridge_exe", None))
         if executable is None:
             selected = filedialog.askopenfilename(title="Ejecutable local de Blender",
                                                   filetypes=[("Blender", "blender.exe")], parent=self)
@@ -3873,8 +3939,9 @@ class AethryxStudio(tk.Tk):
                                               parent=self)
         if not output:
             return
-        repair = messagebox.askyesno("Revisión geométrica", "¿Limpiar degenerados de mallas sin rig ni shape keys?",
-                                     parent=self)
+        if repair is not False:
+            repair = messagebox.askyesno("Revisión geométrica",
+                "¿Limpiar degenerados y orientar caras en mallas simples? Se excluyen UV, materiales, normales personalizadas, instancias, rig y formas. Se exportará una copia.", parent=self)
         self.open_component_jobs()
         if self.component_jobs is not None:
             self.component_jobs.add(Path(source).stem, {"engine": "blender", "source": source,
@@ -4001,7 +4068,8 @@ class AethryxStudio(tk.Tk):
         def run():
             try:
                 report = export_with_blender(data["executable"], data["source"], output, cancelled,
-                                             repair=data.get("repair", False))
+                                             repair=data.get("repair", False),
+                                             progress=lambda s: self.after(0, self.status.set, s))
             except (ValueError, OSError, subprocess.SubprocessError) as exc:
                 self.after(0, self._generation_failed, str(exc))
                 return
