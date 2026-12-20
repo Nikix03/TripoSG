@@ -12,6 +12,29 @@ public static class AethryxProduction
 {
     static string Folder => Environment.GetEnvironmentVariable("AETHRYX_REVIEW_FOLDER");
 
+    static void PrepareMobileChain(Transform root, SkinnedMeshRenderer[] renderers)
+    {
+        var joints = root.GetComponentsInChildren<Transform>();
+        if (joints.Length != 4 || joints[3].childCount != 0 ||
+            !renderers.Any(r => Enumerable.Range(0,3).All(j => {
+                int slot=Array.IndexOf(r.bones,joints[j]);
+                return slot>=0 && r.sharedMesh.GetAllBoneWeights().ToArray()
+                    .Any(w=>w.boneIndex==slot && w.weight>0);
+            }))) throw new InvalidDataException("Cadena Mobile sin tres articulaciones activas");
+        if (renderers.Any(r=>Array.IndexOf(r.bones,joints[3])>=0)) {
+            AethryxVrchat.PrepareHairChain(root);
+            return;
+        }
+        var type=AppDomain.CurrentDomain.GetAssemblies()
+            .Select(a=>a.GetType("VRC.SDK3.Dynamics.PhysBone.Components.VRCPhysBone"))
+            .First(t=>t!=null);
+        if (root.GetComponent(type)) throw new InvalidDataException("PhysBone duplicado");
+        using(var data=new SerializedObject(root.gameObject.AddComponent(type))) {
+            data.FindProperty("rootTransform").objectReferenceValue=root;
+            data.ApplyModifiedPropertiesWithoutUndo();
+        }
+    }
+
     public static void Show()
     {
         EditorSceneManager.OpenScene(Folder + "/Review.unity");
@@ -63,8 +86,10 @@ public static class AethryxProduction
         controller.layers[0].stateMachine.AddState("Reposo");
         if (clip) controller.AddMotion(clip);
         animator.runtimeAnimatorController = controller;
-        var shader = Shader.Find(".poiyomi/Poiyomi Toon");
+        var mobile = folder.Contains("/Mobile-");
+        var shader = Shader.Find(mobile ? "VRChat/Mobile/Toon Lit" : ".poiyomi/Poiyomi Toon");
         var usePoi = shader && shader.isSupported && !ShaderUtil.ShaderHasError(shader);
+        if (mobile && !usePoi) throw new InvalidDataException("Falta el shader Mobile Toon Lit");
         var materials = renderers.SelectMany(r => r.sharedMaterials).Distinct().ToArray();
         var bounds = body.bounds;
         foreach (var r in renderers) bounds.Encapsulate(r.bounds);
@@ -113,7 +138,7 @@ public static class AethryxProduction
                     if (copy) return copy;
                     copy = new Material(shader);
                     copy.SetTexture("_MainTex",m.mainTexture);
-                    copy.SetColor("_Color",m.color);
+                    if (copy.HasProperty("_Color")) copy.SetColor("_Color",m.color);
                     AssetDatabase.CreateAsset(copy,path);
                     return copy;
                 }).ToArray();
@@ -123,6 +148,14 @@ public static class AethryxProduction
             var faceMesh = renderers.Single(r=>r.sharedMesh.GetBlendShapeIndex("Blink")>=0);
             var morphMesh=faceMesh.sharedMesh;
             var deltaVertices=new Vector3[morphMesh.vertexCount];
+            foreach (var suffix in new[]{"sil","pp","ff","th","dd","kk","ch","ss","nn","rr","aa","e","ih","oh","ou"})
+            {
+                var index=morphMesh.GetBlendShapeIndex("vrc.v_"+suffix);
+                if (index<0) throw new InvalidDataException("Falta visema "+suffix);
+                morphMesh.GetBlendShapeFrameVertices(index,0,deltaVertices,null,null);
+                if (suffix!="sil" && !deltaVertices.Any(v=>v.sqrMagnitude>1e-12f))
+                    throw new InvalidDataException("Visema sin deformación: "+suffix);
+            }
             for(int i=0;i<morphMesh.blendShapeCount;i++) {
                 string shape=morphMesh.GetBlendShapeName(i);
                 morphMesh.GetBlendShapeFrameVertices(i,0,deltaVertices,null,null);
@@ -154,7 +187,8 @@ public static class AethryxProduction
             }
             foreach(var chain in root.GetComponentsInChildren<Transform>()
                 .Where(t=>t.name.StartsWith("cabello-largo-") && t.name.EndsWith("-junta-0")))
-                AethryxVrchat.PrepareHairChain(chain);
+                if (mobile) PrepareMobileChain(chain,renderers);
+                else AethryxVrchat.PrepareHairChain(chain);
             Debug.Log($"NIKI_FORGE morphs={faceMesh.sharedMesh.blendShapeCount} renderers={renderers.Length} bones={body.bones.Length}");
             Capture("Hands",Vector3.back);
             Capture("OtherHand",Vector3.back);
@@ -245,7 +279,7 @@ public static class AethryxProduction
                    HumanBodyBones.RightIndexProximal,HumanBodyBones.RightUpperArm,HumanBodyBones.LeftLowerLeg,
                    HumanBodyBones.RightLowerLeg,HumanBodyBones.Spine,HumanBodyBones.Head }) {
                 var bone=animator.GetBoneTransform(id);
-                if(!bone) continue;
+                if(!bone) throw new InvalidDataException("Falta articulación: "+id);
                 var rotation=bone.localRotation;
                 var mesh=new Mesh();
                 float maximum=0;
@@ -260,6 +294,8 @@ public static class AethryxProduction
                 }
                 UnityEngine.Object.DestroyImmediate(mesh);
                 Debug.Log($"NIKI_JOINT {id} delta={maximum}");
+                if (!(maximum>1e-6f) || float.IsInfinity(maximum))
+                    throw new InvalidDataException("Deformación inválida: "+id);
             }
         }
         Debug.Log(AethryxVrchat.ReportPerformance(root));

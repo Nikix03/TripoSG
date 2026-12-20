@@ -50,6 +50,8 @@ def main():
         for source in sorted((root / source_dir).rglob("*.py")):
             destination = Path("worker-code") / source.parent.relative_to(root)
             command.extend(("--add-data", f"{source}:{destination}"))
+    for filename in ("AethryxProduction.cs","NikiFbxValidation.cs"):
+        command.extend(("--add-data", f"{root / 'scripts' / filename}:worker-code/scripts"))
     for module in ("torch", "torchvision", "diffusers", "transformers", "mediapipe",
                    "openvino", "pymeshlab", "IPython", "PyQt5", "PySide6", "numba", "llvmlite"):
         command.extend(("--exclude-module", module))

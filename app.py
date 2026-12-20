@@ -307,6 +307,7 @@ class AethryxStudio(tk.Tk):
             ("Instalación y versión", self.blender_info),
             ("Texture Forge · Niki PC", lambda: self.queue_texture_forge("PC")),
             ("Texture Forge · Niki Showcase", lambda: self.queue_texture_forge("Showcase")),
+            ("Optimizar avatar GLB para Mobile/Quest", self.queue_mobile_avatar),
             ("Texture Forge · revisar en Unity oficial", self.review_texture_forge),
             ("Elegir ejecutable para esta sesión…", lambda: self.blender_info(True)),
             ("Analizar y exportar copia…", lambda: self.queue_blender_export(False)),
@@ -434,6 +435,7 @@ class AethryxStudio(tk.Tk):
         materials_menu.add_command(label="Materiales y UV por componente…", command=self.manage_components)
         materials_menu.add_command(label="Inspector de UV…", command=lambda: open_uv_review(self))
         materials_menu.add_command(label="Corregir color en máscara de atlas…", command=self.edit_atlas_color)
+        materials_menu.add_command(label="Refinar piel y detalle en textura PNG…", command=self.refine_texture)
         materials_menu.add_command(label="Reducir triángulos con atlas…", command=self.reduce_atlas_faces)
         self.main_menu.add_cascade(label="Colores / materiales", menu=materials_menu)
 
@@ -2030,6 +2032,39 @@ class AethryxStudio(tk.Tk):
             else:
                 self.checkpoint_scene_change()
                 self._apply_hidden_component_nodes(hidden)
+
+    def refine_texture(self):
+        from aethryx_materials import refine_surface
+        def pick(title):
+            return filedialog.askopenfilename(parent=self,title=title,filetypes=[("PNG","*.png")])
+        source=pick("Textura de color para refinar")
+        if not source:
+            return
+        skin=pick("Máscara de piel · cancelar para omitir")
+        detail=pick("Máscara de detalle · cancelar para omitir")
+        if not (skin or detail):
+            return
+        tone=colorchooser.askcolor(parent=self,title="Tono de piel")[0] if skin else (0,0,0)
+        if tone is None:
+            return
+        output=filedialog.asksaveasfilename(parent=self,title="Guardar copia PNG nueva",
+                                            defaultextension=".png",filetypes=[("PNG","*.png")])
+        if not output:
+            return
+        try:
+            with Image.open(source) as im:
+                pixels=np.asarray(im.convert("RGBA"))
+            def mask(path):
+                if not path:
+                    return np.zeros(pixels.shape[:2],np.uint8)
+                with Image.open(path) as image:
+                    return np.asarray(image.convert("L"))
+            refined=refine_surface(pixels,mask(skin)*(.32/255),mask(detail)>0,tone)
+            with open(output,"xb") as stream:
+                Image.fromarray(refined).save(stream,format="PNG")
+            self.status.set(f"Textura refinada · {Path(output).name}")
+        except (ValueError,OSError) as exc:
+            messagebox.showerror("Refinar textura",str(exc),parent=self)
 
     def edit_atlas_color(self):
         """Write a local atlas variant while keeping the current project and source file."""
@@ -3891,6 +3926,21 @@ class AethryxStudio(tk.Tk):
                 executable=getattr(self, "_bridge_exe", None)))
             self.jobs_dialog.refresh()
 
+    def queue_mobile_avatar(self):
+        if not self._workspace_available():
+            return
+        source = filedialog.askopenfilename(parent=self, title="Avatar articulado para Mobile/Quest",
+                                            filetypes=[("GLB", "*.glb")])
+        if not source:
+            return
+        output = filedialog.askdirectory(parent=self, title="Carpeta para la variante Mobile")
+        if output:
+            self.open_component_jobs()
+            if self.component_jobs is not None:
+                self.component_jobs.add("Mobile/Quest", dict(engine="mobile_avatar", source=source,
+                                        output=output, executable=getattr(self, "_bridge_exe", None)))
+                self.jobs_dialog.refresh()
+
     def review_texture_forge(self):
         if not self._workspace_available():
             return
@@ -3908,7 +3958,7 @@ class AethryxStudio(tk.Tk):
             try:
                 from aethryx_production import produce
                 info = json.loads(Path(source).with_name("build.json").read_text("utf8"))
-                if info.get("profile") not in ("PC", "Showcase"):
+                if info.get("profile") not in ("PC", "Showcase", "Mobile"):
                     raise ValueError("Perfil de Niki inválido")
                 _, prefab = produce(source, info["sha256"], Path("G:/unity/AETHRYXUnityValidation"),
                                     show=False, rebirth=info["profile"])
@@ -4029,9 +4079,10 @@ class AethryxStudio(tk.Tk):
         if data.get("engine") in ("genesis_auto", "genesis_neural"):
             self._run_automatic_avatar_job(row["id"], data)
             return
-        if data.get("engine") == "texture_forge":
+        if data.get("engine") in ("texture_forge", "mobile_avatar"):
             from uuid import uuid4
-            folder = Path(data["output"]) / ("Niki-" + uuid4().hex[:12])
+            prefix = "Mobile-" if data["engine"] == "mobile_avatar" else "Niki-"
+            folder = Path(data["output"]) / (prefix + uuid4().hex[:12])
             self._run_blender_job(row["id"], data, folder)
             return
         output = Path(data["output"])
@@ -4129,8 +4180,11 @@ class AethryxStudio(tk.Tk):
             try:
                 def progress(text):
                     self.after(0, self.status.set, text)
-                if data.get("engine") == "texture_forge":
-                    from aethryx_texture_forge import studio_export
+                if data.get("engine") in ("texture_forge", "mobile_avatar"):
+                    if data["engine"] == "mobile_avatar":
+                        from aethryx_mobile import export_mobile as studio_export
+                    else:
+                        from aethryx_texture_forge import studio_export
                     result = studio_export(data, output, cancelled, progress)
                     if result is None:
                         self.after(0, self._generation_cancelled)

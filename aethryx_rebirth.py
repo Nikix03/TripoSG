@@ -80,13 +80,16 @@ class Part:
         ball = trimesh.creation.icosphere(subdivisions=1 if n <= 8 else 2 if n <= 16 else 3)
         self.add(key, ball.vertices * size + center, ball.faces, u=ball.vertices[:, 1]*.49+.5, **kwargs)
 
-    def strand(self, key, controls, width, *, depth=1., steps=15, sides=7, chain=None, **kwargs):
+    def strand(self, key, controls, width, *, depth=1., steps=15, sides=7, chain=None, transport=False, **kwargs):
         t = np.linspace(0, 1, steps)
         centers = CubicSpline(np.linspace(0, 1, len(controls)), controls)(t)
         radius = np.interp(t, np.linspace(0, 1, len(width)), width)
         axis = unit(np.gradient(centers, axis=0))
         wide = unit(np.cross(axis, [0., 0., 1.]))
         thin = unit(np.cross(axis, wide))
+        if transport:
+            from aethryx_anime import strand_frame
+            wide, thin = strand_frame(axis)
         a = loop(sides)
         surface = centers[:, None] + radius[:, None, None] * (
             wide[:, None] * np.cos(a)[:, None] + thin[:, None] * np.sin(a)[:, None] * depth)

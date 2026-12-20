@@ -102,9 +102,14 @@ def atlas(g, v, uv, f, reference, folder, size):
     fade=(.45*np.clip((y[mid]-125)/19,0,1)*np.clip((201-y[mid])/21,0,1)
           *np.clip((75-abs(x[mid]+15))/23,0,1))[:,None]
     base[mid]=base[mid]*(1-fade)+fade*np.array([252,194,172])
-    for h in [-435,-401,-367]:
-        lace=valid & (abs(y-h)<2.4) & (z>51)
-        base[lace]=[211,48,112]
+    # Keep the native boot hardware visible behind the separate 3D laces.
+    boots = valid & (y < -345)
+    # Bring exposed skin towards the portrait palette while retaining local shading.
+    red, green, blue = np.moveaxis(base.astype(float),-1,0)
+    warmth = np.clip((red-green-8)/30,0,1)*np.clip((green-blue+4)/20,0,1)
+    skin = valid & (y>125) & (y<325) & (abs(x+15)<98) & (z>49) & ~dark
+    from aethryx_materials import refine_surface
+    base = refine_surface(base,.32*warmth*skin,boots)
     reference = Image.open(reference).convert('RGB').resize((600,800),Image.Resampling.LANCZOS)
     tree = project_ornament(base,xyz,garment,reference,(285,158,323,194),np.array([-77,234]),(46,41))
     hand = project_ornament(base,xyz,sleeves&(x>0)&(z>0),reference,(390,168,425,222),
@@ -158,6 +163,8 @@ def joint_chains(g):
             skin['joints'].append(len(nodes))
             parent=len(nodes)
             nodes.append(dict(name=name,translation=(point-previous).tolist()))
+            if k == 3:
+                nodes[-1]['extras'] = {'aethryxPhysicsEndpoint': True}
             bind=np.eye(4)
             bind[3,:3]=-point
             inv=np.vstack([inv,bind.ravel()])
@@ -352,9 +359,9 @@ def portrait(g,pc,reference,folder):
             shape['POSITION']=g.accessor(delta,'VEC3',bounds=True)
     hair=Part('Niki-Crown')
     n=8 if pc else 16
-    steps=8 if pc else 16
+    steps=18 if pc else 32
     def lock(key,points,width,**kw):
-        hair.strand(key,points,width,steps=steps,sides=6 if pc else 9,**kw)
+        hair.strand(key,points,width,steps=steps,sides=6 if pc else 9,transport=True,**kw)
     # Cap wrapping around the crown and nape with an open face.
     a,t=np.meshgrid(loop(36 if pc else 64),np.linspace(0,1,12 if pc else 22))
     theta=.012+t*(1.22+1.65*(1-np.maximum(0,np.cos(a))**2))

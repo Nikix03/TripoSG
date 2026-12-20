@@ -103,6 +103,8 @@ class JobsDialog(tk.Toplevel):
             summary = f"Genesis OneClick · CharacterGen neuronal · {len(params['images'])} referencia(s)"
         elif engine == "blender":
             summary = f"Blender · {Path(params['source']).name} → {Path(params['output']).suffix.upper()}"
+        elif engine in ("texture_forge","mobile_avatar"):
+            summary = f"{params.get('profile','Mobile/Quest')} · {Path(params['source']).name}"
         elif engine == "charactergen":
             source = ("GLB existente" if params.get("existing_mesh")
                       else f"{len(params['inputs'])} referencia(s)")

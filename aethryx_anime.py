@@ -116,7 +116,23 @@ def sculpted_body(profile="Anime neutro", *, refined=False, facial_loops=False):
     return apply_material(result, "#efbdab", projection="cylindrical")
 
 
-def _sweep(points, radii, sides=10, *, closed=False):
+def strand_frame(tangent):
+    """Transport the cross section along an open strand without axis-switch twists."""
+    wide = np.empty_like(tangent, dtype=float)
+    seed = np.array([0.,0.,1.]) if abs(tangent[0,2]) < .95 else np.array([0.,1.,0.])
+    wide[0] = np.cross(tangent[0],seed)
+    wide[0] /= np.linalg.norm(wide[0])
+    for i in range(1,len(wide)):
+        axis=np.cross(tangent[i-1],tangent[i])
+        dot=np.clip(tangent[i-1]@tangent[i],-1.,1.)
+        prior=wide[i-1]
+        wide[i]=prior if dot<-.999999 else prior+np.cross(axis,prior)+np.cross(axis,np.cross(axis,prior))/(1+dot)
+        wide[i]-=tangent[i]*(wide[i]@tangent[i])
+        wide[i]/=np.linalg.norm(wide[i])
+    return wide,np.cross(tangent,wide)
+
+
+def _sweep(points, radii, sides=10, *, closed=False, transport=False):
     tangent = np.roll(points, -1, axis=0) - np.roll(points, 1, axis=0) if closed else np.gradient(points, axis=0)
     tangent /= np.linalg.norm(tangent, axis=1, keepdims=True)
     reference = np.tile([0., 0., 1.], (len(points), 1))
@@ -124,6 +140,8 @@ def _sweep(points, radii, sides=10, *, closed=False):
     horizontal = np.cross(tangent, reference)
     horizontal /= np.linalg.norm(horizontal, axis=1, keepdims=True)
     vertical = np.cross(tangent, horizontal)
+    if transport:
+        horizontal, vertical = strand_frame(tangent)
     angle = np.linspace(0, 2 * np.pi, sides, endpoint=False)
     radii = np.broadcast_to(np.reshape(radii, (len(points), -1)), (len(points), 2))
     rings = points[:, None] + (
@@ -450,6 +468,6 @@ def hair_locks(body, length=.45, root="#291d40", tip="#a45483"):
         radius = height * (.011 * np.sin(np.pi * t)**.47 + .0028 * (1 - t) + .0009)
         zone = "flequillo" if front > .67 else "nuca" if back > .55 else "lateral"
         parts[f"cabello-{zone}-{index + 1:02}"] = apply_material(
-            _sweep(points, radius), "#ffffff", projection="cylindrical", roughness=.72, image=texture,
+            _sweep(points, radius, transport=True), "#ffffff", projection="cylindrical", roughness=.72, image=texture,
         )
     return parts

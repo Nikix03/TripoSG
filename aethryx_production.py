@@ -58,7 +58,7 @@ def produce(source, expected, project, *, show=True, rebirth=None):
     method = "AethryxProduction_" + hashlib.sha256(script.encode()).hexdigest()[:12]
     script = script.replace("class AethryxProduction", "class " + method)
     if rebirth is not None:
-        if rebirth not in ("PC", "Showcase") or project != Path(r"G:\unity\AETHRYXUnityValidation").resolve():
+        if rebirth not in ("PC", "Showcase", "Mobile") or project != Path(r"G:\unity\AETHRYXUnityValidation").resolve():
             raise ValueError("Perfil o destino de Niki inválido")
         # Scope the existing importer's temporary asset folder to the new version namespace.
         package = manifest["dependencies"]["com.nikix.aethryx"]

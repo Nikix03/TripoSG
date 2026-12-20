@@ -17,6 +17,25 @@ CHANNELS = {
 RESOLUTIONS = (512, 1024, 2048, 4096)
 
 
+def refine_surface(image, skin_weight, details, skin_tone=(233,196,187)):
+    """Harmonize selected skin and enhance existing detail inside an independent mask."""
+    import cv2
+    out=np.asarray(image).copy()
+    if out.dtype!=np.uint8 or out.ndim!=3 or out.shape[2] not in (3,4):
+        raise ValueError("Se requiere una textura RGB o RGBA de 8 bits.")
+    if skin_weight.shape!=out.shape[:2] or details.shape!=out.shape[:2]:
+        raise ValueError("Las máscaras deben tener el tamaño del atlas.")
+    rgb=out[:,:,:3]
+    detail=np.asarray(details,bool)
+    sharpened=cv2.addWeighted(rgb,1.55,cv2.GaussianBlur(rgb,(0,0),1.4),-.55,0)
+    rgb[detail]=sharpened[detail]
+    selected=skin_weight>0
+    weight=np.clip(skin_weight[selected],0,1)[:,None]
+    tone=np.clip((rgb[selected].mean(1,keepdims=True)-164)*.55+np.asarray(skin_tone),0,255)
+    rgb[selected]=rgb[selected]*(1-weight)+tone*weight
+    return out
+
+
 def color_gradient(top, bottom, resolution=512):
     first = np.asarray(Image.new("RGB", (1, 1), top))[0, 0]
     last = np.asarray(Image.new("RGB", (1, 1), bottom))[0, 0]
