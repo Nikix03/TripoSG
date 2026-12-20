@@ -24,6 +24,8 @@ public static class NikiFbxValidation
             var root = (GameObject)UnityEngine.Object.Instantiate(asset);
             var skins = root.GetComponentsInChildren<SkinnedMeshRenderer>();
             Debug.Log($"NIKI_FBX {profile} human={avatar && avatar.isValid && avatar.isHuman} skins={skins.Length} shapes={skins.Sum(s=>s.sharedMesh.blendShapeCount)} triangles={skins.Sum(s=>s.sharedMesh.triangles.Length)/3}");
+            if (!avatar || !avatar.isValid || !avatar.isHuman || skins.Length == 0)
+                throw new InvalidOperationException("FBX sin Humanoid válido o sin malla articulada: " + profile);
             foreach (var bone in new[]{"LeftUpperArm","RightLowerArm","LeftIndexProximal","RightThumbDistal","LeftEye","RightEye","LeftUpperLeg","RightLowerLeg","RightFoot","Head","cabello-largo-L-junta-0"})
             {
                 var joint = root.GetComponentsInChildren<Transform>().Single(t=>t.name==bone);
@@ -41,6 +43,8 @@ public static class NikiFbxValidation
                 }
                 UnityEngine.Object.DestroyImmediate(m);
                 Debug.Log($"NIKI_JOINT {profile} {bone} delta={peak}");
+                if (!(peak > 1e-6f) || float.IsInfinity(peak))
+                    throw new InvalidOperationException("Deformación FBX inválida: " + profile + "/" + bone);
             }
             UnityEngine.Object.DestroyImmediate(root);
         }
