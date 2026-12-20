@@ -239,7 +239,7 @@ class JobsDialog(tk.Toplevel):
                               f"{candidate['contacts']['inside']} interiores · "
                               f"desplazamiento {candidate['position']:.1%} de la altura")
         best = ranked[0]
-        if best["eligible"]:
+        if best["eligible"] and guide is not None and len(masks)==3:
             self.list.selection_set(best["job"])
             self.list.see(best["job"])
         summary = ("Se midió la posición sobre la guía activa." if guide is not None

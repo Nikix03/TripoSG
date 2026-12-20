@@ -434,6 +434,8 @@ class AethryxStudio(tk.Tk):
         materials_menu = tk.Menu(self.main_menu, **menu_colors)
         materials_menu.add_command(label="Materiales y UV por componente…", command=self.manage_components)
         materials_menu.add_command(label="Inspector de UV…", command=lambda: open_uv_review(self))
+        from aethryx_fusion import open_selection
+        materials_menu.add_command(label="Comparar y elegir geometría por región…",command=lambda:open_selection(self))
         materials_menu.add_command(label="Corregir color en máscara de atlas…", command=self.edit_atlas_color)
         materials_menu.add_command(label="Refinar piel y detalle en textura PNG…", command=self.refine_texture)
         materials_menu.add_command(label="Reducir triángulos con atlas…", command=self.reduce_atlas_faces)

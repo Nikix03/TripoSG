@@ -4,7 +4,6 @@ import math
 
 import numpy as np
 from PIL import Image
-from scipy.spatial import cKDTree
 
 from aethryx_focus import audit
 from aethryx_rig import _batch_skin_nodes, _coalesce_material_slots
@@ -37,7 +36,7 @@ def _reduce(g, primitive, target, facial_faces=None):
     pinned=np.isin(working_ids,faces[keep])
     args=(xyz[working_ids],local.reshape(-1,3),uv[working_ids],int(target-keep.sum()),pinned)
     try:
-        points,tex,triangles=decimate(*args)
+        nearest,triangles=decimate(*args)
     except ModuleNotFoundError as exc:
         if exc.name!='pymeshlab':
             raise
@@ -55,12 +54,7 @@ def _reduce(g, primitive, target, facial_faces=None):
             subprocess.run([str(python),'-I',str(script),str(src),str(dst)],check=True,timeout=180,
                            creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
             with np.load(dst,allow_pickle=False) as data:
-                points,tex,triangles=data['xyz'],data['uv'],data['faces']
-    # Identify original endpoints in both rest space and UV space across seams.
-    distance, nearest = cKDTree(np.column_stack((xyz[working_ids], uv[working_ids]))).query(
-        np.column_stack((points,tex)))
-    if distance.max() > 1e-7:
-        raise ValueError("La simplificación movió anclas o coordenadas UV.")
+                nearest,triangles=data['ids'],data['faces']
     restored = working_ids[nearest][triangles]
     if facial_faces is not None:
         boundary = np.intersect1d(faces[keep],working_ids)
