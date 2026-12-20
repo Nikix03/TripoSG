@@ -40,6 +40,14 @@ public static class AethryxProduction
         if (error.Length > 0) throw new IOException(error);
         var renderers = root.GetComponentsInChildren<SkinnedMeshRenderer>();
         var body = renderers.OrderByDescending(r => r.sharedMesh.vertexCount).First();
+        if (folder.Contains("/NikiRebirth/"))
+        {
+            var hand = animator.GetBoneTransform(HumanBodyBones.LeftHand);
+            body = renderers.OrderByDescending(r => {
+                var index = Array.IndexOf(r.bones, hand);
+                return r.sharedMesh.boneWeights.Count(w => w.boneIndex0 == index && w.weight0 > .1f);
+            }).First();
+        }
         var arm = animator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
         var saved = arm.localRotation;
         var before = new Mesh();
@@ -78,6 +86,10 @@ public static class AethryxProduction
         {
             var center = face ? animator.GetBoneTransform(HumanBodyBones.Head).position + Vector3.up * bounds.size.y * .035f : bounds.center;
             camera.orthographicSize = face ? bounds.size.y * .17f : Mathf.Max(bounds.extents.y, bounds.extents.x / .75f) * 1.08f;
+            if (name=="Hands" || name=="OtherHand") {
+                center = animator.GetBoneTransform(name=="Hands"?HumanBodyBones.LeftHand:HumanBodyBones.RightHand).position;
+                camera.orthographicSize=bounds.size.y*.12f;
+            }
             camera.transform.position = center + direction * bounds.size.magnitude * 2;
             camera.transform.LookAt(center);
             camera.Render();
@@ -106,8 +118,52 @@ public static class AethryxProduction
                     return copy;
                 }).ToArray();
         }
+        if (folder.Contains("/NikiRebirth/"))
+        {
+            var faceMesh = renderers.Single(r=>r.sharedMesh.GetBlendShapeIndex("Blink")>=0);
+            var morphMesh=faceMesh.sharedMesh;
+            var deltaVertices=new Vector3[morphMesh.vertexCount];
+            for(int i=0;i<morphMesh.blendShapeCount;i++) {
+                string shape=morphMesh.GetBlendShapeName(i);
+                morphMesh.GetBlendShapeFrameVertices(i,0,deltaVertices,null,null);
+                Debug.Log($"NIKI_SHAPE {shape} moved={deltaVertices.Count(v=>v.sqrMagnitude>1e-12f)}");
+                if (shape=="Blink" || shape=="Smile" || shape=="Sad") {
+                    var previewClip=new AnimationClip { name="Niki-"+shape };
+                    string path=AnimationUtility.CalculateTransformPath(faceMesh.transform,root.transform);
+                    previewClip.SetCurve(path,typeof(SkinnedMeshRenderer),"blendShape."+shape,
+                        new AnimationCurve(new Keyframe(0,0),new Keyframe(.2f,100),new Keyframe(.42f,0)));
+                    AssetDatabase.CreateAsset(previewClip,folder+"/Niki-"+shape+".anim");
+                }
+            }
+            foreach(var name in new [] {"Blink","Smile","Sad","vrc.v_aa"})
+            {
+                var index=faceMesh.sharedMesh.GetBlendShapeIndex(name);
+                faceMesh.SetBlendShapeWeight(index,100);
+                var baked=new Mesh();
+                faceMesh.BakeMesh(baked);
+                var preview=new GameObject("Expression proof");
+                preview.transform.SetParent(faceMesh.transform,false);
+                preview.AddComponent<MeshFilter>().sharedMesh=baked;
+                preview.AddComponent<MeshRenderer>().sharedMaterials=faceMesh.sharedMaterials;
+                faceMesh.enabled=false;
+                Capture(name,Vector3.back,true);
+                faceMesh.enabled=true;
+                faceMesh.SetBlendShapeWeight(index,0);
+                UnityEngine.Object.DestroyImmediate(preview);
+                UnityEngine.Object.DestroyImmediate(baked);
+            }
+            foreach(var chain in root.GetComponentsInChildren<Transform>()
+                .Where(t=>t.name.StartsWith("cabello-largo-") && t.name.EndsWith("-junta-0")))
+                AethryxVrchat.PrepareHairChain(chain);
+            Debug.Log($"NIKI_FORGE morphs={faceMesh.sharedMesh.blendShapeCount} renderers={renderers.Length} bones={body.bones.Length}");
+            Capture("Hands",Vector3.back);
+            Capture("OtherHand",Vector3.back);
+            GL.wireframe=true;
+            try { Capture("Topology",Vector3.back); } finally { GL.wireframe=false; }
+        }
         Capture("Back", Vector3.forward);
         Capture("Side", Vector3.right);
+        if (folder.Contains("/NikiRebirth/")) Capture("Left",Vector3.left);
         Capture("Face", Vector3.back,true);
         arm.localRotation *= Quaternion.Euler(0,0,20);
         // Batch mode can reuse the first skinned frame. Render the explicitly baked pose.
@@ -116,7 +172,26 @@ public static class AethryxProduction
         pose.AddComponent<MeshFilter>().sharedMesh = after;
         pose.AddComponent<MeshRenderer>().sharedMaterials = body.sharedMaterials;
         body.enabled = false;
+        var extras = new System.Collections.Generic.List<GameObject>();
+        if (folder.Contains("/NikiRebirth/"))
+        {
+            foreach(var r in renderers.Where(r=>r!=body)){
+                var temp = new GameObject("Pose accessory");
+                extras.Add(temp);
+                temp.transform.SetParent(r.transform,false);
+                var m = new Mesh();
+                r.BakeMesh(m);
+                temp.AddComponent<MeshFilter>().sharedMesh=m;
+                temp.AddComponent<MeshRenderer>().sharedMaterials=r.sharedMaterials;
+                r.enabled=false;
+            }
+        }
         Capture("Arm", Vector3.back);
+        foreach(var temp in extras){
+            UnityEngine.Object.DestroyImmediate(temp.GetComponent<MeshFilter>().sharedMesh);
+            UnityEngine.Object.DestroyImmediate(temp);
+        }
+        foreach(var r in renderers) r.enabled=true;
         body.enabled = true;
         UnityEngine.Object.DestroyImmediate(pose);
         UnityEngine.Object.DestroyImmediate(before);
@@ -148,6 +223,45 @@ public static class AethryxProduction
             Debug.Log("AETHRYX_DESCRIPTOR_REVIEW_ONLY");
         }
         catch (NotSupportedException ex) { Debug.LogWarning(ex.Message); }
+        if (folder.Contains("/NikiRebirth/"))
+        {
+            var descriptor=root.GetComponents<Component>().FirstOrDefault(c=>c.GetType().Name=="VRCAvatarDescriptor");
+            if (!descriptor) throw new InvalidDataException("No VRChat descriptor");
+            var data=new SerializedObject(descriptor);
+            var face=renderers.Single(r=>r.sharedMesh.GetBlendShapeIndex("Blink")>=0);
+            var eyes=data.FindProperty("customEyeLookSettings.eyelidsSkinnedMesh");
+            var ids=data.FindProperty("customEyeLookSettings.eyelidsBlendshapes");
+            var kind=data.FindProperty("customEyeLookSettings.eyelidType");
+            if (eyes!=null && ids!=null && ids.isArray && kind!=null &&
+                kind.propertyType==SerializedPropertyType.Enum && Array.IndexOf(kind.enumNames,"Blendshapes")>=0) {
+                kind.enumValueIndex=Array.IndexOf(kind.enumNames,"Blendshapes");
+                eyes.objectReferenceValue=face;
+                ids.arraySize=3;
+                for(int i=0;i<3;i++) ids.GetArrayElementAtIndex(i).intValue=i==0?face.sharedMesh.GetBlendShapeIndex("Blink"):-1;
+                data.ApplyModifiedPropertiesWithoutUndo();
+            }
+            Debug.Log($"NIKI_DESCRIPTOR visemes={data.FindProperty("VisemeBlendShapes")?.arraySize} eyeLook={data.FindProperty("enableEyeLook")?.boolValue} lids={eyes?.objectReferenceValue!=null} physics={root.GetComponentsInChildren<Component>().Count(c=>c && c.GetType().Name=="VRCPhysBone")}");
+            foreach(var id in new[]{ HumanBodyBones.LeftEye, HumanBodyBones.RightEye,HumanBodyBones.LeftIndexProximal,
+                   HumanBodyBones.RightIndexProximal,HumanBodyBones.RightUpperArm,HumanBodyBones.LeftLowerLeg,
+                   HumanBodyBones.RightLowerLeg,HumanBodyBones.Spine,HumanBodyBones.Head }) {
+                var bone=animator.GetBoneTransform(id);
+                if(!bone) continue;
+                var rotation=bone.localRotation;
+                var mesh=new Mesh();
+                float maximum=0;
+                foreach(var r in renderers) {
+                    r.BakeMesh(mesh);
+                    var initial=mesh.vertices;
+                    bone.localRotation=rotation*Quaternion.Euler(0,10,0);
+                    r.BakeMesh(mesh);
+                    bone.localRotation=rotation;
+                    var final=mesh.vertices;
+                    for(int i=0;i<initial.Length;i++) maximum=Mathf.Max(maximum,Vector3.Distance(initial[i],final[i]));
+                }
+                UnityEngine.Object.DestroyImmediate(mesh);
+                Debug.Log($"NIKI_JOINT {id} delta={maximum}");
+            }
+        }
         Debug.Log(AethryxVrchat.ReportPerformance(root));
         if (!PrefabUtility.SaveAsPrefabAsset(root,folder + "/Review.prefab") ||
             !EditorSceneManager.SaveScene(scene, folder + "/Review.unity"))

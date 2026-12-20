@@ -38,7 +38,7 @@ def open_review(project, folder, method, editor):
                      env={**os.environ, "AETHRYX_REVIEW_FOLDER": folder})
 
 
-def produce(source, expected, project, *, show=True):
+def produce(source, expected, project, *, show=True, rebirth=None):
     from aethryx_focus import audit
     from aethryx_genesis import inference_slot
 
@@ -57,16 +57,42 @@ def produce(source, expected, project, *, show=True):
     script = Path(find_script("scripts/AethryxProduction.cs")).read_text("utf-8")
     method = "AethryxProduction_" + hashlib.sha256(script.encode()).hexdigest()[:12]
     script = script.replace("class AethryxProduction", "class " + method)
+    if rebirth is not None:
+        if rebirth not in ("PC", "Showcase") or project != Path(r"G:\unity\AETHRYXUnityValidation").resolve():
+            raise ValueError("Perfil o destino de Niki inválido")
+        # Scope the existing importer's temporary asset folder to the new version namespace.
+        package = manifest["dependencies"]["com.nikix.aethryx"]
+        importer = Path(package.removeprefix("file:")) / "Editor/AethryxImporter.cs"
+        local = importer.read_text("utf-8-sig")
+        local = "\n".join(line for line in local.splitlines() if "[MenuItem(" not in line)
+        local = local.replace('"Assets/AETHRYX', '"Assets/AETHRYX/Production/NikiRebirth')
+        local = local.replace('if (!AssetDatabase.IsValidFolder("Assets/AETHRYX/Production/NikiRebirth")) AssetDatabase.CreateFolder("Assets", "AETHRYX");',
+                              'if (!AssetDatabase.IsValidFolder("Assets/AETHRYX/Production/NikiRebirth")) throw new IOException();')
+        tag = hashlib.sha256(local.encode()).hexdigest()[:10]
+        method += "_" + tag
+        script = script.replace("class "+method.rsplit("_",1)[0], "class "+method)
+        helper = "NikiImport_" + tag
+        script = script.replace("AethryxImporter.Import", helper+".Import")
+        local = local.replace("class AethryxImporter", "class "+helper)
     token = uuid.uuid4().hex[:12]
     folder = "Assets/AETHRYX/Production/NikiOriginal/v-" + token
+    if rebirth:
+        folder = f"Assets/AETHRYX/Production/NikiRebirth/{rebirth}-{token}"
     target = project / folder
     backup = project / "Library/AethryxReviews" / token
     bridge = project / "Assets/AETHRYX/Production/Editor" / (method + ".cs")
+    if rebirth:
+        bridge = target.parent / "Editor" / bridge.name
     for path in (target, backup, bridge):
         if not path.resolve().is_relative_to(project) or path.resolve() != path:
             raise ValueError("La ruta de producción contiene enlaces externos.")
     with inference_slot():
         require_closed(project)
+        if rebirth:
+            from aethryx_adaptive import sample_generation_resources
+            _, ram, adapters, _ = sample_generation_resources(os.getpid())
+            if ram is None or ram < 8 or not adapters or (adapters[0].get("vram_free_mib") or 0) < 9728:
+                raise MemoryError("Niki requiere 8 GiB de RAM y 9,5 GiB de VRAM libres para iniciar Unity.")
         backup.mkdir(parents=True)
         for base in ("Packages", "ProjectSettings"):
             for item in (project / base).glob("*"):
@@ -76,6 +102,13 @@ def produce(source, expected, project, *, show=True):
         fixture.write_bytes(content)
         target.parent.mkdir(parents=True, exist_ok=True)
         bridge.parent.mkdir(parents=True, exist_ok=True)
+        if rebirth:
+            path = bridge.with_name(helper+".cs")
+            if not path.exists():
+                with path.open("x", encoding="utf8") as f:
+                    f.write(local)
+            elif path.read_text("utf8") != local:
+                raise ValueError("Importador local modificado")
         if not bridge.exists():
             with bridge.open("x", encoding="utf-8") as f:
                 f.write(script)

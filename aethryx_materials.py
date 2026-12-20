@@ -354,3 +354,61 @@ def bake_reference_basecolor(mesh, views, *, projections=None, resolution=1024, 
         "estimated_face_fraction": float(estimated.mean()),
         "texture_resolution": [resolution, resolution],
     }
+
+
+def uv_surface_samples(vertices, uv, faces, size):
+    """Sample a glTF atlas at pixel centers. Empty gutters have no semantic label."""
+    import cv2
+    coords = np.asarray(uv, float)*size-.5
+    if not np.isfinite(coords).all() or size not in RESOLUTIONS:
+        raise ValueError("Atlas o resolución inválidos")
+    index = np.full((size, size), -1, np.int32)
+    for i, poly in enumerate(np.rint(coords[faces]*16).astype(np.int32)):
+        cv2.fillConvexPoly(index, poly, i, shift=4)
+    xyz = np.zeros((size, size, 3), np.float32)
+    for start in range(0, size, 64):
+        y, x = np.where(index[start:start+64] >= 0)
+        y += start
+        ids = faces[index[y, x]]
+        a, b, c = coords[ids].transpose(1,0,2)
+        v, w, q = b-a, c-a, np.column_stack((x,y))-a
+        def determinant(u, t):
+            return u[:,0]*t[:,1]-u[:,1]*t[:,0]
+        det = determinant(v,w)
+        good = abs(det)>1e-9
+        det[~good] = 1
+        s, t = determinant(q,w)/det, determinant(v,q)/det
+        weights = np.stack([1-s-t,s,t], axis=1)
+        good &= weights.min(1) >= -.001
+        index[y[~good], x[~good]] = -1
+        xyz[y[good],x[good]] = np.einsum('ij,ijk->ik',weights[good],vertices[ids[good]])
+    return xyz, index>=0
+
+
+def project_ornament(base, xyz, mask, reference, crop, center, scale, angle=0):
+    """Orthographic local layer. Keep bright ornament strokes, reject dark lighting."""
+    import cv2
+    x,y = xyz[mask,:2].T-center[:,None]
+    c,s = np.cos(angle), np.sin(angle)
+    u,v = (x*c+y*s)/scale[0]+.5, .5-(y*c-x*s)/scale[1]
+    inside = (u>0)&(u<1)&(v>0)&(v<1)
+    x0,y0,x1,y1 = crop
+    patch = np.asarray(reference.crop(crop).convert("RGB"), np.float32)
+    luma = patch.mean(2)
+    strokes = np.clip((luma-cv2.GaussianBlur(luma,(0,0),2)-8)/45,0,1)
+    alpha = np.zeros(mask.shape, np.float32)
+    yy,xx = np.where(mask)
+    alpha[yy[inside],xx[inside]] = strokes[(v[inside]*(y1-y0)).astype(int),
+                                          (u[inside]*(x1-x0)).astype(int)]
+    a = alpha[mask,None]
+    base[mask] = base[mask]*(1-a)+a*np.array([255,195,157])
+    return alpha
+
+
+def pad_uv_gutters(image, occupied, pixels=4):
+    from scipy.ndimage import distance_transform_edt
+    dist, nearest = distance_transform_edt(~occupied, return_indices=True)
+    out = image.copy()
+    empty = (~occupied)&(dist<=pixels)
+    out[empty] = image[tuple(nearest[:,empty])]
+    return out

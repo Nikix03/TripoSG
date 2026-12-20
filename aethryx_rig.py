@@ -406,6 +406,15 @@ def deform_pose(vertices, joints, weights, matrices):
     return np.sum(posed[:, :, :3] * weights[:, :, None], axis=1)
 
 
+GENESIS_SPEECH = {
+    "sil": (0, 0, 0), "pp": (-.019, -.031, .014), "ff": (.025, .022, -.008),
+    "th": (.055, .018, .031), "dd": (.065, .021, .003), "kk": (.081, -.008, -.014),
+    "ch": (.079, -.034, .042), "ss": (.029, .060, .012), "nn": (.040, .018, -.004),
+    "rr": (.058, -.048, .051), "aa": (.171, .022, .010), "e": (.095, .083, -.011),
+    "ih": (.050, .094, -.005), "oh": (.125, -.141, .067), "ou": (.058, -.128, .081),
+}
+
+
 def facial_morphs(mesh):
     lower, upper = head_frame(mesh)
     width, height, depth = upper - lower
@@ -440,14 +449,7 @@ def facial_morphs(mesh):
         brow * depth * .019,
     )).astype(np.float32)
     # Initial articulatory controls: opening, lateral spread, and rounding.
-    speech = {
-        "sil": (0, 0, 0), "pp": (-.019, -.031, .014), "ff": (.025, .022, -.008),
-        "th": (.055, .018, .031), "dd": (.065, .021, .003), "kk": (.081, -.008, -.014),
-        "ch": (.079, -.034, .042), "ss": (.029, .060, .012), "nn": (.040, .018, -.004),
-        "rr": (.058, -.048, .051), "aa": (.171, .022, .010), "e": (.095, .083, -.011),
-        "ih": (.050, .094, -.005), "oh": (.125, -.141, .067), "ou": (.058, -.128, .081),
-    }
-    for name, (opening, spread, rounding) in speech.items():
+    for name, (opening, spread, rounding) in GENESIS_SPEECH.items():
         offsets = np.column_stack((
             (x - .5) * mouth * width * spread, -lower_lip * height * opening, mouth * depth * rounding,
         ))

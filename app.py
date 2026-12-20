@@ -305,6 +305,9 @@ class AethryxStudio(tk.Tk):
         file_menu.add_cascade(label="Blender", menu=bridge)
         for title, action in (
             ("Instalación y versión", self.blender_info),
+            ("Texture Forge · Niki PC", lambda: self.queue_texture_forge("PC")),
+            ("Texture Forge · Niki Showcase", lambda: self.queue_texture_forge("Showcase")),
+            ("Texture Forge · revisar en Unity oficial", self.review_texture_forge),
             ("Elegir ejecutable para esta sesión…", lambda: self.blender_info(True)),
             ("Analizar y exportar copia…", lambda: self.queue_blender_export(False)),
             ("Reparación conservadora y exportación…", lambda: self.queue_blender_export(True)),
@@ -3863,6 +3866,58 @@ class AethryxStudio(tk.Tk):
         threading.Thread(target=work, daemon=True).start()
         self.after(100, poll)
 
+    def queue_texture_forge(self, profile):
+        if not self._workspace_available():
+            return
+        root = Path(__file__).resolve().parent / "user_images"
+        source = root / ("Niki-PC1.glb" if profile == "PC" else "Niki-review.glb")
+        if not source.is_file():
+            selected = filedialog.askopenfilename(parent=self, title="Selecciona el GLB registrado de Niki · " + profile,
+                                                  filetypes=[("GLB", "*.glb")])
+            if not selected:
+                return
+            source = Path(selected)
+        reference = filedialog.askopenfilename(parent=self, title="Selecciona la referencia original de Niki",
+                                               filetypes=[("PNG", "*.png")])
+        if not reference:
+            return
+        output = filedialog.askdirectory(title="Carpeta para una nueva versión de Niki", parent=self)
+        if not output:
+            return
+        self.open_component_jobs()
+        if self.component_jobs is not None:
+            self.component_jobs.add("Niki " + profile, dict(engine="texture_forge", profile=profile,
+                source=str(source), reference=str(reference), output=output,
+                executable=getattr(self, "_bridge_exe", None)))
+            self.jobs_dialog.refresh()
+
+    def review_texture_forge(self):
+        if not self._workspace_available():
+            return
+        source = filedialog.askopenfilename(parent=self, title="GLB de Texture Forge junto a build.json",
+                                            filetypes=[("GLB", "*.glb")])
+        if not source:
+            return
+        self.engine_probe_active = True
+        self.status.set("Unity · preparando revisión versionada de Niki")
+        def finish(text):
+            self.engine_probe_active = False
+            self.status.set(text)
+            self.append_log(text)
+        def run():
+            try:
+                from aethryx_production import produce
+                info = json.loads(Path(source).with_name("build.json").read_text("utf8"))
+                if info.get("profile") not in ("PC", "Showcase"):
+                    raise ValueError("Perfil de Niki inválido")
+                _, prefab = produce(source, info["sha256"], Path("G:/unity/AETHRYXUnityValidation"),
+                                    show=False, rebirth=info["profile"])
+                text = "Revisión de Niki guardada en " + str(prefab)
+            except Exception as exc:
+                text = "Revisión de Niki interrumpida · " + str(exc)
+            self.after(0, finish, text)
+        threading.Thread(target=run, daemon=True).start()
+
     def review_blender_fbx(self):
         if not self._workspace_available():
             return
@@ -3974,6 +4029,11 @@ class AethryxStudio(tk.Tk):
         if data.get("engine") in ("genesis_auto", "genesis_neural"):
             self._run_automatic_avatar_job(row["id"], data)
             return
+        if data.get("engine") == "texture_forge":
+            from uuid import uuid4
+            folder = Path(data["output"]) / ("Niki-" + uuid4().hex[:12])
+            self._run_blender_job(row["id"], data, folder)
+            return
         output = Path(data["output"])
         output = output.with_name(f"{output.stem}-{row['id'][:12]}-intento-{row['attempt'] + 1}{output.suffix}")
         if data.get("engine") == "blender":
@@ -4067,10 +4127,19 @@ class AethryxStudio(tk.Tk):
 
         def run():
             try:
+                def progress(text):
+                    self.after(0, self.status.set, text)
+                if data.get("engine") == "texture_forge":
+                    from aethryx_texture_forge import studio_export
+                    result = studio_export(data, output, cancelled, progress)
+                    if result is None:
+                        self.after(0, self._generation_cancelled)
+                    else:
+                        self.after(0, self._generation_finished, str(result))
+                    return
                 report = export_with_blender(data["executable"], data["source"], output, cancelled,
-                                             repair=data.get("repair", False),
-                                             progress=lambda s: self.after(0, self.status.set, s))
-            except (ValueError, OSError, subprocess.SubprocessError) as exc:
+                                             repair=data.get("repair", False), progress=progress)
+            except Exception as exc:
                 self.after(0, self._generation_failed, str(exc))
                 return
             if report is None:

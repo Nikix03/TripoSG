@@ -78,6 +78,9 @@ def main():
     if "FINISHED" not in bpy.ops.import_scene.gltf(filepath=str(source)):
         raise RuntimeError("glTF import did not complete")
     objects = list(bpy.context.scene.objects)
+    # Blender creates a hidden bone display mesh in glTF_not_exported.
+    objects = [obj for obj in objects if not obj.users_collection or
+               any(c.name != "glTF_not_exported" for c in obj.users_collection)]
     meshes = [obj for obj in objects if obj.type == "MESH"]
     if not meshes:
         raise RuntimeError("The source scene has no meshes")
@@ -92,7 +95,10 @@ def main():
                 suffix = {"PNG": ".png", "JPEG": ".jpg"}.get(image.file_format)
                 if suffix:
                     image.filepath_raw = "//" + bpy.path.clean_name(image.name) + suffix
-        result = bpy.ops.export_scene.fbx(filepath=str(output), add_leaf_bones=False,
+        bpy.ops.object.select_all(action='DESELECT')
+        for obj in objects:
+            obj.select_set(True)
+        result = bpy.ops.export_scene.fbx(filepath=str(output), add_leaf_bones=False, use_selection=True,
                                           use_mesh_modifiers=False, path_mode="COPY", embed_textures=True)
     elif output.suffix == ".glb":
         result = bpy.ops.export_scene.gltf(filepath=str(output), export_format="GLB")
