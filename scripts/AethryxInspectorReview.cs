@@ -38,6 +38,7 @@ public class AethryxInspectorReview : EditorWindow
     void OnGUI()
     {
         if (!rig) return;
+        GUILayout.Space(36);
         EditorGUILayout.LabelField("Niki_Final_PC.prefab",EditorStyles.boldLabel);
         if (showSdk) {
             EditorGUILayout.LabelField("VRChat SDK · AvatarPerformance · Windows PC",EditorStyles.boldLabel);

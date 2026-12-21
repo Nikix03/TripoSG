@@ -214,3 +214,7 @@ nikix*.webp
 *-preview.png
 *_credentials.*
 *.token
+**/.segmentation_env/
+**/.venv/
+**/__pycache__/
+*.pyc
