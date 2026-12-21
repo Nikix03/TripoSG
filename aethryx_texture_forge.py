@@ -589,6 +589,15 @@ def build(source, reference, target, profile, size=2048):
     attrs.update(JOINTS_0=j[ids],WEIGHTS_0=w[ids])
     # Collapse the unstructured rear flaps inward, away from the elbows.
     xyz=attrs['POSITION']
+    # Tuck the upper rim of the scanned torso behind the fitted neck. Preserve
+    # the shoulder silhouette and the rear hair outside the collar footprint.
+    neck_offset = xyz[:, [0, 2]] - [-.005, .044]
+    neck_radius = np.linalg.norm(neck_offset, axis=1)
+    upper_rim = np.clip((xyz[:, 1] - .302) / .018, 0, 1)
+    inside_collar = np.clip((.099 - neck_radius) / .030, 0, 1)
+    excess = np.maximum(0, neck_radius - .031)
+    tuck = upper_rim * inside_collar * excess / np.maximum(neck_radius, .001)
+    xyz[:, [0, 2]] -= neck_offset * tuck[:, None]
     xloc=xyz[:,0]+.017
     yloc=xyz[:,1]
     pulled=np.clip((yloc-.195)/.073,0,1)
