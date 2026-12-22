@@ -67,7 +67,7 @@ def analyze(folder, baseline, stage):
     report["interpretation"] = ("Error medio absoluto de los dos extremos de la silueta como fracción "
         "del ancho del panel. Las filas vacías se omiten. El recorte satura los extremos. Incluye pelo y accesorios. "
         "El perfil y los giros no son poses idénticas. No mide calidad ni semejanza artística.")
-    for landmark_file in (baseline/"base_landmarks.json",stage/"landmarks.json"):
+    for landmark_file in (stage/"base_landmarks.json",stage/"landmarks.json"):
         if landmark_file.exists():
             report[landmark_file.stem] = json.loads(landmark_file.read_text())
     (stage/"MultiView_Analysis.json").write_text(json.dumps(report,indent=2,ensure_ascii=False),encoding="utf8")

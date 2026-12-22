@@ -108,13 +108,13 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 FROZEN = getattr(sys, "frozen", False)
 PYTHON = resolve_generation_python()
 README_PATH = str(find_resource("README.md") or os.path.join(ROOT, "README.md"))
-ACCENT = "#ff268f"
-CYAN = "#00d9ff"
+ACCENT = "#cf438f"
+CYAN = "#83dff2"
 GOLD = "#d6b766"
-BG = "#11141b"
-PANEL = "#191e28"
-TEXT = "#eef1f7"
-MUTED = "#9ca7b8"
+BG = "#10131c"
+PANEL = "#1b202e"
+TEXT = "#edf0f7"
+MUTED = "#9ba7bb"
 SUPPORTED_IMAGES = (".png", ".jpg", ".jpeg", ".webp", ".bmp")
 SUPPORTED_MODELS = (".glb", ".gltf", ".obj", ".stl", ".ply")
 MAX_PREVIEW_FACES = 8000
@@ -129,8 +129,8 @@ class AethryxStudio(tk.Tk):
         self.minsize(1120, 760)
         self.configure(background=BG)
 
-        default_image = find_resource("assets/example_data/hjswed.png") or os.path.join(
-            ROOT, "assets", "example_data", "hjswed.png"
+        default_image = find_resource("assets/example_data/niki_divine.png") or os.path.join(
+            ROOT, "assets", "example_data", "niki_divine.png"
         )
         default_output = (
             str(user_data_root() / "Exports" / "output.glb")
@@ -280,6 +280,163 @@ class AethryxStudio(tk.Tk):
             troughcolor="#252d3b",
             bordercolor="#252d3b",
         )
+
+        # DIVINE_ATELIER_UI_0142
+        style = ttk.Style(self)
+
+        surface = "#252c3b"
+        hover = "#364157"
+        border = "#343e50"
+        accent = "#cf438f"
+        disabled = "#778195"
+
+        style.configure(
+            ".", font=("Segoe UI", 10),
+            background=BG, foreground=TEXT,
+            bordercolor=border,
+            lightcolor=border,
+            darkcolor=border,
+            focuscolor=CYAN
+        )
+
+        style.configure(
+            "TButton",
+            background=surface,
+            foreground=TEXT,
+            borderwidth=1,
+            relief="flat",
+            padding=(12, 8)
+        )
+
+        style.map(
+            "TButton",
+            background=[
+                ("disabled", PANEL),
+                ("pressed", "#4b3650"),
+                ("active", hover)
+            ],
+            foreground=[
+                ("disabled", disabled),
+                ("active", TEXT)
+            ]
+        )
+
+        for name in ("Accent.TButton", "Hero.TButton"):
+            style.configure(
+                name,
+                background=accent,
+                foreground="#ffffff",
+                bordercolor=accent,
+                lightcolor=accent,
+                darkcolor=accent,
+                borderwidth=0,
+                relief="flat",
+                padding=(14, 10),
+                font=("Segoe UI", 11, "bold")
+            )
+
+            style.map(
+                name,
+                background=[
+                    ("disabled", surface),
+                    ("pressed", "#a82c70"),
+                    ("active", "#e95ca8")
+                ],
+                foreground=[
+                    ("disabled", disabled),
+                    ("active", "#ffffff")
+                ]
+            )
+
+        style.configure(
+            "Title.TLabel",
+            font=("Segoe UI", 24, "bold"),
+            foreground=TEXT
+        )
+
+        style.configure(
+            "Section.TLabel",
+            font=("Segoe UI", 10, "bold"),
+            foreground=CYAN
+        )
+
+        for name in ("TEntry", "TSpinbox", "TCombobox"):
+            style.configure(
+                name,
+                background=surface,
+                fieldbackground=surface,
+                foreground=TEXT,
+                bordercolor=border,
+                lightcolor=border,
+                darkcolor=border,
+                arrowcolor=CYAN,
+                padding=5
+            )
+
+            style.map(
+                name,
+                fieldbackground=[
+                    ("disabled", PANEL),
+                    ("readonly", surface)
+                ],
+                foreground=[
+                    ("disabled", disabled),
+                    ("readonly", TEXT)
+                ],
+                selectbackground=[("readonly", surface)],
+                selectforeground=[("readonly", TEXT)],
+                bordercolor=[("focus", CYAN)]
+            )
+
+        self.option_add("*TCombobox*Listbox.background", surface)
+        self.option_add("*TCombobox*Listbox.foreground", TEXT)
+        self.option_add("*TCombobox*Listbox.selectBackground", accent)
+        self.option_add("*TCombobox*Listbox.selectForeground", "#ffffff")
+
+        style.configure(
+            "Treeview",
+            background=surface,
+            fieldbackground=surface,
+            foreground=TEXT,
+            borderwidth=0,
+            rowheight=28
+        )
+
+        style.map(
+            "Treeview",
+            background=[("selected", "#59304e")],
+            foreground=[("selected", "#ffffff")]
+        )
+
+        style.configure(
+            "Treeview.Heading",
+            background=PANEL,
+            foreground=CYAN,
+            relief="flat"
+        )
+
+        style.configure(
+            "TCheckbutton",
+            background=PANEL,
+            foreground=TEXT
+        )
+
+        style.configure(
+            "Horizontal.TProgressbar",
+            background=accent,
+            troughcolor=surface,
+            borderwidth=0
+        )
+
+        for name in ("Vertical.TScrollbar", "Horizontal.TScrollbar"):
+            style.configure(
+                name,
+                background=hover,
+                troughcolor=PANEL,
+                arrowcolor=MUTED,
+                borderwidth=0
+            )
+
 
     def _build_menu(self):
         menu_colors = {

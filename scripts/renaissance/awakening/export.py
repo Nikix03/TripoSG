@@ -32,7 +32,7 @@ source = Path(sys.argv[-1])
 assert source.resolve()!=master.resolve()
 bpy.ops.wm.open_mainfile(filepath=str(source),use_scripts=False)
 originals = {o.name:signature(o) for o in bpy.context.scene.objects if o.type=="MESH"}
-assert len(originals)==151 and originals.keys()==audit.keys()
+assert len(originals)==(162 if config.get("order")==17 else 151) and originals.keys()==audit.keys()
 bpy.ops.wm.open_mainfile(filepath=str(master),use_scripts=False)
 scene = bpy.context.scene
 objects = bpy.data.objects
@@ -83,11 +83,23 @@ for index,profile in enumerate(config["profiles"],1):
     set_values(Material=index)
     node = bpy.data.materials["HD_Peach"].node_tree.nodes.get("Principled BSDF")
     assert abs(node.inputs["Subsurface Weight"].default_value-profile["scatter"])<1e-5
+set_values(**config["channels"])
+rest = iris()
 set_values(VistaX=2.,VistaY=0.,Reflejo=0.)
+if config.get("surface_gaze"):
+    moved = iris()
+    delta = (moved[52,28]-rest[52,28])*1000
+    assert abs(delta[0])>3 and abs(delta[1])>.05 and abs(delta[2])>1
+    np.testing.assert_allclose(moved[[0,-1]],rest[[0,-1]],atol=1e-6)
+    report["right_eye_center_displacement_mm"] = delta.tolist()
 for name in ("HD_Rose","HD_Azure"):
     tree = bpy.data.materials[name].node_tree
-    shift = next(n for n in tree.nodes if n.type=="COMBXYZ")
-    assert shift.inputs[0].default_value<-.07 and shift.inputs[1].default_value>.05
+    if config.get("surface_gaze"):
+        assert all(n.inputs["Vector"].links[0].from_node.type=="TEX_COORD"
+                   for n in tree.nodes if n.type=="TEX_IMAGE")
+    else:
+        shift = next(n for n in tree.nodes if n.type=="COMBXYZ")
+        assert shift.inputs[0].default_value<-.07 and shift.inputs[1].default_value>.05
     assert next(n for n in tree.nodes if n.type=="MIX_RGB").inputs[0].default_value==0.
 set_values(**config["channels"])
 report["controllers"] = "3 apertures, gaze XY, iris reflection and 4 shader presets checked"
@@ -163,6 +175,7 @@ for o in list(scene.objects):
     assert not mesh.validate(verbose=True), o.name
     copy.select_set(True)
     bpy.context.view_layer.objects.active=copy
+assert count==config.get("mesh_count",162)
 report.update(meshes=count,vertices=vertices,triangles=triangles,material_count=len(materials))
 assert "FINISHED" in bpy.ops.export_scene.fbx(filepath=str(out/"Niki_Anime_Final.fbx"),
         use_selection=True,bake_anim=False,colors_type="LINEAR",path_mode="COPY",embed_textures=True)
