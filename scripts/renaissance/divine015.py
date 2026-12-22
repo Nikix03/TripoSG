@@ -287,4 +287,3 @@ bpy.ops.export_scene.fbx(filepath=str(out/'Niki_Final.fbx'),use_selection=True,b
 bpy.ops.export_scene.gltf(filepath=str(out/'Niki_Final.glb'),use_selection=True,export_vertex_color='ACTIVE')
 stats.update(meshes=len(counts),vertices=sum(counts.values()),seconds=time.monotonic()-start)
 (out/'Validation_015.json').write_text(json.dumps(stats,indent=2))
-

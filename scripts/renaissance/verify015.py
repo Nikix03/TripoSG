@@ -27,4 +27,3 @@ for ext, importer in [('glb', bpy.ops.import_scene.gltf), ('fbx', bpy.ops.import
     assert 1.7 < height < 1.9 and painted > 60
     report[ext] = dict(meshes=len(meshes), height_m=height, vertex_colors=painted)
 path.write_text(json.dumps(report, indent=2))
-

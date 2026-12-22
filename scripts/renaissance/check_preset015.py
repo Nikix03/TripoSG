@@ -46,4 +46,3 @@ path = out / "Validation_015.json"
 report = json.loads(path.read_text())
 report["preset_reset_max_displacement_mm_or_effect"] = results
 path.write_text(json.dumps(report, indent=2))
-
