@@ -17,6 +17,12 @@ for _ in range(3):
     candidate = os.path.dirname(candidate)
 
 PYTHON = os.path.join(ROOT, ".venv", "Scripts", "pythonw.exe")
+
+if not os.path.isfile(PYTHON):
+    PYTHON = os.path.join(
+        os.path.dirname(ROOT),
+        ".venv", "Scripts", "pythonw.exe"
+    )
 APP = os.path.join(ROOT, "app.py")
 
 

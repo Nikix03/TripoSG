@@ -1,11 +1,26 @@
 @echo off
+setlocal
 cd /d "%~dp0"
-if not exist ".venv\Scripts\python.exe" (
-    echo No se encontro el entorno .venv de AETHRYX Studio.
+
+set "PYROOT=%~dp0.venv\Scripts"
+
+if not exist "%PYROOT%\python.exe" (
+    set "PYROOT=%~dp0..\.venv\Scripts"
+)
+
+if not exist "%PYROOT%\python.exe" (
+    echo No se encontro el entorno Python de AETHRYX Studio.
     exit /b 1
 )
+
 if /I "%~1"=="--diagnostico" (
-    ".venv\Scripts\python.exe" -m aethryx_preflight
+    "%PYROOT%\python.exe" -m aethryx_preflight
     exit /b
 )
-start "" ".venv\Scripts\pythonw.exe" AETHRYXStudio.py
+
+if /I "%~1"=="--debug" (
+    "%PYROOT%\python.exe" AETHRYXStudio.py
+    exit /b
+)
+
+start "" "%PYROOT%\pythonw.exe" AETHRYXStudio.py
