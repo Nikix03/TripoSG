@@ -11,6 +11,44 @@ from PIL import Image, ImageTk
 from aethryx_vision import analyze, parser_for
 
 
+def open_sections(parent):
+    profile = filedialog.askopenfilename(parent=parent,title="Secciones revisadas y vistas PNG recortadas",
+                                         filetypes=[("Perfil Adaptive Anatomy","*.json")])
+    if not profile:
+        return
+    folder = filedialog.askdirectory(parent=parent,title="Guardar volumen anatómico sin cabeza ni materiales")
+    if not folder:
+        return
+    window = tk.Toplevel(parent)
+    window.title("Adaptive Anatomy")
+    status = ttk.Label(window,text="Ajustando las secciones de las siluetas…",wraplength=520)
+    status.pack(padx=20,pady=12)
+    cancel = Event()
+    events = Queue()
+    button = ttk.Button(window,text="Cancelar",command=cancel.set)
+    button.pack(pady=8)
+    window.protocol("WM_DELETE_WINDOW",lambda:(cancel.set(),window.destroy()))
+
+    def run():
+        try:
+            from aethryx_sections import reconstruct
+            dest = Path(folder)/("Anatomy-"+uuid4().hex[:10])
+            path = reconstruct(profile,dest,cancel.is_set)
+            events.put(str(path) if path else "Cancelado")
+        except Exception as exc:
+            events.put(f"No se pudo ajustar el perfil. {exc}")
+
+    def poll():
+        if events.empty():
+            window.after(150,poll)
+            return
+        status.configure(text=events.get())
+        button.configure(text="Cerrar",command=window.destroy)
+
+    Thread(target=run,daemon=True).start()
+    poll()
+
+
 def open_vision(parent):
     paths = filedialog.askopenfilenames(parent=parent,title="Una a cuatro referencias",
                                        filetypes=[("Imágenes","*.png *.jpg *.jpeg *.webp *.bmp")])
@@ -92,7 +130,7 @@ def open_vision(parent):
         Thread(target=run,daemon=True).start()
         poll()
 
-    generate_button = ttk.Button(bar,text="Estudio GLB",command=generate,state="disabled")
+    generate_button = ttk.Button(bar,text="Procedural Preview · GLB",command=generate,state="disabled")
     generate_button.pack(side="left")
 
     def poll():

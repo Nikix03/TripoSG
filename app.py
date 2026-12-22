@@ -410,6 +410,10 @@ class AethryxStudio(tk.Tk):
         image_menu.add_command(label="Cargar referencia...", command=self.choose_image)
         image_menu.add_command(label="Analizar hoja de personaje...", command=self.analyze_character_sheet)
         image_menu.add_command(label="Reference Vision · máscaras y perfil...", command=self.reference_vision)
+        image_menu.add_command(label="Neural Reconstruction · CharacterGen…",
+                               command=lambda: self._workspace_available() and self._queue_character_gen())
+        image_menu.add_command(label="Adaptive Anatomy · secciones revisadas…", command=self.fit_sections)
+        image_menu.add_command(label="Artistic Master · abrir en Blender…", command=self.inspect_master)
         image_menu.add_command(label="Comparar evidencia visual…", command=self.open_visual_comparison)
         image_menu.add_command(label="Identidad de referencia…", command=lambda: open_identity_lock(self))
         image_menu.add_command(label="Generar malla 3D", command=self.generate)
@@ -2186,6 +2190,23 @@ class AethryxStudio(tk.Tk):
             ttk.Label(dialog, image=photo).grid(row=1, column=column, padx=12, pady=(0, 12))
         return dialog
 
+
+    def inspect_master(self):
+        executable = find_blender(getattr(self, "_bridge_exe", None))
+        if not executable:
+            return messagebox.showerror("Artistic Master","Configura Blender para abrir el maestro editable.")
+        path = filedialog.askopenfilename(parent=self, filetypes=[("Blender","*.blend")])
+        if path:
+            try:
+                subprocess.Popen([str(executable),"--disable-autoexec",os.path.abspath(path)])
+            except OSError as exc:
+                messagebox.showerror("Artistic Master",str(exc),parent=self)
+
+    def fit_sections(self):
+        if not self._workspace_available():
+            return
+        from vision_dialog import open_sections
+        open_sections(self)
 
     def reference_vision(self):
         if self._workspace_available():

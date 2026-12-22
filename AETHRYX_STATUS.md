@@ -1,5 +1,13 @@
 # Estado de AETHRYX Studio
 
+## 22 de diciembre de 2026 · Divine Rebirth 014
+
+- El propietario rechazó artísticamente Genesis013. Se preservan la vista previa procedural, Reference Vision, los proyectos anteriores y el checkpoint eebd63f. [Flujos, datos y reproducción](ADAPTIVE_ANATOMY_014.md).
+- Se renderizaron Perfection, Apotheosis, las mallas neuronales históricas, el banco comercial derivado 012B y el prototipo 013. Apotheosis conserva el mejor conjunto histórico de rostro, texturas de vestuario y rig. No se reutilizó la malla comercial. El atlas facial 008A se distinguió del anatómico. No se ubicó TEST 2 en TEST ni en las carpetas vecinas consultadas.
+- CharacterGen 3D con RTX 5070, frente, espalda y perfil recortados, más el perfil reflejado. PNG de 1024×1024 con 920 px de altura útil, sin sintetizar vistas. La configuración heredada usa semilla 42 y 30 pasos para la etapa generativa de vistas que se omitió. Tiempo total 234,99 s, worker interno 79,81 s. Picos de 3.995.209.728 bytes CUDA asignados, 4.664.066.048 reservados y 3.747.385.344 RSS. Advertencias de Triton ausente y relleno UV en CPU. Se comprobó la orientación por ambos lados. Los fallos de cara y fusión de cabello impiden usar esta malla como maestro. No se repitieron TripoSG ni InstantMesh.
+- El módulo de secciones reproduce exactamente los 224.230 vértices y 448.472 triángulos de la base corporal antes de los modificadores Blender. Las 29 medidas aceptadas redujeron el error absoluto medio de radio de 2,37 a 0,63 píxeles normalizados en las mismas anclas utilizadas para ajustar. El perfil contiene intervención manual. La cabeza, la indumentaria básica, el pelo y los adornos se modelaron específicamente para esta revisión local. No hay reconstrucción integral automática.
+- Python compartido de Windows, 337 pruebas aprobadas en 118,662 s. Se probó la API de ajuste. Falta recorrer el diálogo Tk completo. Los maestros no tienen rig, retopología para animación, UV de producción ni validación de expresiones. Sin nueva compilación Unity ni aprobación artística o de distribución.
+
 ## 22 de diciembre de 2026 · Reference Driven Genesis 013
 
 - Recuperación verificada. El tag remoto 012B y HEAD del bundle final coinciden con 92dd634. El checkpoint de implementación 7820907 incorpora [Reference Vision](REFERENCE_VISION_013.md). Los cambios se hicieron en codex/genesis-apotheosis-x.
