@@ -107,3 +107,26 @@ def fit_tube(coords, ring_size, surface, clearance, *, passes=3):
         else:
             rings += correction[:, None, :]
     return rings.reshape(-1, 3)
+
+
+def preset(owner, channels):
+    """Capture named, bounded scalar properties without embedding scene paths."""
+    return {"version": 2, "channels": {key: owner[key] for key in channels}}
+
+
+def apply_preset(owner, data, channels):
+    """Validate the entire patch before touching any Blender property."""
+    import math
+    values = data.get("channels")
+    if data.get("version") != 2 or not isinstance(values, dict) or not values:
+        raise ValueError("Preset inválido")
+    for key, value in values.items():
+        if key not in channels or key not in owner:
+            raise KeyError(key)
+        bounds = owner.id_properties_ui(key).as_dict()
+        if (type(value) is not type(owner[key]) or type(value) not in (int, float)
+                or not math.isfinite(value) or not bounds["min"] <= value <= bounds["max"]):
+            raise ValueError(key)
+    for key, value in values.items():
+        owner[key] = value
+    owner.update_tag()
