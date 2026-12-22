@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Niki · Estudio de personaje 016</title>
+<style>
+*{box-sizing:border-box}
+body{margin:auto;padding:0 4vw 5rem;max-width:1520px;background:#16131b;color:#f9efeb;font:16px/1.55 system-ui}
+a{color:#fac2d3;text-underline-offset:.32em}
+nav,.line{display:flex;align-items:center;gap:1em;flex-wrap:wrap;padding:1.35rem 0}
+nav{border-bottom:1px solid #584553}
+nav strong{margin-right:auto;letter-spacing:.12em}
+header,.pair{display:grid;grid-template-columns:.9fr 1fr;align-items:center;gap:4vw;margin-top:3rem}
+h1,h2{font-family:Georgia,serif;font-weight:400;line-height:1.03;margin:.3em 0}
+h1{font-size:clamp(4rem,9vw,9rem);letter-spacing:-.06em}
+h2{font-size:clamp(2rem,4vw,4rem);letter-spacing:-.035em}
+p{color:#d9cdd8;max-width:68ch}
+small{font-size:.79rem;letter-spacing:.14em;color:#ffb1cd;text-transform:uppercase}
+figure{margin:0}img{display:block;width:100%;border-radius:6px}
+figcaption{padding:.7rem 0 1rem;color:#ead4dc}
+section{padding-top:3rem;margin-top:3rem;border-top:1px solid #584553}
+.grid{display:grid;grid-template-columns:repeat(var(--n,3),1fr);gap:1rem;margin-top:1.4rem}
+#split{position:relative;overflow:hidden;--split:46%}
+#split img{aspect-ratio:4/5}
+#old{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+#split:after{position:absolute;content:"";background:white;left:var(--split);width:2px;inset-block:0}
+input{flex:1;min-width:70px;accent-color:#f2a9c2}
+select{display:block;border:1px solid #876979;padding:.65em;background:#251e2c;color:white;font:inherit;margin-top:.5rem;width:100%;border-radius:5px}
+label{display:block;margin-bottom:1rem}
+@media(max-width:820px){header,.pair{grid-template-columns:1fr}.grid{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:480px){.grid{grid-template-columns:1fr}nav{font-size:.85rem}}
+</style>
+<nav><strong>AETHRYX　 /　 016</strong><a href="#compare">Comparar</a><a href="#variants">Rostro</a><a href="#figure">Figura</a><a href="#unity">Unity</a><a href="Informe_016.md">Informe</a></nav>
+<header><div><small>Divine Anime Awakening X</small><h1>Niki</h1>
+<p>Elegí la variante C por el arco ascendente de los ojos y la sonrisa de comisuras finas. La luz de contorno del retrato destaca las capas del cabello. Las vistas de comparación usan iluminación neutra.</p>
+<div class="line"><a href="Niki_Master_HD.blend">Maestro Blender</a><a href="Niki_Anime_Final.glb">GLB</a><a href="Niki_Anime_Final.fbx">FBX</a></div>
+<small>Revisión artística pendiente</small></div>
+<a href="Presentation.png"><img src="Presentation.png" alt="Retrato de Niki con iluminación de contorno"></a></header>
+<section id="compare"><small>01　 /　 Misma cámara de retrato</small><h2>Antes y después</h2>
+<div class="pair"><div><label>Izquierda<select id="before"><option value="../015_Divine_Perfection_X/Face2.png">015 · Candidata 2</option><option value="../014_1_Divine_Beauty_X/02_Face_After.png">014.1 · Divine</option><option value="../014_Divine_Rebirth_X/05_Face.png">014 · Beauty</option></select></label>
+<label>Derecha<select id="after"><option value="C_Divine.png">016 C · Divine Anime</option><option value="B_Premium.png">016 B · Premium Anime</option><option value="A_Soft.png">016 A · Soft Anime</option></select></label>
+<p>Mueve la línea para ver cómo cambian el iris, las cejas y la mandíbula. El selector de variante modifica la forma. Las tres usan el material Premium.</p>
+<div class="line">Antes <input type="range" value="46" id="slider" aria-label="Porcentaje de imagen anterior"> Después</div>
+<a href="../../nikifinal2.png"><img src="../../nikifinal2.png" alt="Lámina original NikiFinal2"></a><figcaption>NikiFinal2 · Abrir la lámina original</figcaption></div>
+<div id="split"><img id="current" src="C_Divine.png" alt="Variante 016"><img id="old" src="../015_Divine_Perfection_X/Face2.png" alt="Orden anterior"></div></div></section>
+<section id="variants"><small>02　 /　 Geometría</small><h2>Tres expresiones</h2>
+<div class="grid" data-items="A_Soft|A · Soft Anime,B_Premium|B · Premium Anime,C_Divine|C · Divine Anime"></div>
+<div class="grid" data-items="Close|Tres cuartos,Profile|Perfil,Buste|Presentación"></div>
+<a href="Eyes.png"><img src="Eyes.png" alt="Detalle de ojos con iris rosa y celeste"></a>
+<div class="grid" style="--n:2" data-items="Tracking|Cambio de mirada,Blink|Parpadeo"></div></section>
+<section id="figure"><small>03　 /　 Silueta</small><h2>Figura y cabello</h2>
+<div class="grid" style="--n:4" data-items="../014_Divine_Rebirth_X/01_Front|014,../014_1_Divine_Beauty_X/05_Body_Front|014.1,../015_Divine_Perfection_X/Front|015,Front|016"></div>
+<div class="grid" style="--n:4" data-items="Side|Lateral,Back|Posterior,Angle|Tres cuartos,Hair|Capas posteriores"></div></section>
+<section><small>04　 /　 Acabado</small><h2>Materiales de Blender</h2>
+<p>La cámara, la variante C y las luces permanecen fijas. Cambian la rugosidad, el brillo del cabello, el relleno y la dispersión de la piel.</p>
+<div class="grid" style="--n:4" data-items="Shader1|Soft,Shader2|Premium,Shader3|Cinematic,Shader4|Performance"></div></section>
+<section id="unity"><small>05　 /　 Unity 2022.3.22f1</small><h2>Escena en Play</h2>
+<p>El shader de Unity aproxima la respuesta de la piel. La iluminación y el color difieren de Cycles. Cada captura se obtuvo con la cámara de la escena reabierta.</p>
+<div class="grid" style="--n:4" data-items="Unity_Front|Frente,Unity_Side|Lateral,Unity_Back|Posterior,Unity_Angle|Tres cuartos,Unity_Face|Rostro,Unity_Eyes|Ojos,Unity_Close|Giro,Unity_Profile|Perfil"></div>
+<div class="grid" style="--n:4" data-items="Unity_Style1|Soft,Unity_Style2|Premium,Unity_Style3|Cinematic,Unity_Style4|Performance"></div>
+<p><a href="Unity_Gaze.png">Mirada desplazada sin reflejos</a>　·　<a href="Unity016/Assets/Review016.unity">Escena de revisión</a></p></section>
+<section><small>06　 /　 Evidencia local</small><div class="line"><a href="Facial_Reference_Analysis.json">Referencias</a><a href="Niki_Anime_Preset.json">Preset</a><a href="Mesh_Audit.json">Auditoría 015</a><a href="Validation_016.json">Validación</a></div>
+<p>La lámina y las imágenes históricas se cargan desde sus carpetas locales originales. Selecciona una vista para abrir el render a tamaño completo.</p></section>
+<script>
+const el = id => document.getElementById(id);
+function refresh(){
+ el('old').src=el('before').value;
+ el('current').src=el('after').value;
+ el('split').style.setProperty('--split',el('slider').value+'%');
+}
+for (const id of ['before','after','slider']) el(id).addEventListener('input',refresh);
+for (const grid of document.querySelectorAll('[data-items]')){
+ for (const item of grid.dataset.items.split(',')){
+  const [src,title]=item.split('|');
+  const fig=document.createElement('figure'), a=document.createElement('a'), image=new Image(), caption=document.createElement('figcaption');
+  a.href=image.src=src+'.png';
+  image.alt=caption.textContent=title;
+  a.append(image);
+  fig.append(a,caption);
+  grid.append(fig);
+ }
+}
+refresh();
+</script></html>
