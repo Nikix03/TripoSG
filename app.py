@@ -409,6 +409,7 @@ class AethryxStudio(tk.Tk):
         image_menu = tk.Menu(self.main_menu, **menu_colors)
         image_menu.add_command(label="Cargar referencia...", command=self.choose_image)
         image_menu.add_command(label="Analizar hoja de personaje...", command=self.analyze_character_sheet)
+        image_menu.add_command(label="Reference Vision · máscaras y perfil...", command=self.reference_vision)
         image_menu.add_command(label="Comparar evidencia visual…", command=self.open_visual_comparison)
         image_menu.add_command(label="Identidad de referencia…", command=lambda: open_identity_lock(self))
         image_menu.add_command(label="Generar malla 3D", command=self.generate)
@@ -2185,6 +2186,11 @@ class AethryxStudio(tk.Tk):
             ttk.Label(dialog, image=photo).grid(row=1, column=column, padx=12, pady=(0, 12))
         return dialog
 
+
+    def reference_vision(self):
+        if self._workspace_available():
+            from vision_dialog import open_vision
+            open_vision(self)
 
     def analyze_character_sheet(self):
         if not self._workspace_available():

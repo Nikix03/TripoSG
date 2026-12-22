@@ -193,7 +193,8 @@ def import_see_through_v2(path, size, *, include_eyes=False):
     return Image.fromarray(rgb)
 
 
-def segment_see_through_v2(image_path, size, python, source, checkpoint, *, cancelled, log_path=None, timeout=None):
+def segment_see_through_v2(image_path, size, python, source, checkpoint, *, cancelled, log_path=None, timeout=None,
+                           layers_path=None):
     from aethryx_runtime import find_script, worker_environment
 
     worker = find_script(Path("scripts") / "segment_see_through.py") or (
@@ -230,7 +231,12 @@ def segment_see_through_v2(image_path, size, python, source, checkpoint, *, canc
                 raise RuntimeError(error.strip()[-1200:] or f"See-through terminó con código {child.returncode}.")
         if cancelled.is_set():
             return None
-        return import_see_through_v2(output, size, include_eyes=True)
+        result = import_see_through_v2(output, size, include_eyes=True)
+        if layers_path is not None:
+            import shutil
+            with output.open("rb") as src, Path(layers_path).open("xb") as dst:
+                shutil.copyfileobj(src, dst)
+        return result
 
 
 def semantic_reference_regions(image, mask, colors=SEE_THROUGH_COLORS):
