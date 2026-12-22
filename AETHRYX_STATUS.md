@@ -1,5 +1,17 @@
 # Estado de AETHRYX Studio
 
+## 22 de diciembre de 2026 · Reference Driven Genesis 013
+
+- Recuperación verificada. El tag remoto 012B y HEAD del bundle final coinciden con 92dd634. El checkpoint de implementación 7820907 incorpora [Reference Vision](REFERENCE_VISION_013.md). Los cambios se hicieron en codex/genesis-apotheosis-x.
+- Suite compartida de Windows con Python 3.10. Se ejecutó `python -m unittest discover -s tests` con 335 pruebas en 100,098 s y resultado OK. El análisis y las exportaciones se ejecutaron por API local. Falta probar el diálogo completo de Tk con un usuario.
+- RTX 5070 con 12.227 MiB según NVIDIA-SMI y PyTorch 2.11.0+cu128. See-through V2 checkpoint 18000, umbral de logits mayor que cero, una iteración sin calentamiento. Ilustración 1086×1448, atlas anatómico 1536×1024, atlas facial 1600×1320 y segunda ilustración 800×1117 en 15,89 / 14,71 / 1,68 / 1,61 s de inferencia. Pico de PyTorch 2.361 MiB asignados y 2.660 MiB reservados. No incluye el arranque de Python, que sufrió demoras al cargar DLL. No se midió el máximo de RAM del sistema.
+- ISNet, alfa y detección de cuadrículas según entrada. Se comprobaron visualmente seis columnas anatómicas con cuatro vistas corporales y 14 detalles faciales y de accesorios. La vista principal oblicua y el segundo personaje quedaron sin clasificación fiable. La máscara de ropa incluye piel, los reflejos alargan la silueta y algunos recortes cortan manos. Los centros y perfiles son observaciones 2D. Siguen pendientes cejas independientes, extremidades, oclusión, calibración y anatomía 3D multivista.
+- El estudio local de la copia comercial registró 23 mallas y 315 huesos. Se resolvieron dos rutas de textura por variantes de nombre. La auditoría midió movimiento en los quince visemas y parpadeo. Las tres variantes oculares cambian poco y la extensión de párpados no equivale al ancho del iris. No se incorporaron activos comerciales.
+- Se generaron tres estudios procedurales independientes con Genesis, 36 partes, controles faciales y exportación GLB, Blender y FBX. El tercero combina paleta de ropa y longitud capilar de la ilustración con ojos de la vista frontal. Mantiene vestido genérico, flequillo rígido y anatomía de plantilla. Faltan accesorios, parecido facial, cabello ondulado, validación de clipping, pesos finos, perfiles de rendimiento y comparación verificable con el último Apotheosis. No se ejecutó una reconstrucción neuronal nueva con CharacterGen, InstantMesh ni TripoSG.
+- Unity 2022.3.22f1 en proyecto separado. Play Mode registró cambio de rotación de brazo y desplazamiento máximo local 0,00797 de la vocal aa mediante BakeMesh. La primera conversión incluyó geometría auxiliar del rig y duplicó la escala al encuadrar. Se repitió con selección de mallas articuladas y cámara corregida. Sin certificación Humanoid, validación en cliente VRChat, aprobación artística ni autorización de distribución. Evidencia privada fuera del repositorio.
+
+- Se verificó por captura el encuadre frontal y la reconexión de las cuatro texturas del GLB en Unity. Compilación Windows Genesis013 completada. Paquete local con escena, script, FBX, 36 materiales y cuatro PNG. Se comprobó el contenido del paquete y los enlaces de la comparativa. Pendiente ejecutar el jugador independiente y probar la reimportación en un proyecto limpio.
+
 ## 14 de diciembre de 2026 · Niki Original en Unity
 
 - La suite final con el intérprete del entorno compartido ejecutó 317 pruebas en 103,678 s, con 5 omitidas y sin errores ni fallos.
