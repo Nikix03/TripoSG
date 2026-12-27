@@ -16,13 +16,10 @@ for _ in range(3):
         break
     candidate = os.path.dirname(candidate)
 
-PYTHON = os.path.join(ROOT, ".venv", "Scripts", "pythonw.exe")
-
-if not os.path.isfile(PYTHON):
-    PYTHON = os.path.join(
-        os.path.dirname(ROOT),
-        ".venv", "Scripts", "pythonw.exe"
-    )
+executable = "python.exe" if "--debug" in sys.argv else "pythonw.exe"
+PYTHON = next((str(folder / ".venv" / "Scripts" / executable)
+               for folder in (Path(ROOT), Path(ROOT).parent)
+               if (folder / ".venv" / "Scripts" / executable).is_file()), "")
 APP = os.path.join(ROOT, "app.py")
 
 
@@ -33,7 +30,7 @@ logs = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "AETHRYXStudio" / "
 logs.mkdir(parents=True, exist_ok=True)
 with (logs / "studio.log").open("ab") as journal:
     supervise_studio(
-        [PYTHON, APP],
+        [PYTHON, APP, *[arg for arg in sys.argv[1:] if arg!="--debug"]],
         cwd=ROOT,
         stdout=journal,
         stderr=subprocess.STDOUT,

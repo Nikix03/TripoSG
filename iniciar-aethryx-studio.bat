@@ -19,8 +19,13 @@ if /I "%~1"=="--diagnostico" (
 )
 
 if /I "%~1"=="--debug" (
-    "%PYROOT%\python.exe" AETHRYXStudio.py
+    "%PYROOT%\python.exe" app.py %2 %3 %4
     exit /b
 )
 
-start "" "%PYROOT%\pythonw.exe" AETHRYXStudio.py
+if /I "%~1"=="--smoke-test" (
+    "%PYROOT%\python.exe" app.py --smoke-test
+    exit /b
+)
+
+start "" "%PYROOT%\pythonw.exe" AETHRYXStudio.py %*

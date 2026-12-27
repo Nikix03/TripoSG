@@ -108,11 +108,11 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 FROZEN = getattr(sys, "frozen", False)
 PYTHON = resolve_generation_python()
 README_PATH = str(find_resource("README.md") or os.path.join(ROOT, "README.md"))
-ACCENT = "#cf438f"
+ACCENT = "#ef7dc5"
 CYAN = "#83dff2"
 GOLD = "#d6b766"
-BG = "#10131c"
-PANEL = "#1b202e"
+BG = "#10101c"
+PANEL = "#1b1a2b"
 TEXT = "#edf0f7"
 MUTED = "#9ba7bb"
 SUPPORTED_IMAGES = (".png", ".jpg", ".jpeg", ".webp", ".bmp")
@@ -144,7 +144,7 @@ class AethryxStudio(tk.Tk):
         self.seed = tk.IntVar(value=42)
         self.guidance = tk.DoubleVar(value=7.0)
         self.oneclick_profile = tk.StringVar(value="Studio Quality")
-        self.oneclick_mode = tk.StringVar(value="Automático")
+        self.oneclick_mode = tk.StringVar(value="Genesis 027")
         self.oneclick_status = tk.StringVar(value="Listo")
         self.oneclick_resources = tk.StringVar()
         self.oneclick_images = ()
@@ -284,10 +284,10 @@ class AethryxStudio(tk.Tk):
         # DIVINE_ATELIER_UI_0142
         style = ttk.Style(self)
 
-        surface = "#252c3b"
-        hover = "#364157"
-        border = "#343e50"
-        accent = "#cf438f"
+        surface = "#29283f"
+        hover = "#413860"
+        border = "#3a3654"
+        accent = "#8051d5"
         disabled = "#778195"
 
         style.configure(
@@ -305,7 +305,7 @@ class AethryxStudio(tk.Tk):
             foreground=TEXT,
             borderwidth=1,
             relief="flat",
-            padding=(12, 8)
+            padding=(9, 6)
         )
 
         style.map(
@@ -350,7 +350,7 @@ class AethryxStudio(tk.Tk):
 
         style.configure(
             "Title.TLabel",
-            font=("Segoe UI", 24, "bold"),
+            font=("Segoe UI", 18, "bold"),
             foreground=TEXT
         )
 
@@ -707,64 +707,33 @@ class AethryxStudio(tk.Tk):
             workflow_menu.add_cascade(label=mode, menu=group)
 
     def _build_ui(self):
-        header = ttk.Frame(self, padding=(18, 12, 18, 8))
+        from aethryx_divine.studio import Studio
+        self.divine = Studio(self)
+        header = ttk.Frame(self, padding=(16, 10))
         header.pack(fill="x")
-        brand_block = ttk.Frame(header)
-        brand_block.pack(side="left")
-        ttk.Label(brand_block, text=PRODUCT_NAME, style="Title.TLabel").pack(anchor="w")
-        ttk.Label(brand_block, text=TAGLINE, foreground=CYAN).pack(anchor="w")
-
-        oneclick = ttk.Frame(self, padding=(14, 4))
-        oneclick.pack(fill="x")
-        self.oneclick_button = ttk.Button(
-            oneclick,
-            text="GENERAR AVATAR PARA UNITY",
-            style="Hero.TButton",
-            command=self.generate_avatar_unity,
-        )
-        self.oneclick_button.pack(side="left", fill="x", expand=True, padx=(0, 10))
-        ttk.Combobox(oneclick, textvariable=self.oneclick_mode,
-                     values=("Automático", "Borrador de plantilla", "Estudio avanzado"),
-                     state="readonly", width=19).pack(side="left", padx=(0, 8))
-        ttk.Label(oneclick, text="Perfil de salida", foreground=MUTED).pack(side="left", padx=(0, 6))
-        ttk.Combobox(
-            oneclick,
-            textvariable=self.oneclick_profile,
-            values=tuple(DELIVERY_PROFILES),
-            state="readonly",
-            width=18,
-        ).pack(side="left")
-        self.oneclick_progress = ttk.Progressbar(self, mode="determinate", maximum=len(DELIVERY_STAGES) + 2)
-        self.oneclick_progress.pack(fill="x", padx=14, pady=(1, 3))
-
-        quickbar = ttk.Frame(self, padding=(14, 4))
-        quickbar.pack(fill="x")
-        ttk.Button(quickbar, text="Seleccionar o arrastrar imágenes",
-                   command=self._choose_oneclick_images).pack(side="left", padx=(0, 6))
-        ttk.Button(quickbar, text="Analizar hoja", command=self.analyze_character_sheet).pack(side="left", padx=6)
-        ttk.Button(quickbar, text="Revisar identidad",
-                   command=lambda: open_identity_lock(self, self.image_path.get())).pack(side="left", padx=6)
-        ttk.Button(quickbar, text="Abrir malla", command=self.choose_model).pack(side="left", padx=6)
-        ttk.Button(quickbar, text="Exportar GLB", command=self.export_model).pack(side="left", padx=6)
-        ttk.Button(quickbar, text="Carpeta de salida", command=self.open_output_folder).pack(side="left", padx=6)
-        self.oneclick_folder_button = ttk.Button(quickbar, text="Resultados OneClick",
-                                                command=self._open_oneclick_result, state="disabled")
-        self.oneclick_folder_button.pack(side="left", padx=6)
-        self.oneclick_save_button = ttk.Button(quickbar, text="Guardar avatar…",
-                                              command=self._save_oneclick_result, state="disabled")
-        self.oneclick_save_button.pack(side="left", padx=6)
-        self.oneclick_unity_button = ttk.Button(quickbar, text="Importar en Unity",
-                                               command=self._open_oneclick_unity, state="disabled")
-        self.oneclick_unity_button.pack(side="left", padx=6)
-
-        self.main_panes = ttk.Panedwindow(self, orient="horizontal")
+        ttk.Label(header, text="◈", foreground="#c597ff", font=("Segoe UI Symbol", 23)).pack(side="left")
+        ttk.Label(header, text=" AETHRYX", style="Title.TLabel").pack(side="left")
+        ttk.Label(header, text="  STUDIO    /    GENESIS  027", style="Brand.TLabel").pack(side="left")
+        self.oneclick_button = ttk.Button(header, text="GENERAR PERSONAJE COMPLETO",
+                                         style="Hero.TButton", command=self.generate_avatar_unity)
+        self.oneclick_button.pack(side="right")
+        route = ttk.Combobox(header, textvariable=self.oneclick_mode,
+                             values=("Genesis 027", "Automático", "Borrador de plantilla", "Estudio avanzado"),
+                             state="readonly", width=20)
+        route.pack(side="right", padx=12)
+        route.bind("<<ComboboxSelected>>", lambda _: self.divine.mode())
+        self.oneclick_progress = ttk.Progressbar(self, maximum=6)
+        self.oneclick_progress.pack(fill="x", padx=16, pady=(0, 6))
+        self.main_panes = tk.PanedWindow(self, orient="horizontal",background=BG,
+                                         sashwidth=7,borderwidth=0,showhandle=False)
         self.main_panes.pack(fill="both", expand=True, padx=10, pady=(4, 8))
         self.scene_panel = self._build_scene_panel(self.main_panes)
         self.viewport_panel = self._build_viewport_panel(self.main_panes)
         self.inspector_panel = self._build_inspector_panel(self.main_panes)
-        self.main_panes.add(self.scene_panel, weight=1)
-        self.main_panes.add(self.viewport_panel, weight=4)
-        self.main_panes.add(self.inspector_panel, weight=1)
+        self.main_panes.add(self.scene_panel, minsize=245, width=258, stretch="never")
+        self.main_panes.add(self.viewport_panel, minsize=400, stretch="always")
+        self.main_panes.add(self.inspector_panel, minsize=296, width=316, stretch="never")
+        self.after(120, self.divine.layout)
 
         self.console_frame = ttk.Frame(self, style="Panel.TFrame", padding=(10, 6))
         console_grip = ttk.Separator(self.console_frame, orient="horizontal", cursor="sb_v_double_arrow")
@@ -796,22 +765,35 @@ class AethryxStudio(tk.Tk):
             font=("Consolas", 9),
         )
         self.log.pack(fill="x", expand=False, pady=(5, 0))
-        self.console_frame.pack(side="bottom", fill="x", padx=10, pady=(0, 6), before=self.main_panes)
 
         footer = ttk.Frame(self, padding=(12, 3, 12, 8))
-        footer.pack(side="bottom", fill="x", before=self.console_frame)
+        footer.pack(side="bottom", fill="x", before=self.main_panes)
+        ttk.Button(footer, text="Registro", command=self.divine.console).pack(side="left", padx=(0, 9))
         ttk.Label(footer, textvariable=self.resource_profile_label, foreground=CYAN).pack(side="right", padx=8)
         self.status = tk.StringVar(value="Listo")
-        ttk.Label(footer, textvariable=self.status).pack(side="left")
+        ttk.Label(footer, textvariable=self.status, width=44).pack(side="left")
         ttk.Label(footer, textvariable=self.oneclick_resources, foreground=CYAN).pack(side="right", padx=8)
         self.gpu_status = tk.StringVar(value="GPU: comprobando...")
         ttk.Label(footer, textvariable=self.gpu_status, foreground=CYAN).pack(side="right")
+        self.after(250, self.divine.restore)
 
     def _build_scene_panel(self, parent):
         panel = ttk.Frame(parent, style="Panel.TFrame", padding=10)
-        ttk.Label(panel, text="ESCENA", style="Section.TLabel").pack(anchor="w", pady=(0, 8))
-        ttk.Label(panel, text="Objetos de la malla", style="Muted.TLabel").pack(anchor="w")
-        self.scene_tree = ttk.Treeview(panel, show="tree", selectmode="extended", height=12)
+        ttk.Label(panel, text="PROYECTO", style="Section.TLabel").pack(anchor="w", pady=(0, 8))
+        actions = ttk.Frame(panel, style="Panel.TFrame")
+        actions.pack(fill="x", pady=(0, 6))
+        for name, action in (("Abrir",self.open_project),("Guardar",self.save_current_project),
+                             ("Recuperar",self.recover_unsaved_session)):
+            ttk.Button(actions, text=name, command=action, width=9 if name=="Recuperar" else 6).pack(side="left", expand=True, fill="x", padx=1)
+        ttk.Button(panel, text="＋  Importar referencias", command=self._choose_oneclick_images).pack(fill="x")
+        row = ttk.Frame(panel, style="Panel.TFrame")
+        row.pack(fill="x", pady=5)
+        ttk.Button(row,text="Analizar hoja",command=self.analyze_character_sheet).pack(side="left",expand=True,fill="x")
+        ttk.Button(row,text="Identidad",command=lambda: open_identity_lock(self,self.image_path.get())).pack(side="right",expand=True,fill="x",padx=(4,0))
+        ttk.Label(panel, text="ESCENA", style="Section.TLabel").pack(anchor="w", pady=(12, 4))
+        ttk.Button(panel, text="Abrir malla 3D", command=self.choose_model).pack(fill="x")
+        self.scene_tree = ttk.Treeview(panel, show="tree", selectmode="extended", height=5)
+        self.scene_tree.column("#0",width=216)
         self.scene_tree.pack(fill="both", expand=True, pady=(5, 8))
         self.scene_tree.bind("<Double-1>", lambda _event: self.toggle_selected_visibility())
         self.scene_tree.bind("<<TreeviewSelect>>", lambda _event: self._update_object_inspector())
@@ -832,9 +814,7 @@ class AethryxStudio(tk.Tk):
         toolbar = ttk.Frame(panel, style="Panel.TFrame")
         toolbar.pack(fill="x", pady=(0, 4))
         ttk.Label(toolbar, text="VISOR 3D", style="Section.TLabel").pack(side="left")
-        ttk.Button(toolbar, text="Encuadrar", command=self.frame_model).pack(side="right", padx=3)
-        ttk.Button(toolbar, text="Superior", command=lambda: self.set_camera("top")).pack(side="right", padx=3)
-        ttk.Button(toolbar, text="Frontal", command=lambda: self.set_camera("front")).pack(side="right", padx=3)
+        self.divine.toolbar(toolbar)
 
         self.figure = Figure(figsize=(8, 6), dpi=100, facecolor=PANEL)
         self.model_axes = self.figure.add_subplot(111, projection="3d")
@@ -845,13 +825,15 @@ class AethryxStudio(tk.Tk):
         self.model_canvas.get_tk_widget().pack(fill="both", expand=True)
         self.toolbar = NavigationToolbar2Tk(self.model_canvas, panel, pack_toolbar=False)
         self.toolbar.update()
-        self.toolbar.pack(fill="x")
+        self.divine.viewport(panel)
+        self.model_canvas.mpl_connect("draw_event",lambda _: self.divine.refresh())
         self.model_canvas.mpl_connect("scroll_event", self._zoom_model)
         self.viewport_panel_ref = panel
         return panel
 
     def _build_inspector_panel(self, parent):
-        panel = ttk.Frame(parent, style="Panel.TFrame", padding=12)
+        container = ttk.Frame(parent, style="Panel.TFrame", padding=8)
+        panel = self.divine.inspector(container, DELIVERY_PROFILES)
         ttk.Label(panel, text="GENERACION", style="Section.TLabel").pack(anchor="w", pady=(0, 8))
 
         ttk.Label(panel, text="Imagen de entrada", style="Muted.TLabel").pack(anchor="w")
@@ -902,7 +884,7 @@ class AethryxStudio(tk.Tk):
             anchor="w", fill="x"
         )
         self.inspector_panel_ref = panel
-        return panel
+        return container
 
     def _load_reference_preview(self):
         path, primary = generation_reference(
@@ -936,6 +918,7 @@ class AethryxStudio(tk.Tk):
         return True
 
     def _clear_scene(self):
+        self.divine.close_view()
         self.scene_history.clear()
         self.scene_future.clear()
         self.load_request_id += 1
@@ -1227,6 +1210,9 @@ class AethryxStudio(tk.Tk):
         if not self._workspace_available():
             return
         mode = self.oneclick_mode.get()
+        if mode == "Genesis 027":
+            self.divine.generate()
+            return
         if mode in ("Automático", "Borrador de plantilla"):
             self._queue_automatic_avatar(neural=mode == "Automático")
             return
@@ -2656,6 +2642,7 @@ class AethryxStudio(tk.Tk):
         self.model_canvas.draw_idle()
         self.current_model_path = path
         self._update_object_inspector()
+        self.divine.show_scene(scene)
         self.status.set(f"Malla cargada: {os.path.basename(path)}")
         self.append_log(
             f"Malla cargada: {stats['objects']} objeto(s), {stats['vertices']:,} vertices, {stats['faces']:,} caras."
@@ -3777,8 +3764,7 @@ class AethryxStudio(tk.Tk):
 
     def reset_workspace(self):
         self.geometry("1420x920")
-        self.after(100, lambda: self.main_panes.sashpos(0, 250))
-        self.after(100, lambda: self.main_panes.sashpos(1, 1120))
+        self.after(100, self.divine.layout)
         self.status.set("Espacio de trabajo restablecido.")
 
     def _resize_console(self):
