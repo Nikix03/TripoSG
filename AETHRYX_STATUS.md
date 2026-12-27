@@ -1,5 +1,14 @@
 # Estado de AETHRYX Studio
 
+## 27 de diciembre de 2026 · Divine Genesis X 027
+
+- Rama solicitada `codex/genesis-apotheosis-x` desde `add9770`. [Bitácora, reproducción y limitaciones](DIVINE_GENESIS_027.md). La entrega privada se encuentra bajo `user_images/Genesis027/Niki027` y en el proyecto local de Unity. El historial en `continuidad.json` señala los intentos activos. No se incluyeron en Git el modelo, las láminas, los registros personales ni los pesos.
+- Studio integra entrada única o múltiple, atlas calibrado, guías TripoSG y CharacterGen opcional, ajuste acotado de una plantilla compatible, Blender, exportación y validación en Unity. El motor InstantMesh no se ejecutó. Se comprobó la recuperación por hashes sin repetir ninguna de las seis etapas en la última ejecución. La comparación HTML tiene 32 imágenes locales y se comprobaron sus enlaces.
+- Blender 5.3.1 con rig de 59 huesos. Se corrigieron accesorios duplicados, apoyo de pies, peso del hombro, sombreado y formas activas al reabrir. Se verificó la posición neutra en el maestro, el GLB y el prefab. El GLB tiene 151.227 vértices de intercambio, 297.353 triángulos y un error máximo de 1,20 × 10⁻⁷ en la suma de pesos. El FBX importado coincide por SHA-256 con el exportado.
+- Unity 2022.3.22f1 produjo un Humanoid válido con 30 articulaciones de dedos, 54 canales de formas, 15 visemas, 9 clips faciales, seis texturas y descriptor VRChat 3.10.6. Se probaron la escena, 11 capturas distintas de Play y la reapertura en el Editor. Se archivaron los ensayos de esta sesión fuera de Assets. El cliente de licencias informó advertencias al iniciar, resolvió los permisos y Unity terminó con código cero. Persisten avisos de asignaciones al cerrar Play. El zoom guardado de Game puede recortar los controles.
+- 361 pruebas pasaron en 99,419 s con `..\.venv\Scripts\python.exe -m unittest discover -s tests` desde el worktree, usando el entorno compartido. El lanzador pasó `--smoke-test`. Se verificó la ventana de Studio de 1440 × 885, incluido el visor OpenGL. Quedan sin probar todas las combinaciones de controles y tamaños de pantalla.
+- Pendientes de Omega y Foundation. Identidad generalizable, anatomía de manos y pies, deformación de la axila, cruces de ropa, optimización para VRChat, mirada y voz en cliente, retopología, licencias y pruebas de distribución. Sin aprobación artística ni de distribución.
+
 ## 22 de diciembre de 2026 · Divine Rebirth 014
 
 - El propietario rechazó artísticamente Genesis013. Se preservan la vista previa procedural, Reference Vision, los proyectos anteriores y el checkpoint eebd63f. [Flujos, datos y reproducción](ADAPTIVE_ANATOMY_014.md).
