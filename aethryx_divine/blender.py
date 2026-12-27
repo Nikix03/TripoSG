@@ -149,6 +149,7 @@ def morphs(ob, original, p):
         if not ob.data.shape_keys:
             ob.shape_key_add(name="Basis",from_mix=False)
         block = ob.shape_key_add(name=name,from_mix=False)
+        block.value = 0.
         block.data.foreach_set("co",np.ascontiguousarray(p+delta,"f").ravel())
 
     if keys and "HD Parpadeo C" in keys.key_blocks:
@@ -243,6 +244,11 @@ def build(out, profile):
         p = local@matrix[:3,:3].T+matrix[:3,3]
         if paint=="Silk":
             hair(src,p,mesh)
+        if src.name.startswith(("Briefs","Satin Briefs")):
+            # Add clearance at the centre line where leg influences diverge.
+            t = (1-smooth(abs(p[:,0]),.015,.085))*(1-smooth(p[:,2],1.01,1.075))
+            p[:,1] += np.tanh(p[:,1]/.02)*t*.0024
+            p[:,2] -= .0018*t
         if paint=="Skin":
             set_uv(mesh,np.column_stack((.5+p[:,0],p[:,2]/1.8)))
         adjusted = (fit(p,profile)-matrix[:3,3])@np.linalg.inv(matrix[:3,:3]).T
@@ -291,6 +297,9 @@ def build(out, profile):
     for ob in meshes+[rig]:
         ob.select_set(True)
     bpy.context.view_layer.objects.active = rig
+    for obj in scene.objects:
+        if obj.type=="EMPTY" and obj.name.startswith("00"):
+            obj.hide_viewport=True
     return rig, meshes, mats
 
 
@@ -395,6 +404,13 @@ def toon(mat):
 def main(out, name):
     profile = json.loads((out/"profile.json").read_text())
     rig, meshes, mats = build(out,profile)
+    def neutral():
+        for ob in meshes:
+            if ob.data.shape_keys:
+                for key in list(ob.data.shape_keys.key_blocks)[1:]:
+                    key.value = 0.
+        bpy.context.view_layer.update()
+    neutral()
     scene = camera_setup()
     view(scene,0,.85,1.81)
     print("Bound",len(meshes),flush=True)
@@ -418,10 +434,16 @@ def main(out, name):
                              embed_textures=True,use_mesh_modifiers=False,axis_forward="-Z",axis_up="Y")
     bpy.ops.export_scene.gltf(filepath=str(final)+".glb",use_selection=True,export_format="GLB",
                               export_animations=False,export_morph=True,export_skins=True)
+    neutral()
     for name_,mat in mats.items():
         if name_!="Gold":
             toon(mat)
     scene.render.filepath="//Front.png"
+    for screen in bpy.data.screens:
+        for area in screen.areas:
+            if area.type=="VIEW_3D":
+                area.spaces.active.region_3d.view_camera_zoom=22.
+                area.spaces.active.shading.type="RENDERED"
     bpy.ops.wm.save_as_mainfile(filepath=str(out/(name+"_Master_027.blend")))
     for label,angle,z,scale in [("Face",0,1.51,.393),("Front",0,.85,1.81),
                                 ("ThreeQuarter",39,1.447,.57),("Side",90,.85,1.81),("Back",180,.85,1.81),

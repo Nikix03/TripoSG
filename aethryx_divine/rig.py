@@ -95,13 +95,16 @@ def weights(points, role):
         else:
             put(side+"Earring",swing)
         return result
-    arm = smooth(r, .101,.149)*smooth(z,.92,1.0)
-    arm *= smooth(r, np.interp(z,[1.1,1.25,1.38],[.222,.118,.106]),
-                    np.interp(z,[1.1,1.25,1.38],[.234,.15,.147]))
+    # The lower edge of the deltoid becomes an independent limb below the axilla.
+    # A wide radial ramp here would leave the inside of the raised arm on the chest.
+    arm = smooth(r, np.interp(z,[1.1,1.25,1.32,1.38,1.46],[.222,.118,.114,.107,.095]),
+                    np.interp(z,[1.1,1.25,1.32,1.38,1.46],[.234,.15,.129,.13,.164]))
+    arm *= smooth(z,.92,1.)*(1-smooth(abs(y),.047,.082))
     arm = np.where((r>.232)&(z>.9),1,arm)
     if role == "garment":
         arm = np.zeros_like(x)
     leg = (1-arm)*(1-smooth(z,.941,1.087))
+    leg *= smooth(r,.002,.054)+(1-smooth(r,.002,.054))*(1-smooth(z,.86,.986))
     core = 1-arm-leg
     spine = smooth(z,1.08,1.216)
     chest = smooth(z,1.214,1.323)
