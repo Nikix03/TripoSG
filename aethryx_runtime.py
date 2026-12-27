@@ -136,7 +136,7 @@ def find_model(relative_path):
     if rel.is_absolute():
         return rel if rel.exists() else None
     roots = list(_search_roots())
-    if not is_frozen() and rel.parts[:1] == ("pretrained_weights",):
+    if not is_frozen() and rel.parts[:1] in (("pretrained_weights",), ("models",)):
         roots.append(install_root().parent)
     for root in roots:
         for base in (root / "Models", root):
