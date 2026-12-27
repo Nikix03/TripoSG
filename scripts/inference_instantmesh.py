@@ -106,7 +106,7 @@ def reconstruct(args, torch):
         else:
             result = model.extract_mesh(
                 planes, mesh_resolution=args.resolution, mesh_threshold=config.infer_config.mesh_threshold,
-                use_texture_map=args.atlas, texture_resolution=1024,
+                use_texture_map=args.atlas, texture_resolution=2048,
             )
     if args.atlas:
         vertices, faces, uv, uv_faces, texture = (item.detach().cpu().numpy() for item in result)

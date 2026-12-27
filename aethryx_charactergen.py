@@ -435,8 +435,9 @@ def run_character_gen(folder, data, cancel, on_stage, policy=None, *, on_progres
                 copyfile(path, snapshot)
                 if fingerprint(snapshot) != data["hashes"][index]:
                     raise ValueError("Una vista cambió mientras se preparaba el trabajo.")
-                with Image.open(snapshot) as image:
-                    image.convert("RGBA").save(scratch / f"view-{index:02}.png")
+            from aethryx_reference_028 import prepare_views
+            prepare_views([scratch / f"source-{i}{Path(p).suffix}" for i, p in enumerate(inputs)],
+                          scratch, check_cancel)
             _check_views(scratch)
             _record_view_integrity(scratch, data)
             scratch.rename(views)

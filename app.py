@@ -137,14 +137,14 @@ class AethryxStudio(tk.Tk):
             if FROZEN
             else os.path.join(ROOT, "output.glb")
         )
-        self.image_path = tk.StringVar(value=str(default_image))
-        self.output_path = tk.StringVar(value=default_output)
+        self.image_path = tk.StringVar(value="")
+        self.output_path = tk.StringVar(value="")
         self.steps = tk.IntVar(value=50)
         self.faces = tk.IntVar(value=-1)
         self.seed = tk.IntVar(value=42)
         self.guidance = tk.DoubleVar(value=7.0)
         self.oneclick_profile = tk.StringVar(value="Studio Quality")
-        self.oneclick_mode = tk.StringVar(value="Genesis 027")
+        self.oneclick_mode = tk.StringVar(value='Automático')
         self.oneclick_status = tk.StringVar(value="Listo")
         self.oneclick_resources = tk.StringVar()
         self.oneclick_images = ()
@@ -178,7 +178,7 @@ class AethryxStudio(tk.Tk):
         interpreter = default_openvino_python()
         if interpreter:
             os.environ.setdefault("AETHRYX_OPENVINO_PYTHON", str(interpreter))
-        self.resource_policy = RESOURCE_PRESETS["gaming"]
+        self.resource_policy = RESOURCE_PRESETS['equilibrado']
         os.environ["AETHRYX_PERFORMANCE_MODE"] = self.resource_policy.mode
         self.resource_profile_label = tk.StringVar(value=self.resource_policy.mode.capitalize())
         preference = config.get("preference")
@@ -222,8 +222,7 @@ class AethryxStudio(tk.Tk):
         self._recovery_signature = self._project_signature(self._project_fields())
         self.after(45000, self._auto_recovery)
 
-        if os.path.isfile(self.output_path.get()):
-            self.load_model(self.output_path.get())
+        # Empty workspace at startup.
 
     def _configure_styles(self):
         style = ttk.Style(self)
@@ -679,6 +678,67 @@ class AethryxStudio(tk.Tk):
         help_menu.add_command(label="Diagnostico...", command=self.show_diagnostics)
         help_menu.add_command(label="Creditos y licencias", command=self.show_credits)
         help_menu.add_command(label=f"Acerca de {PRODUCT_NAME}", command=self.show_about)
+
+        # STUDIO_PROJECT_MENU_0278
+        studio_menu = tk.Menu(
+            self.main_menu, **menu_colors
+        )
+
+        def open_storage(name):
+            folder = Path.cwd() / "user_images" / name
+            folder.mkdir(parents=True, exist_ok=True)
+            os.startfile(str(folder.resolve()))
+
+        studio_menu.add_command(
+            label="Nuevo proyecto",
+            command=self.new_project
+        )
+        studio_menu.add_command(
+            label="Importar referencias",
+            command=self._choose_oneclick_images
+        )
+        studio_menu.add_separator()
+        studio_menu.add_command(
+            label="Cancelar generacion",
+            command=self.cancel_generation
+        )
+        studio_menu.add_command(
+            label="Abrir resultados",
+            command=self._open_oneclick_result
+        )
+        studio_menu.add_separator()
+
+        storage_menu = tk.Menu(
+            studio_menu, **menu_colors
+        )
+
+        for label, folder in (
+            ("Referencias recortadas", "ReferenceCrops"),
+            ("Conjuntos de referencias", "ReferenceSets"),
+            ("Entregas Genesis027", "Genesis027"),
+            ("Almacenamiento general", ""),
+        ):
+            storage_menu.add_command(
+                label=label,
+                command=lambda f=folder: open_storage(f)
+            )
+
+        studio_menu.add_cascade(
+            label="Almacenamiento",
+            menu=storage_menu
+        )
+
+        advanced = tk.Menu(studio_menu, **menu_colors)
+        advanced.add_command(label="Genesis 027 (plantilla artística)", command=lambda: self.divine.generate())
+        advanced.add_command(label="Borrador de plantilla", command=lambda: self._queue_automatic_avatar(neural=False))
+        advanced.add_command(label="Preparar malla existente", command=self._oneclick_mesh_avatar)
+        studio_menu.add_cascade(label="Herramientas avanzadas", menu=advanced)
+
+        self.main_menu.add_cascade(
+            label="Proyecto",
+            menu=studio_menu
+        )
+
         self.main_menu.add_cascade(label="Ayuda", menu=help_menu)
 
     def _add_workflow_actions(self, workflow_menu, colors):
@@ -713,15 +773,25 @@ class AethryxStudio(tk.Tk):
         header.pack(fill="x")
         ttk.Label(header, text="◈", foreground="#c597ff", font=("Segoe UI Symbol", 23)).pack(side="left")
         ttk.Label(header, text=" AETHRYX", style="Title.TLabel").pack(side="left")
-        ttk.Label(header, text="  STUDIO    /    GENESIS  027", style="Brand.TLabel").pack(side="left")
+        ttk.Label(header, text="  STUDIO    /    028.1", style="Brand.TLabel").pack(side="left")
         self.oneclick_button = ttk.Button(header, text="GENERAR PERSONAJE COMPLETO",
                                          style="Hero.TButton", command=self.generate_avatar_unity)
         self.oneclick_button.pack(side="right")
-        route = ttk.Combobox(header, textvariable=self.oneclick_mode,
-                             values=("Genesis 027", "Automático", "Borrador de plantilla", "Estudio avanzado"),
-                             state="readonly", width=20)
-        route.pack(side="right", padx=12)
-        route.bind("<<ComboboxSelected>>", lambda _: self.divine.mode())
+
+        ttk.Button(
+            header,
+            text="IMPORTAR IMAGENES",
+            style="Hero.TButton",
+            command=self._choose_oneclick_images
+        ).pack(side="right", padx=6)
+
+        ttk.Button(
+            header,
+            text="NUEVO",
+            command=self.new_project
+        ).pack(side="right", padx=6)
+
+        ttk.Label(header, text="Reconstrucción automática", style="Muted.TLabel").pack(side="right", padx=12)
         self.oneclick_progress = ttk.Progressbar(self, maximum=6)
         self.oneclick_progress.pack(fill="x", padx=16, pady=(0, 6))
         self.main_panes = tk.PanedWindow(self, orient="horizontal",background=BG,
@@ -775,7 +845,7 @@ class AethryxStudio(tk.Tk):
         ttk.Label(footer, textvariable=self.oneclick_resources, foreground=CYAN).pack(side="right", padx=8)
         self.gpu_status = tk.StringVar(value="GPU: comprobando...")
         ttk.Label(footer, textvariable=self.gpu_status, foreground=CYAN).pack(side="right")
-        self.after(250, self.divine.restore)
+        # CLEAN_WORKSPACE_0277: manual recovery only
 
     def _build_scene_panel(self, parent):
         panel = ttk.Frame(parent, style="Panel.TFrame", padding=10)
@@ -1209,48 +1279,423 @@ class AethryxStudio(tk.Tk):
     def generate_avatar_unity(self):
         if not self._workspace_available():
             return
-        mode = self.oneclick_mode.get()
-        if mode == "Genesis 027":
-            self.divine.generate()
-            return
-        if mode in ("Automático", "Borrador de plantilla"):
-            self._queue_automatic_avatar(neural=mode == "Automático")
-            return
-        neural = messagebox.askyesnocancel(
-            "Generar avatar para Unity",
-            "¿Reconstruir con CharacterGen privado?\n\n"
-            "Sí: reconstruir y revisar la malla antes de preparar Unity.\n"
-            "No: elegir el asistente de plantilla o una malla existente.",
-            parent=self,
-        )
-        if neural is None:
-            return
-        if neural:
-            self._queue_character_gen()
-            return
-        references = messagebox.askyesnocancel(
-            "AETHRYX Genesis OneClick",
-            "¿Generar desde una imagen/hoja o referencias frontal, lateral y posterior?\n\n"
-            "Sí: calibrar referencias con Genesis y generar el paquete Unity.\n"
-            "No: preparar una malla 3D existente y sus componentes.",
-            parent=self,
-        )
-        if references is None:
-            return
-        if references:
-            self.create_avatar_from_image()
-        else:
-            self._oneclick_mesh_avatar()
+        self.oneclick_mode.set("Automático")
+        self.divine.mode()
+        self._queue_automatic_avatar(neural=True)
 
+    # MULTIVIEW_INTELLIGENCE_0276
     def _choose_oneclick_images(self):
         if not self._workspace_available():
             return
-        paths = filedialog.askopenfilenames(
-            parent=self, title="Seleccionar referencias OneClick",
-            filetypes=[("Imágenes", "*.png *.jpg *.jpeg *.webp *.bmp")],
+
+        dialog = tk.Toplevel(self)
+        dialog.title("AETHRYX - Referencias del personaje")
+        # STUDIO_EVOLUTION_0278
+        sw = dialog.winfo_screenwidth()
+        sh = dialog.winfo_screenheight()
+        w = min(1040, int(sw * 0.88))
+        h = min(800, int(sh * 0.85))
+        dialog.geometry(
+            f"{w}x{h}+{(sw-w)//2}+{(sh-h)//2}"
         )
-        if paths:
+        dialog.minsize(min(760,w), min(580,h))
+        dialog.configure(background=BG)
+        dialog.transient(self)
+        dialog.grab_set()
+
+        body = ttk.Frame(dialog, padding=20)
+        body.pack(fill="both", expand=True)
+
+        ttk.Label(
+            body,
+            text="IMPORTAR REFERENCIAS",
+            style="Title.TLabel"
+        ).pack(anchor="w")
+
+        ttk.Label(
+            body,
+            text="Una imagen frontal es suficiente.\n"
+                 "Para multivista, a?ade ambos perfiles y espalda.",
+            justify="left"
+        ).pack(anchor="w", pady=(8, 15))
+
+        roles = (
+            ("front", "FRONTAL"),
+            ("left_profile", "LATERAL IZQUIERDA"),
+            ("back", "POSTERIOR"),
+            ("right_profile", "LATERAL DERECHA"),
+        )
+
+        values = {
+            key: tk.StringVar(master=dialog)
+            for key, label in roles
+        }
+
+        previews = {}
+
+
+        # REFERENCE_CROP_STUDIO_02761
+        def crop_reference_image(path):
+            import uuid
+            from PIL import Image, ImageTk, ImageOps
+
+            with Image.open(path) as original:
+                source = ImageOps.exif_transpose(
+                    original
+                ).convert("RGBA")
+
+            win = tk.Toplevel(dialog)
+            win.title("AETHRYX - Recortar referencia")
+            win.geometry("1100x800")
+            win.transient(dialog)
+
+            ttk.Label(
+                win,
+                text="Selecciona la region del personaje",
+                style="Title.TLabel"
+            ).pack(pady=8)
+
+            ttk.Label(
+                win,
+                text="Arrastra el raton para marcar "
+                     "la vista que deseas utilizar."
+            ).pack(pady=4)
+
+            controls = ttk.Frame(win, padding=8)
+            controls.pack(side="bottom", fill="x")
+
+            canvas = tk.Canvas(
+                win,
+                background="#10101a",
+                highlightthickness=0
+            )
+            canvas.pack(fill="both", expand=True)
+
+            # CROP_VIEWPORT_FIX_02762
+            win.update_idletasks()
+            win.wait_visibility()
+            win.update_idletasks()
+
+            available_w = max(
+                canvas.winfo_width(), 1000
+            )
+            available_h = max(
+                canvas.winfo_height(), 600
+            )
+
+            scale = min(
+                (available_w - 40) / source.width,
+                (available_h - 40) / source.height,
+                2.0
+            )
+
+            scale = max(scale, 0.01)
+
+            preview = source.resize(
+                (
+                    max(1, round(source.width * scale)),
+                    max(1, round(source.height * scale))
+                ),
+                Image.Resampling.LANCZOS
+            )
+
+            photo = ImageTk.PhotoImage(preview)
+            canvas.photo = photo
+
+            offset_x = max(
+                10, (available_w - preview.width) // 2
+            )
+            offset_y = max(
+                10, (available_h - preview.height) // 2
+            )
+
+            canvas.create_image(
+                offset_x, offset_y,
+                image=photo, anchor="nw"
+            )
+
+            state = {
+                "start": None,
+                "rect": None,
+                "bbox": None,
+                "result": None
+            }
+
+            def point(event):
+                return (
+                    max(offset_x, min(event.x, preview.width + offset_x)),
+                    max(offset_y, min(event.y, preview.height + offset_y))
+                )
+
+            def start(event):
+                x, y = point(event)
+
+                if state["rect"] is not None:
+                    canvas.delete(state["rect"])
+
+                state["start"] = (x, y)
+                state["bbox"] = None
+
+                state["rect"] = canvas.create_rectangle(
+                    x, y, x, y,
+                    outline="#bc91ff",
+                    width=3,
+                    dash=(6, 3)
+                )
+
+            def move(event):
+                if state["start"] is None:
+                    return
+
+                x, y = point(event)
+                x0, y0 = state["start"]
+
+                canvas.coords(
+                    state["rect"], x0, y0, x, y
+                )
+
+            def finish(event):
+                if state["start"] is None:
+                    return
+
+                move(event)
+
+                x, y = point(event)
+                x0, y0 = state["start"]
+
+                box = (
+                    max(0, round((min(x, x0)-offset_x)/scale)),
+                    max(0, round((min(y, y0)-offset_y)/scale)),
+                    min(source.width,
+                        round((max(x, x0)-offset_x)/scale)),
+                    min(source.height,
+                        round((max(y, y0)-offset_y)/scale))
+                )
+
+                if box[2]-box[0] >= 16 and box[3]-box[1] >= 16:
+                    state["bbox"] = box
+
+                state["start"] = None
+
+            def accept(full=False):
+                if not full and state["bbox"] is None:
+                    messagebox.showwarning(
+                        "Recorte",
+                        "Selecciona una region primero.",
+                        parent=win
+                    )
+                    return
+
+                folder = (
+                    Path.cwd() / "user_images" /
+                    "ReferenceCrops"
+                )
+                folder.mkdir(parents=True, exist_ok=True)
+
+                target = folder / (
+                    uuid.uuid4().hex + ".png"
+                )
+
+                result = (
+                    source if full
+                    else source.crop(state["bbox"])
+                )
+
+                result.save(target)
+                state["result"] = str(target.resolve())
+                win.destroy()
+
+            canvas.bind("<ButtonPress-1>", start)
+            canvas.bind("<B1-Motion>", move)
+            canvas.bind("<ButtonRelease-1>", finish)
+
+            ttk.Button(
+                controls,
+                text="USAR RECORTE",
+                style="Accent.TButton",
+                command=accept
+            ).pack(side="right", padx=5, ipady=5)
+
+            ttk.Button(
+                controls,
+                text="Usar imagen completa",
+                command=lambda: accept(True)
+            ).pack(side="right", padx=5)
+
+            ttk.Button(
+                controls,
+                text="Cancelar",
+                command=win.destroy
+            ).pack(side="left")
+
+            win.grab_set()
+            dialog.wait_window(win)
+            dialog.grab_set()
+
+            return state["result"]
+
+
+        def select_image(key, preview):
+            path = filedialog.askopenfilename(
+                parent=dialog,
+                title="Seleccionar referencia",
+                filetypes=[
+                    ("Imagenes", "*.png *.jpg *.jpeg *.webp *.bmp")
+                ]
+            )
+            if not path:
+                return
+
+            try:
+                path = crop_reference_image(path)
+
+                if not path:
+                    return
+
+                with Image.open(path) as source:
+                    image = source.convert("RGB")
+                    image.thumbnail((160, 90))
+                photo = ImageTk.PhotoImage(image)
+                previews[key] = photo
+                preview.configure(image=photo, text="")
+                values[key].set(path)
+            except Exception as exc:
+                messagebox.showerror(
+                    "Referencia", str(exc), parent=dialog
+                )
+
+        footer = ttk.Frame(body)
+        footer.pack(side="bottom", fill="x")
+        grid = ttk.Frame(body)
+        grid.pack(fill="both", expand=True)
+
+        for index, (key, label) in enumerate(roles):
+            card = ttk.Frame(
+                grid, style="Panel.TFrame", padding=10
+            )
+            card.grid(
+                row=index // 2,
+                column=index % 2,
+                sticky="nsew",
+                padx=5, pady=5
+            )
+
+            ttk.Label(
+                card, text=label,
+                style="Section.TLabel"
+            ).pack(anchor="w")
+
+            preview = ttk.Label(
+                card, text="Sin imagen",
+                style="Muted.TLabel"
+            )
+            preview.pack(side="top", expand=True, pady=2)
+
+            ttk.Button(
+                card,
+                text="+ Seleccionar imagen",
+                command=lambda k=key, w=preview:
+                    select_image(k, w)
+            ).pack(fill="x")
+
+            ttk.Button(
+                card,
+                text="Quitar",
+                command=lambda k=key, w=preview: (
+                    values[k].set(""),
+                    w.configure(image="", text="Sin imagen"),
+                    previews.pop(k, None)
+                )
+            ).pack(fill="x", pady=(3, 0))
+
+        for index in range(2):
+            grid.columnconfigure(index, weight=1)
+            grid.rowconfigure(index, weight=1)
+
+        def accept():
+            selected = {
+                key: var.get()
+                for key, var in values.items()
+                if var.get()
+            }
+
+            if "front" not in selected:
+                messagebox.showwarning(
+                    "Referencias",
+                    "Selecciona una imagen frontal.",
+                    parent=dialog
+                )
+                return
+
+            if len(selected) not in (1, 4):
+                messagebox.showwarning(
+                    "Referencias",
+                    "CharacterGen admite una imagen frontal "
+                    "o las cuatro perspectivas completas.",
+                    parent=dialog
+                )
+                return
+
+            import uuid
+
+            folder = (
+                Path.cwd() / "user_images" /
+                "ReferenceSets" / uuid.uuid4().hex
+            )
+
+            names = {
+                "front": "front",
+                "left_profile": "left_profile",
+                "right_profile": "right_profile",
+                "back": "back"
+            }
+
+            paths = []
+
+            try:
+                folder.mkdir(parents=True, exist_ok=False)
+
+                for key, label in roles:
+                    if key not in selected:
+                        continue
+
+                    target = folder / (names[key] + ".png")
+
+                    with Image.open(selected[key]) as source:
+                        source.convert("RGBA").save(target)
+
+                    paths.append(str(target.resolve()))
+
+            except Exception as exc:
+                messagebox.showerror(
+                    "Referencias", str(exc), parent=dialog
+                )
+                return
+
+            self.reference_regions = []
+            self.anatomy_setup = None
+            self.oneclick_result = None
+            self.oneclick_workfolder = None
+            self._clear_scene()
+            self.output_path.set("")
+            self.oneclick_progress.configure(value=0)
+            self.oneclick_mode.set("Automático")
             self._set_oneclick_images(paths)
+
+            dialog.destroy()
+
+        ttk.Button(
+            footer,
+            text="CONFIRMAR REFERENCIAS",
+            style="Accent.TButton",
+            command=accept
+        ).pack(fill="x", pady=(12, 0))
+
+        ttk.Button(
+            footer,
+            text="Cancelar",
+            command=dialog.destroy
+        ).pack(fill="x", pady=(5, 0))
 
     def _set_oneclick_images(self, paths):
         if not self._workspace_available():

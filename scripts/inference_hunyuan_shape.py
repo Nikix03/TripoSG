@@ -18,7 +18,7 @@ def main():
     parser.add_argument("--weights", required=True, type=Path)
     parser.add_argument("--steps", type=int, default=8, choices=range(1, 51), metavar="1–50")
     parser.add_argument("--seed", type=int, default=2333)
-    parser.add_argument("--resolution", type=int, default=128, choices=(96, 128, 192, 256))
+    parser.add_argument("--resolution", type=int, default=192, choices=(96, 128, 192, 256))
     parser.add_argument("--precision", choices=("float16", "float32"), default="float16",
                         help="Inference precision. Both modes use the same FP16 weight snapshot.")
     parser.add_argument("--decoder-precision", choices=("float16", "float32"),

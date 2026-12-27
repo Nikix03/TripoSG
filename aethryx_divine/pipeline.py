@@ -195,7 +195,7 @@ class Pipeline:
         def reconstruct(folder):
             args=[str(self.python),str(HERE.parent/"scripts/inference_triposg.py"),
                   "--image-input",str(views/"front_mask.png"),"--output-path",str(folder/"guide.glb"),
-                  "--resolution","256","--num-inference-steps",str(r.steps),"--seed",str(r.seed),
+                  "--resolution","512","--num-inference-steps",str(r.steps),"--seed",str(r.seed),
                   "--guidance-scale",str(r.guidance),"--load-target-dtype","--skip-background-removal"]
             self.execute(args,{**os.environ,**self.env,"HF_HUB_OFFLINE":"1"},folder/"TripoSG.log")
             return [folder/"guide.glb"]
