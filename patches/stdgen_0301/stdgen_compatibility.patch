@@ -1,0 +1,73 @@
+diff --git a/canonicalize/models/transformer_mv2d.py b/canonicalize/models/transformer_mv2d.py
+index 56eaf39..505870a 100755
+--- a/canonicalize/models/transformer_mv2d.py
++++ b/canonicalize/models/transformer_mv2d.py
+@@ -643,8 +643,14 @@ class MVAttnProcessor:
+         attention_mask=None,
+         temb=None,
+         num_views=1,
+-        multiview_attention=True
++        multiview_attention=True,
++        cross_domain_attention=False,
+     ):
++        # AETHRYX_NATIVE_ATTENTION_029D7
++        if cross_domain_attention:
++            raise NotImplementedError(
++                "Cross-domain attention requires a dedicated implementation."
++            )
+         residual = hidden_states
+ 
+         if attn.spatial_norm is not None:
+@@ -691,8 +697,24 @@ class MVAttnProcessor:
+         key = attn.head_to_batch_dim(key).contiguous()
+         value = attn.head_to_batch_dim(value).contiguous()
+         
+-        attention_probs = attn.get_attention_scores(query, key, attention_mask)
+-        hidden_states = torch.bmm(attention_probs, value)
++        if (
++            attention_mask is None
++            and not attn.upcast_attention
++            and not attn.upcast_softmax
++        ):
++            hidden_states = torch.nn.functional.scaled_dot_product_attention(
++                query.unsqueeze(1),
++                key.unsqueeze(1),
++                value.unsqueeze(1),
++                dropout_p=0.0,
++                is_causal=False,
++                scale=attn.scale,
++            ).squeeze(1)
++        else:
++            attention_probs = attn.get_attention_scores(
++                query, key, attention_mask
++            )
++            hidden_states = torch.bmm(attention_probs, value)
+         hidden_states = attn.batch_to_head_dim(hidden_states)
+ 
+         # linear proj
+diff --git a/infer_multiview.py b/infer_multiview.py
+index 94c13a4..642921a 100644
+--- a/infer_multiview.py
++++ b/infer_multiview.py
+@@ -94,7 +94,7 @@ class SingleImageData(Dataset):
+         data["image_cond_rgb"] = cond_im_rgb
+         data["normal_prompt_embeddings"] = self.normal_text_embeds
+         data["color_prompt_embeddings"] = self.color_text_embeds
+-        data["filename"] = filename.split('/')[-1]
++        data["filename"] = os.path.basename(filename)
+ 
+         return data
+ 
+diff --git a/infer_slrm.py b/infer_slrm.py
+index 6447ca3..23b85c8 100644
+--- a/infer_slrm.py
++++ b/infer_slrm.py
+@@ -178,7 +178,7 @@ if __name__ == '__main__':
+         return img
+     
+     for path in tqdm(paths):
+-        name = path.split('/')[-1]
++        name = os.path.basename(path)
+         index_targets = [
+             'level0/color_0.png',
+             'level0/color_1.png',

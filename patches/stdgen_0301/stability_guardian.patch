@@ -1,0 +1,186 @@
+--- a/infer_slrm_safe_0301.py
++++ b/infer_slrm_safe_0301.py
+@@ -107,59 +107,134 @@
+ 
+ 
+ def make3d(images, name, output_dir):
+-    input_cameras = torch.tensor(np.load('slrm/cameras.npy')).to(device)
+-
+-    render_cameras = get_render_cameras(
+-        batch_size=1, radius=4.5, elevation=20.0, is_flexicubes=IS_FLEXICUBES).to(device)
++    import time
++
++    print("STABILITY GUARDIAN 030.1", flush=True)
++    print("Modo: reconstruccion sin videos", flush=True)
++
++    os.makedirs(output_dir, exist_ok=True)
++
++    name = os.path.basename(name)
++
++    input_cameras = torch.tensor(
++        np.load("slrm/cameras.npy")
++    ).to(device)
+ 
+     images = images.unsqueeze(0).to(device)
+-    images = v2.functional.resize(images, (320, 320), interpolation=3, antialias=True).clamp(0, 1)
+-
+-    mesh_fpath = os.path.join(output_dir, f"{name}.obj")
+-
+-    mesh_basename = os.path.basename(mesh_fpath).split('.')[0]
+-    mesh_dirname = os.path.dirname(mesh_fpath)
+-    video_fpath = os.path.join(mesh_dirname, f"{mesh_basename}.mp4")
++
++    images = v2.functional.resize(
++        images,
++        (320, 320),
++        interpolation=3,
++        antialias=True
++    ).clamp(0, 1)
++
++    mesh_fpath = os.path.join(
++        output_dir, f"{name}.obj"
++    )
++
++    components = [
++        (0, 0, "Personaje completo"),
++        (1, 3, "Vestimenta"),
++        (2, 4, "Cabello"),
++        (3, 2, "Cuerpo base")
++    ]
++
++    started = time.perf_counter()
++
++    if torch.cuda.is_available():
++        torch.cuda.reset_peak_memory_stats()
+ 
+     with torch.no_grad():
+-        # get triplane
+-        planes = model.forward_planes(images, input_cameras.float())
+-
+-        # get video
+-        chunk_size = 20 if IS_FLEXICUBES else 1
+-        render_size = 512
+-        
+-        frames = [ [] for _ in range(4) ]
+-        for i in tqdm(range(0, render_cameras.shape[1], chunk_size)):
+-            if IS_FLEXICUBES:
+-                frame = model.forward_geometry_separate(
+-                    planes,
+-                    render_cameras[:, i:i+chunk_size],
+-                    render_size=render_size,
+-                    levels=torch.tensor([0]).to(device),
+-                )['imgs']
+-                for j in range(4):
+-                    frames[j].append(frame[j])
+-            else:
+-                frame = model.synthesizer(
+-                    planes,
+-                    cameras=render_cameras[:, i:i+chunk_size],
+-                    render_size=render_size,
+-                )['images_rgb']
+-                frames.append(frame)
+-
+-        for j in range(4):
+-            frames[j] = torch.cat(frames[j], dim=1)
+-            video_fpath_j = video_fpath.replace('.mp4', f'_{j}.mp4')
+-            images_to_video(
+-                frames[j][0],
+-                video_fpath_j,
+-                fps=30,
+-            )
+-
+-            _, mesh_glb_fpath = make_mesh(mesh_fpath.replace(mesh_fpath[-4:], f'_{j}{mesh_fpath[-4:]}'), planes, level=[0, 3, 4, 2][j])
+-
+-    return video_fpath, mesh_fpath, mesh_glb_fpath
++
++        print("Generando triplanos...", flush=True)
++
++        planes = model.forward_planes(
++            images,
++            input_cameras.float()
++        )
++
++        del images, input_cameras
++
++        if torch.cuda.is_available():
++            torch.cuda.synchronize()
++            torch.cuda.empty_cache()
++
++        for index, level, label in components:
++
++            print(
++                f"Generando {index + 1}/4: {label}",
++                flush=True
++            )
++
++            part_start = time.perf_counter()
++
++            part_path = os.path.join(
++                output_dir,
++                f"{name}_{index}.obj"
++            )
++
++            obj_path, glb_path = make_mesh(
++                part_path,
++                planes,
++                level=level
++            )
++
++            if torch.cuda.is_available():
++                torch.cuda.synchronize()
++
++            for path in (obj_path, glb_path):
++                if not os.path.isfile(path):
++                    raise RuntimeError(
++                        f"Exportacion ausente: {path}"
++                    )
++
++                if os.path.getsize(path) == 0:
++                    raise RuntimeError(
++                        f"Archivo vacio: {path}"
++                    )
++
++            print(
++                "PASS:", label,
++                "Tiempo:",
++                round(time.perf_counter() - part_start, 2),
++                "s",
++                flush=True
++            )
++
++            if torch.cuda.is_available():
++                peak = (
++                    torch.cuda.max_memory_allocated()
++                    / 1024**3
++                )
++
++                print(
++                    "VRAM pico PyTorch:",
++                    round(peak, 2),
++                    "GiB",
++                    flush=True
++                )
++
++                torch.cuda.empty_cache()
++
++        del planes
++
++    if torch.cuda.is_available():
++        torch.cuda.empty_cache()
++
++    print(
++        "PASS: RECONSTRUCCION COMPLETA",
++        flush=True
++    )
++
++    print(
++        "Tiempo total:",
++        round(time.perf_counter() - started, 2),
++        "s",
++        flush=True
++    )
++
++    return None, obj_path, glb_path
+ 
+ 
+ if __name__ == '__main__':
