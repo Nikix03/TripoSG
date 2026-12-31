@@ -1,5 +1,20 @@
 # Estado de AETHRYX Studio
 
+## 31 de diciembre de 2026 · KIRIA 047
+
+El Companion activo está en Nikix03/KIRIA-AI, rama `codex/unification-atelier-x`, commit `689a76c` sobre 046.3C. Sin un desglose local de fases 047, se implementó Juntos en la pestaña y ambos menús del avatar. Ofrece sugerencias por actividad, borradores revisables, foco de 25 minutos, descanso de 5, revisión voluntaria y juego de memoria de 3 a 7 símbolos. La sesión es local y volátil. El chat existente controla el envío y su historial.
+
+- KIRIA pasó 345 pruebas en 27,672 s, incluidas seis nuevas. Se probó el arranque de Companion con Tk, bandeja simulada y preferencias temporales, un fotograma de Niki Latido, reacciones de Living Soul, silencio, borradores y cancelación. El primer intento Tk encontró permisos de registro y bloqueo de instancia. En modo de prueba se detectaron callbacks huérfanos en Neon y Media Pulse. La repetición tras corregir el cierre quedó sin esos errores.
+- TripoSG pasó 155 pruebas en 109,569 s en `019dcb5` y 241 en 111,333 s en el checkpoint `ed0f4da`. Persisten avisos de trimesh sobre división por volumen y Scene.dump. No se modificaron modelos ni pesos.
+- Pendiente verificar en escritorio interactivo la composición Neon a distintos DPI, bandeja y pantalla completa reales, voz y una conversación de extremo a extremo con cada motor. Las sugerencias son deterministas. No se midieron inferencia ni VRAM. Sin aprobación de distribución ni cambios en los criterios de Omega.
+
+Para repetir la suite de KIRIA desde su raíz con el Python del entorno configurado, habilitar Tk y el modo de prueba de escritorio.
+
+~~~powershell
+$env:KIRIA_TEST_TK='1'
+python -B -c "import sys,unittest; sys.argv.append('--self-test'); r=unittest.TextTestRunner().run(unittest.defaultTestLoader.discover('tests')); sys.exit(not r.wasSuccessful())"
+~~~
+
 ## 28 de noviembre de 2026 · Genesis Evolution X
 
 - Pasaron 120 pruebas con `.\.venv\Scripts\python.exe -m unittest discover -s tests`.
